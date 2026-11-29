@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <math.h>
@@ -51,6 +52,67 @@ enum { AI_RULES_PS2 = 0, AI_RULES_PC = 1 };
 inline int& AiRulesMode() { static int m = AI_RULES_PS2; return m; }
 
 inline int& AiDifficultyLevel() { static int l = 2; return l; }
+
+static const int kAiDifficultyPlayer[3] = { 6, 11, 11 };
+static const int kAiDifficultyEnemy[3]  = { 4, 14, 17 };
+inline int* AiScriptPlayerModifier() { static int m[3] = { 0, 0, 0 }; return m; }
+inline int* AiScriptEnemyModifier()  { static int m[3] = { 0, 0, 0 }; return m; }
+
+inline bool& AiScriptModifierOff() { static bool b = false; return b; }
+
+inline int&  AiAutoBalancePlayerMod() { static int m = 0; return m; }
+inline int&  AiAutoBalanceEnemyMod()  { static int m = 0; return m; }
+inline bool& AiAutoBalanceLuaOff()    { static bool b = false; return b; }
+inline bool& AiAutoBalanceOld()       { static bool b = false; return b; }
+inline int&  AiAutoBalanceLastMode()  { static int m = 3; return m; }
+
+static inline int AiAutoBalanceMode(int flagType, bool spaceAssaultOn, int reins1, int reins2)
+{
+    if (flagType == 2 || flagType == 3) return 0;
+    if (flagType == 1) return 3;
+    if (spaceAssaultOn) return 1;
+    if (reins1 >= 1000 || reins2 >= 1000 || reins1 < 0 || reins2 < 0) return 3;
+    return 2;
+}
+
+static inline void AiAutoBalanceUpdate(int mode, int playerPoints, int enemyPoints, int playerCur,
+                                       int enemyCur, int enemyMax)
+{
+    AiAutoBalancePlayerMod() = 0;
+    AiAutoBalanceEnemyMod() = 0;
+    AiAutoBalanceLastMode() = mode;
+    if (AiAutoBalanceOld() || AiAutoBalanceLuaOff() || mode == 3) return;
+    int playerScore = 0, enemyScore = 0, threshold = 0, divisor = 0;
+    switch (mode)
+    {
+    case 0: playerScore = playerPoints; enemyScore = enemyPoints; threshold = 0;  divisor = 1;  break;
+    case 1: playerScore = playerPoints; enemyScore = enemyPoints; threshold = 20; divisor = 10; break;
+    case 2: playerScore = playerCur;    enemyScore = enemyCur;    threshold = 15; divisor = 10; break;
+    default: return;
+    }
+    const int handicap = ((float)enemyMax * 0.25f > (float)enemyCur) ? -20
+                       : ((float)enemyMax * 0.5f  > (float)enemyCur) ? -10 : 0;
+    const int diff = playerScore - handicap - enemyScore;
+    if (diff > threshold || -diff > threshold)
+    {
+        const int step = (diff - (diff > 0 ? threshold : -threshold)) / divisor;
+        const int pl = -step;
+        AiAutoBalancePlayerMod() = pl < -4 ? -4 : (pl > 4 ? 4 : pl);
+        AiAutoBalanceEnemyMod()  = step < -4 ? -4 : (step > 4 ? 4 : step);
+    }
+}
+static inline int AiIntSkill(bool playerSide, int level = AiDifficultyLevel())
+{
+    const int i = (level >= 1 && level <= 3) ? level - 1 : 1;
+    int s = playerSide ? kAiDifficultyPlayer[i] : kAiDifficultyEnemy[i];
+    if (!AiScriptModifierOff()) s += playerSide ? AiScriptPlayerModifier()[i] : AiScriptEnemyModifier()[i];
+    s += playerSide ? AiAutoBalancePlayerMod() : AiAutoBalanceEnemyMod();
+    return s < 1 ? 1 : (s > 20 ? 20 : s);
+}
+static inline float AiFloatSkill(bool playerSide, int level = AiDifficultyLevel())
+{
+    return (float)(AiIntSkill(playerSide, level) - 1) / 19.0f;
+}
 
 static inline float HitLocationMult(bool isHeadshot, bool attackerIsHuman, int level = AiDifficultyLevel())
 {

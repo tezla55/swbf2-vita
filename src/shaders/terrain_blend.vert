@@ -1,3 +1,4 @@
+
 uniform float4x4 modelViewProj;
 uniform float3 lightDir;
 uniform float3 lightDiffuse;

@@ -1,3 +1,4 @@
+
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -136,6 +137,9 @@ private:
 struct World
 {
     std::vector<V3> tri;
+
+    std::vector<float> triY;
+    static inline bool s_triYOff = false;
     std::vector<Cyl> cyl;
     std::vector<Sph> sph;
     std::vector<Box> box;
@@ -162,6 +166,7 @@ struct World
         if (Len(Cross(b - a, c - a)) < 1e-6f) return;
         const uint32_t id = (uint32_t)(tri.size() / 3);
         tri.push_back(a); tri.push_back(b); tri.push_back(c); triObj.push_back(curObj);
+        triY.push_back(fminf(a.y, fminf(b.y, c.y))); triY.push_back(fmaxf(a.y, fmaxf(b.y, c.y)));
         Insert(id, fminf(a.x, fminf(b.x, c.x)), fminf(a.z, fminf(b.z, c.z)), fmaxf(a.x, fmaxf(b.x, c.x)), fmaxf(a.z, fmaxf(b.z, c.z)));
     }
 
@@ -287,6 +292,7 @@ static bool DeepestContact(const World& w, V3 s, float r, TerrainFn tf, void* tu
             else
             {
                 if (!w.objOff.empty() && w.Off(w.triObj[id])) continue;
+                if (!World::s_triYOff && (s.y + r < w.triY[id * 2] || s.y - r > w.triY[id * 2 + 1])) continue;
                 const V3 a = w.tri[id * 3], b = w.tri[id * 3 + 1], c = w.tri[id * 3 + 2];
                 if (s.y + r < fminf(a.y, fminf(b.y, c.y)) || s.y - r > fmaxf(a.y, fmaxf(b.y, c.y))) continue;
                 const V3 cp = ClosestOnTri(s, a, b, c);

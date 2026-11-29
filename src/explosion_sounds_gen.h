@@ -1,5 +1,6 @@
+
 struct ExpSoundLayer { const char* prop; float delay, minDist, maxDist, rollOff, gain; int first, count; };
-struct ExpSoundDef { const char* name; int firstLayer, layerCount; };
+#include "vo_gen_types.h"
 
 static const struct { const char* name; float weight; } kExpSamples[] = {
     { "disintegrate", 1.000f },
@@ -177,7 +178,7 @@ static const ExpSoundLayer kExpLayers[] = {
     { "mace_quake_exp", 0.000f, 25.0f, 450.0f, 2.00f, 1.00f, 132, 3 },
     { "tauntaundie", 0.000f, 7.0f, 200.0f, 2.00f, 0.70f, 135, 3 },
 };
-static const ExpSoundDef kExpSoundDefs[] = {
+extern const ExpSoundDef kExpSoundDefs[] = {
     { "com_inf_disintegrate", 0, 1 },
     { "com_sticky_stick", 1, 1 },
     { "com_veh_laser_imp_exp", 2, 4 },

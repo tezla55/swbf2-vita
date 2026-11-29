@@ -1,3 +1,4 @@
+
 static const int kGlyphDpadLRW = 100, kGlyphDpadLRH = 100;
 static const unsigned char kGlyphDpadLR[] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,

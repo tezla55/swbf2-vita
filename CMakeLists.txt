@@ -50,6 +50,11 @@ include_directories(
 add_subdirectory(libs/LibSWBF2 ${CMAKE_BINARY_DIR}/LibSWBF2)
 include_directories(libs/LibSWBF2/include)
 
+# Files we may not redistribute (see docs/building.md): the game's box-art
+# icon, Sony's shader compiler and the Zeroes fonts. Each is packaged only
+# when present in _local/vita/ (git ignores _local/); otherwise the stock
+# vitasdk icon is used, and the app needs libshacccg.suprx installed on the
+# Vita the usual way (ur0:data/).
 set(LOCAL_VITA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/_local/vita)
 if(EXISTS ${LOCAL_VITA_DIR}/sce_sys/icon0.png)
   set(SCE_SYS_DIR ${LOCAL_VITA_DIR}/sce_sys)
@@ -64,7 +69,7 @@ foreach(font ZeroesTwo.ttf ZeroesThree.ttf)
   if(EXISTS ${LOCAL_VITA_DIR}/${font})
     list(APPEND LOCAL_VPK_FILES FILE ${LOCAL_VITA_DIR}/${font} ${font})
   else()
-    message(WARNING "_local/vita/${font} missing: the UI text will not render (supply it in _local/vita/)")
+    message(WARNING "_local/vita/${font} missing: the UI text will not render (see docs/building.md)")
   endif()
 endforeach()
 
@@ -122,7 +127,40 @@ target_include_directories(lua50 PUBLIC
 
 add_executable(${PROJECT_NAME}
   src/main.cpp
+  src/split/fx.cpp         # SPLIT stage 2: the .fx particle definitions (docs/dev/SPLIT.md §5)
+  src/split/port_state.cpp # SPLIT stage 2: the TU-wide state + log helpers (docs/dev/SPLIT.md §5)
+  src/split/melee_ai.cpp   # SPLIT stage 2: the melee blade geometry (SPLIT3 step 2)
+  src/split/walker.cpp     # SPLIT stage 2: the walker driver (SPLIT3 step 3)
+  src/split/collision_zero.cpp # SPLIT stage 2: the Zero collision resolver (SPLIT4 step 1)
+  src/split/ai_aim.cpp     # SPLIT stage 2: the AI aim bubble + thrown clips (SPLIT4 step 2)
+  src/split/hull_push.cpp  # SPLIT stage 2: the M440 hull push + VEHCOLL flyer collision (SPLIT5 step 1)
+  src/split/respawn.cpp    # SPLIT stage 2: the RESPAWN + AIBOARD instruments (SPLIT5 step 2)
+  src/split/conquest.cpp   # SPLIT stage 2: the real Conquest Lua API (SPLIT6)
+  src/split/engine_sound.cpp # SPLIT stage 2: the M440 engine voice + vehicle poses/riders (SPLIT7)
+  src/split/vehicles_live.cpp # SPLIT stage 2: M432 live vehicles, tow cable, hull feedback (SPLIT7 step 2)
+  src/split/local_flyer.cpp # SPLIT stage 2: the M476 Geonosian flyer + local AI state (SPLIT7 step 3)
+  src/split/chatter.cpp   # SPLIT stage 2: M491 battle chatter + the fire path it shares a banner with (SPLIT8)
+  src/split/bolt_light.cpp # SPLIT stage 2: M477 bolt light + the fog/water/godray/precipitation draws (SPLIT9)
+  src/split/blast.cpp      # SPLIT stage 2: the PS2 terrain ray + M178's one blast evaluator (SPLIT10)
+  src/split/camp_entity.cpp # SPLIT stage 2: campaign group S, the entity-scripting Lua surface (SPLIT10 step 2)
 )
+
+# SPLIT (2026-11-08): main.cpp's topics live in src/split/*.h (docs/dev/SPLIT.md stage 1). A quoted
+# #include from one of those files looks in src/split/ first, so the generated tables that sit next to
+# main.cpp (fire_sounds_gen.h, vo_cues_gen.h, glyphs_gen.h, ...) and src/combo.h must be reachable by
+# name: src/ is on the include path. The headless build has always had this (-Isrc).
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# BUILD (2026-11-10, SPLIT5): the vita linker script reserves `__sce_headroom` bytes between the text
+# segment and the 64 KiB-aligned data segment for vita-elf-create's SCE metadata (the tool appends that
+# block to the end of segment 0, which must not reach segment 1). Undefined the headroom is 0, so the
+# block only fits in what is left of the last 64 KiB page; on 2026-11-10 the text segment ended 0xCD4
+# bytes into that page and the 3896-byte block did not fit ("vita-elf-create: Cannot allocate 3896 bytes
+# for SCE data at end of segment 0; segment 1 overlaps") - i.e. no VPK could be built at all, at HEAD as
+# well as with SPLIT5 (both measured). A non-zero value makes the script's ALIGN(0x10000) move .data one
+# page up (measured: segment 1 0x817b0000 -> 0x817c0000, SCE block fits). Link-time only: no code, no
+# default and no game behaviour changes; the headless build does not use this file's flags.
+target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--defsym=__sce_headroom=0x1000")
 
 # MILESTONE 482: the shell's Bink flyover movies. FFmpeg 6.1.2 built with
 # ONLY the bink demuxer + bink/binkaudio decoders (LGPL 2.1+, source and the
@@ -165,6 +203,7 @@ target_link_libraries(${PROJECT_NAME}
   SceKernelDmacMgr_stub
   SceCtrl_stub
   SceTouch_stub          # MILESTONE 199: offhand weapon on the front touch panel
+  SceMotion_stub         # AIMPS2: gyro aim (Options > Controls > Gyro Aim)
   SceLibKernel_stub
   SceNet_stub
   SceNetCtl_stub
@@ -194,6 +233,24 @@ vita_create_vpk(${PROJECT_NAME}.vpk ${VITA_TITLEID} ${PROJECT_NAME}.self
 # MILESTONE 143: the REAL menu chrome. MILESTONE 452: no longer packaged -
 # it is shipped SDK art (data/Common/interface), and the VPK carries code
 # only. push_vita.sh copies the console originals to ux0:data/swbf2/console_ui/.
+  FILE assets/glyphs/vita/cross.tga glyphs/cross.tga
+  FILE assets/glyphs/vita/circle.tga glyphs/circle.tga
+  FILE assets/glyphs/vita/square.tga glyphs/square.tga
+  FILE assets/glyphs/vita/triangle.tga glyphs/triangle.tga
+  FILE assets/glyphs/vita/l.tga glyphs/l.tga
+  FILE assets/glyphs/vita/r.tga glyphs/r.tga
+  FILE assets/glyphs/vita/dpad.tga glyphs/dpad.tga
+  FILE assets/glyphs/vita/dpad_up.tga glyphs/dpad_up.tga
+  FILE assets/glyphs/vita/dpad_down.tga glyphs/dpad_down.tga
+  FILE assets/glyphs/vita/dpad_left.tga glyphs/dpad_left.tga
+  FILE assets/glyphs/vita/dpad_right.tga glyphs/dpad_right.tga
+  FILE assets/glyphs/vita/lstick.tga glyphs/lstick.tga
+  FILE assets/glyphs/vita/rstick.tga glyphs/rstick.tga
+  FILE assets/glyphs/vita/start.tga glyphs/start.tga
+  FILE assets/glyphs/vita/select.tga glyphs/select.tga
+  FILE assets/glyphs/vita/touchpad.tga glyphs/touchpad.tga
+  FILE assets/glyphs/vita/touch.tga glyphs/touch.tga
+  FILE assets/glyphs/vita/LICENSE.txt glyphs/LICENSE.txt
   FILE src/shaders/terrain.vert terrain.vert
   FILE src/shaders/terrain.frag terrain.frag
   # M7 round 2: multi-layer blend shader pair.

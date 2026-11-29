@@ -25,8 +25,8 @@ docker run --rm -u "$(id -u)":"$(id -g)" -v "$REPO:/workspace" -w /workspace "$I
 echo "== Pushing VPK to ux0:/data/ (FTP 1337) =="
 curl --ftp-method nocwd -T "$REPO/build/swbf2render.vpk" "ftp://$VITA_IP:1337/ux0:/data/swbf2render.vpk"
 
-# Game data is NOT pushed: the user copies the game to ux0:data/swbf2/GameData/ once;
-# the app reads it in place.
+# Game data is NOT pushed: the user copies the game to ux0:data/swbf2/GameData/ once
+# (docs/game-data.md); the app reads it in place.
 
 echo "== Closing the running app, installing, launching $TITLEID =="
 echo "destroy" | nc -w 5 "$VITA_IP" 1338; sleep 2

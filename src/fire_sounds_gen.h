@@ -1,3 +1,4 @@
+
 static const char* const kFireSoundGen[][2] = {
     { "all_weap_award_pistol", "wpn_all_pistol_fire" },
     { "all_weap_award_rifle", "wpn_all_blaster_fire" },

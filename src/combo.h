@@ -1,3 +1,4 @@
+
 #pragma once
 #include <LibSWBF2/Wrappers/Level.h>
 #include <LibSWBF2/Wrappers/Config.h>
@@ -10,6 +11,8 @@
 
 namespace combo {
 
+static bool g_timeFromEndOld = false;
+
 struct Time
 {
     float v = 0.0f;
@@ -17,15 +20,16 @@ struct Time
     float At(float clipLen, float stateLen) const
     {
         const float s = fromAnim ? v * clipLen : v;
-        return fromEnd ? stateLen - s : s;
+        return fromEnd ? (g_timeFromEndOld ? stateLen - s : stateLen + s) : s;
     }
 };
 
-enum Button { B_NONE = -1, B_FIRE, B_FIRE2, B_FIREBOTH, B_JUMP, B_CROUCH, B_SPRINT, B_RELOAD, B_COUNT };
-enum ButtonMode { BM_PRESS, BM_RELEASE, BM_DOWN, BM_UP, BM_TAP, BM_DOUBLETAP, BM_HOLD };
+enum Button { B_NONE = 0, B_FIRE = 1, B_FIRE2 = 2, B_JUMP = 3, B_SPRINT = 4, B_CROUCH = 5, B_RELOAD = 6, B_FIREBOTH = 7, B_COUNT = 8 };
+enum ButtonMode { BM_PRESS = 0, BM_TAP = 1, BM_HOLD = 2, BM_HOLDRELEASE = 3, BM_TAPPRESS = 4, BM_DOUBLETAP = 5,
+                  BM_TAPHOLD = 6, BM_TAPHOLDRELEASE = 7, BM_UP = 8, BM_RELEASE = 9, BM_DOWN = 10 };
 
-enum PostureBit { P_STAND = 1, P_CROUCH = 2, P_PRONE = 4, P_SPRINT = 8, P_JUMP = 16, P_JET = 32, P_ROLL = 64,
-                  P_TUMBLE = 128, P_ALL = 255 };
+enum PostureBit { P_STAND = 1, P_CROUCH = 2, P_UNNAMED = 4, P_SPRINT = 8, P_JUMP = 16, P_ROLL = 32, P_JET = 64,
+                  P_ALL = 0x7f };
 
 struct Cond
 {
@@ -38,7 +42,12 @@ struct Cond
     bool hasAngle = false; float angMin = 0.0f, angMax = 0.0f;
     char tipOp = 0; float timeInPosture = 0.0f;
     char velYOp = 0; float velY = 0.0f;
-    bool anyButton = false;
+    bool velYAbs = false;
+    char velXZOp = 0; float velXZ = 0.0f;
+    bool hasVelXZAngle = false; float velXZAngMin = 0.0f, velXZAngMax = 0.0f;
+
+    unsigned pressedMask = 0, releasedMask = 0;
+    bool syncIfOvertime = false;
 };
 struct Transition
 {
@@ -66,7 +75,8 @@ struct Deflect
 struct State
 {
     std::string name;
-    unsigned posture = 0;
+
+    unsigned soldierStates = 0;
     std::string anim; bool loop = false, loopFinal = false, restart = false;
 
     std::string animUpper, animLower;
@@ -77,6 +87,7 @@ struct State
     float inputLockSec = -1.0f;
     std::vector<std::string> inputLock;
     bool alignedToThrust = false, mustShowOneFrame = false, turnOffSaber = false;
+    unsigned saberOffMask = 0;
     float turnFactor = -1.0f, strafeFactor = -1.0f, thrustFactor = -1.0f;
     bool hasEnergyRestore = false, energyFromSoldier = false; float energyRestore = 0.0f;
 
@@ -87,6 +98,7 @@ struct State
     bool hasGravityTarget = false; float gravityTarget = 0.0f;
     bool until = false;
     Cond untilCond;
+    std::vector<Cond> amConds;
     bool playExplosion = false;
     std::vector<Attack> attacks;
     Deflect deflect;
@@ -140,9 +152,9 @@ inline Time ReadTime(const Field& f, uint8_t first = 0)
 }
 inline unsigned PostureBits(const std::string& p)
 {
-    static const char* const n[] = { "Stand", "Crouch", "Prone", "Sprint", "Jump", "Jet", "Roll", "Tumble" };
-    if (strcasecmp(p.c_str(), "Any") == 0 || strcasecmp(p.c_str(), "All") == 0) return P_ALL;
-    for (int i = 0; i < 8; ++i) if (strcasecmp(p.c_str(), n[i]) == 0) return 1u << i;
+    static const char* const n[] = { "Stand", "Crouch", "", "Sprint", "jump", "Roll", "Jet" };
+    if (strcasecmp(p.c_str(), "Any") == 0 || strcasecmp(p.c_str(), "All") == 0 || strcasecmp(p.c_str(), "all") == 0) return P_ALL;
+    for (int i = 0; i < 7; ++i) if (*n[i] != 0 && strcasecmp(p.c_str(), n[i]) == 0) return 1u << i;
     return 0;
 }
 
@@ -165,15 +177,33 @@ inline char ReadOp(const std::string& s)
 }
 inline int ButtonOf(const std::string& b)
 {
-    static const char* const n[] = { "Fire", "FireSecondary", "FireBoth", "Jump", "Crouch", "Sprint", "Reload" };
-    for (int i = 0; i < B_COUNT; ++i) if (strcasecmp(b.c_str(), n[i]) == 0) return i;
+    static const char* const n[] = { "", "Fire", "FireSecondary", "jump", "Sprint", "Crouch", "Reload", "FireBoth" };
+    for (int i = 1; i < B_COUNT; ++i) if (strcasecmp(b.c_str(), n[i]) == 0) return i;
     return B_NONE;
 }
 inline int ModeOf(const std::string& m)
 {
-    static const char* const n[] = { "Press", "Release", "Down", "Up", "Tap", "DoubleTap", "Hold" };
-    for (int i = 0; i < 7; ++i) if (strcasecmp(m.c_str(), n[i]) == 0) return i;
+    static const char* const n[] = { "Press", "Tap", "Hold", "holdrelease", "tappress", "DoubleTap", "taphold",
+                                    "tapholdrelease", "up", "release", "down" };
+    for (int i = 0; i < 11; ++i) if (strcasecmp(m.c_str(), n[i]) == 0) return i;
     return BM_PRESS;
+}
+
+inline unsigned ReadButtonMask(const Field& f, Combo& out)
+{
+    unsigned mask = 0;
+    for (uint8_t i = 0; i < f.GetNumValues(); ++i)
+    {
+        const std::string name = Str(f, i);
+        const bool neg = !name.empty() && name[0] == '!';
+        const std::string base = neg ? name.substr(1) : name;
+        if (strcasecmp(base.c_str(), "Any") == 0 || strcasecmp(base.c_str(), "All") == 0 || strcasecmp(base.c_str(), "all") == 0)
+        { if (neg) mask &= ~0x3fu; else mask |= 0x3fu; continue; }
+        const int b = ButtonOf(base);
+        if (b == B_NONE) { if (!base.empty()) out.unknown.insert(std::string("button:") + name); continue; }
+        if (neg) mask &= ~(1u << b); else mask |= 1u << b;
+    }
+    return mask & 0x3fu;
 }
 
 inline void ReadCond(const List<const Field*>& fields, Cond& c, Combo& out)
@@ -184,17 +214,28 @@ inline void ReadCond(const List<const Field*>& fields, Cond& c, Combo& out)
         const uint32_t h = f.GetNameHash();
         if (h == H("Break")) { c.hasBreak = true; c.brk = ReadTime(f); c.brk.set = true; }
         else if (h == H("TimeStart")) c.tStart = ReadTime(f);
-        else if (h == H("TimeEnd")) c.tEnd = ReadTime(f);
+        else if (h == H("TimeEnd"))
+        {
+            c.tEnd = ReadTime(f);
+            for (uint8_t v = 1; v < f.GetNumValues(); ++v)
+                if (strcasecmp(Str(f, v).c_str(), "SyncIfOvertime") == 0) c.syncIfOvertime = true;
+        }
         else if (h == H("Button")) { c.button = ButtonOf(Str(f, 0)); c.mode = ModeOf(Str(f, 1)); if (c.button == B_NONE) out.unknown.insert("Button:" + Str(f, 0)); }
         else if (h == H("Posture")) c.postures = ReadPostures(f);
         else if (h == H("Energy")) { c.energyOp = ReadOp(Str(f, 0)); c.energy = Num(f, 1); }
         else if (h == H("Thrust")) { c.thrustOp = ReadOp(Str(f, 0)); c.thrust = Num(f, 1); }
         else if (h == H("ThrustAngle")) { c.hasAngle = true; c.angMin = Num(f, 0); c.angMax = Num(f, 1); }
         else if (h == H("TimeInPosture")) { c.tipOp = ReadOp(Str(f, 0)); c.timeInPosture = Num(f, 1); }
-        else if (h == H("ButtonsPressed")) c.anyButton = true;
-        else if (h == H("VelocityY")) { c.velYOp = ReadOp(Str(f, 0)); c.velY = Num(f, 1); }
+        else if (h == H("ButtonsPressed")) c.pressedMask |= ReadButtonMask(f, out);
+        else if (h == H("ButtonsReleased")) c.releasedMask |= ReadButtonMask(f, out);
+        else if (h == H("VelocityY")) { c.velYOp = ReadOp(Str(f, 0)); c.velY = Num(f, 1); c.velYAbs = false; }
+        else if (h == H("VelocityYAbs")) { c.velYOp = ReadOp(Str(f, 0)); c.velY = Num(f, 1); c.velYAbs = true; }
+        else if (h == H("VelocityXZ")) { c.velXZOp = ReadOp(Str(f, 0)); c.velXZ = Num(f, 1); }
+        else if (h == H("VelocityXZAngle")) { c.hasVelXZAngle = true; c.velXZAngMin = Num(f, 0); c.velXZAngMax = Num(f, 1); }
         else out.unknown.insert(std::string("cond:") + f.GetName().Buffer());
     }
+
+    if (!c.tEnd.set) { c.tEnd.fromEnd = true; c.tEnd.v = 0.0f; }
 }
 
 inline void ReadState(const Field& sf, State& st, Combo& out)
@@ -205,7 +246,7 @@ inline void ReadState(const Field& sf, State& st, Combo& out)
     {
         const Field& f = *body[k];
         const uint32_t h = f.GetNameHash();
-        if (h == H("Posture")) st.posture = ReadPostures(f);
+        if (h == H("Posture")) st.soldierStates = ReadPostures(f);
         else if (h == H("Animation"))
         {
             const std::string clip = Str(f, 0);
@@ -245,7 +286,12 @@ inline void ReadState(const Field& sf, State& st, Combo& out)
         }
         else if (h == H("AlignedToThrust")) st.alignedToThrust = true;
         else if (h == H("MustShowOneFrame")) st.mustShowOneFrame = true;
-        else if (h == H("TurnOffLightsaber")) st.turnOffSaber = true;
+        else if (h == H("TurnOffLightsaber"))
+        {
+            st.turnOffSaber = true;
+            if (f.GetNumValues() == 0) st.saberOffMask = 0xf;
+            for (uint32_t k = 0; k < f.GetNumValues(); ++k) { const int b = (int)Num(f, k); if (b >= 0 && b < 4) st.saberOffMask |= 1u << b; }
+        }
         else if (h == H("PlayExplosion")) st.playExplosion = true;
         else if (h == H("TurnFactor")) st.turnFactor = Num(f, 0);
         else if (h == H("StrafeFactor")) st.strafeFactor = Num(f, 0);
@@ -275,6 +321,7 @@ inline void ReadState(const Field& sf, State& st, Combo& out)
                 {
                     st.until = true;
                     ReadCond(g.m_Scope.GetFields(), st.untilCond, out);
+                    st.amConds.push_back(st.untilCond);
                 }
                 else out.unknown.insert(std::string("move:") + g.GetName().Buffer());
             }

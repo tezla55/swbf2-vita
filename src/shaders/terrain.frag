@@ -1,3 +1,4 @@
+
 uniform sampler2D layer0 : TEXUNIT0;
 
 uniform float3 fogColor;
