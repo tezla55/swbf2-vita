@@ -1,15 +1,14 @@
-# Star Wars Battlefront II for PS Vita — Beta 1
+# Star Wars Battlefront II for PS Vita — Beta 2
 
 **A native PS Vita port of the 2005 classic, running on your own copy of the PC game.**
 
 ![swbf2-vita banner](images/banner.png)
 
-This is the first public beta release of a custom built port of **Star Wars: Battlefront II (2005)**
+This is the **second** public beta release of a custom built port of **Star Wars: Battlefront II (2005)**
 on the PS Vita using the data files from **your own copy of the PC game**. The VPK contains no game
 content.
 
-This is a **beta**: every ground Conquest mission is playable, but expect rough edges, some missing
-effects, incomplete mechanics, and frame-rate dips on the biggest outdoor maps.
+This is still a **beta**: every retail map and mode is now playable, but expect rough edges, some graphical glitches, incomplete mechanics, and some performance dips.
 
 ## What you need
 
@@ -27,23 +26,18 @@ effects, incomplete mechanics, and frame-rate dips on the biggest outdoor maps.
    `ux0:data/swbf2/BF2_ModTools/data/Common/interface/`. Without it the menus use the PC frames.
 4. Launch **Star Wars Battlefront II** from the LiveArea.
 
-## What's in this beta
+## What's new in Beta 2
 
-- **33 ground Conquest missions across 18 maps**, in the eras the retail mission list gives each map:
-  Geonosis, Mygeeto, Mos Eisley, Coruscant, Death Star, Hoth, Mustafar, Naboo, Tantive IV, Dagobah,
-  Endor, Felucia, Kamino, Yavin 4, Kashyyyk, Polis Massa, Utapau and Jabba's Palace.
-- **Both Clone Wars and Galactic Civil War** factions and their retail class kits.
-- Console-style menus, loading screens and background movies, from the game's own scripts (if using BF2ModTools).
-- Retail movement, weapons, command posts, reinforcements and bleed, health/ammo droids and turrets.
-- Ground vehicles (hovers, walkers, AT-AT), snowspeeders with tow cables, multiple seats and AI crews.
-- Retail-derived AI: goals from the mission scripts, routes, aim, combat modes and locals
-  (Geonosians, Wookiees, Ewoks, Gamorreans).
-- Sky domes, far scenes, bloom/haze, heat haze, water, particle effects, sounds, voice-over and music.
+- Space battles: All space maps are now playable in Assault, with dogfights, capital ship boarding, capital ship systems destruction, and is playable in both Instant Action and...
+- Galactic Conquest: Works well from initial implementation, but a full playthrough has not been tested.
+- Heroes: Heroes and villains are now playable across all modes in Instant Action, including Hero Assault on Mos Eisley. You can also buy the Leader bonus in Galactic Conquest and use them there, too. They're mostly functional, but some abilities may not work as intended. Also no cloth physics yet, so Jedi/Sith robes aren't visible yet.
+- Hunt: Hunt is available across the retail modes including Hoth, Geonosis, Endor, and Mos Eisley. I've really only tested Hoth, so YMMV on the other maps.
+- CTF: 1-Flag and 2-Flag CTF are here as well. This one was also a last minute addition so expect some bugs. The flag model, for instance, doesn't look correct right now.
+- Controls and sensitivity: Aim settings have been adjusted, and gyro aim has also been added when zooming/scoped. Control options have been added to the settings menu.
 
 ### Not in this beta
 
-Space battles, heroes, campaign, Galactic Conquest, Hunt, CTF, Assault, multiplayer and save data are **not** included.
-Conquest is fully playable, with the issues listed below. Heroes are disabled by default; they can be enabled as an experimental feature in **Pause → Debug Options → Heroes** (they are very broken and intentionally left incomplete).
+Multiplayer, modding support, and full campaign. You can try out the campaign by enabling it in **Debug Options**, but a number of objectives are impossible to complete, making the campaign broken.
 
 ## Screenshots
 
@@ -55,7 +49,7 @@ Conquest is fully playable, with the issues listed below. Heroes are disabled by
 
 *Hoth*
 
-## Gameplay Demo
+## Gameplay Demo of Beta 1
 
 [<img src="https://img.youtube.com/vi/oAci8LxzTC0/maxresdefault.jpg" width="1280" height="720"
 />](https://www.youtube.com/embed/oAci8LxzTC0)
@@ -67,18 +61,19 @@ Conquest is fully playable, with the issues listed below. Heroes are disabled by
 | Left stick | Move |
 | Right stick | Look / aim |
 | R | Fire |
-| Square | Target lock (infantry) / secondary fire (vehicles)|
+| Square | Target lock / Block (Heroes) |
 | L | Sprint / Boost |
-| Bottom Left Touch Screen | Secondary weapon (grenade, etc.) |
+| Bottom Left Touch Screen | Secondary weapon (grenade, etc.) / Secondary fire (vehicles) |
 | Bottom Right Touch Screen | Aim / Zoom |
 | Cross | Jump / confirm |
-| Circle | Back / switch vehicle seat |
+| Circle | Back |
 | Triangle | Use / enter or exit vehicle |
 | Left D-pad | Switch secondary weapon |
-| Right D-pad | Switch primary weapon |
+| Right D-pad | Switch primary weapon / Switch vehicle seat |
 | Down D-pad | Reload |
 | Up D-pad | Follow command |
 | Start | Pause |
+| Select | Map / Objectives |
 
 ## Options
 
@@ -100,18 +95,10 @@ when a lot of foliage is on screen.
   game's campaign cutscenes in place of the retail menu movie.
 - Some AI units can get stuck in matches. AI behaviour is mostly implemented but has some bugs.
 - Some unit abilities may not behave 1:1 with retail
-- Some effects are missing (some scorch marks and ground foliage) and some distant scenery can differ
+- Some effects are missing and some distant scenery can differ
   from the console.
-- No multiplayer, campaign, space battles, CTF/Hunt/Assault modes, or save data.
-- Utapau GCW matches can drag on: vehicle AI chases targets through walls.
-- Select doesn't open the map yet.
-- No weather particles (snow on Hoth, rain on Kamino).
-- Vehicles show no muzzle flash.
-- The AT-ST second-seat camera is too low.
+- No multiplayer, campaign, or modding yet
 - Riders in turrets and vehicles don't tilt with their aim.
-- The death camera is placeholder.
-- Far scene geometry can be shaded incorrectly (Geonosis) or missing polygons (Hoth)
-- Vehicles and infantry disappear at far distance, even when zoomed in
 
 ## Reporting a bug
 
@@ -139,10 +126,10 @@ convenience.
 ## Credits
 
 - **Port, engine and tools:** tezla55.
-- **Development assistant:** Claude, with every build tested by a human on real hardware.
 - **[LibSWBF2](https://github.com/Ben1138/LibSWBF2):** Ben1138 and contributors.
 - **[vitaGL](https://github.com/Rinnegatamante/vitaGL):** Rinnegatamante and contributors.
 - **[BF2GameExt](https://github.com/S1thK3nny/BF2GameExt):** S1thK3nny
+- **[swbf2decomp](https://github.com/S1thK3nny/BF2GameExt):** Gametoast and contributors.
 - **[SWBF2Pheonix](https://github.com/Ben1138/SWBF2Phoenix):** (used for documentation) Ben1138
 - **[openbf](https://github.com/sprucey149/openbf):** (used for documentation) sprucey149
 - **Lua 5.0:** Lua.org, with the SWBF2 bytecode patches.
