@@ -1,11 +1,11 @@
 
 static std::map<size_t, int> g_turretTargetVeh;
-
 static std::map<size_t, unsigned> g_turretScans, g_turretCand, g_turretAcq, g_turretTgtFrames, g_turretAimFrames;
 static uint64_t g_turUs[3] = {}; static uint32_t g_turShotsN = 0, g_turRaysN = 0;
+static bool g_tankLogDbg = false;
+static std::map<size_t, unsigned> g_tankLogShots;
 static std::vector<int> g_turretTgtKind; static std::vector<size_t> g_turretTgtIdx;
 static std::map<size_t, float> g_turretLastDy;
-
 static float VehicleCombatGatherRange(const VehicleClassDef& d)
 {
     float best = 0.0f;
@@ -18,7 +18,6 @@ static float VehicleCombatGatherRange(const VehicleClassDef& d)
     }
     return best;
 }
-
 static bool StapAimOld() { static const bool v = SpaceVehOldToken("stapfireold"); return v; }
 static bool StapAimDbg() { static const bool v = SpaceVehOldToken("stapcensus"); return v; }
 struct StapAimTally
@@ -66,7 +65,6 @@ static void StapAimDump(const char* when)
         checkpointf("STAPAIM %s rig sweep (target bearing deg : shots from the armed hull):%s", when, row.c_str());
     }
 }
-
 static bool StapAimRigOn() { static const bool v = SpaceVehOldToken("staprig"); return v; }
 static const std::string& StapAimRigClass()
 {
@@ -87,27 +85,23 @@ static const std::string& StapAimRigClass()
 }
 
 static bool g_vehClipOldDbg = false;
-
 static bool g_vehWepSelOldDbg = false;
-
 static bool g_vehWeapOldDbg = false;
 static bool g_vehWeapDbg = false;
-
 static bool g_heatClampOldDbg = false;
 static std::map<uint64_t, int> g_vehClipLeft;
 static std::map<uint64_t, float> g_vehClipNext;
-
 static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& sec, float& cooldown, int& barrel,
                                const Vector3& camPos, const Vector3& aimDir,
                                const std::vector<ModelData>& uniqueModels, std::vector<PlacedInstance>& placedRef, int shooterTeam,
                                float listenerDist, float* heat = nullptr, bool* overheated = nullptr, int salvoShot = 0,
                                int lockVehicle = -1,
-                               bool triggerHeld = true)
+                               bool triggerHeld = true,
+                               const TerrainData* aimTerrain = nullptr)
 {
     const BonusDamageScope bonusScopeVeh(shooterTeam);
     VehicleState& v = g_vehicles[vi];
     if (sec.weaponIdx < 0 || (size_t)sec.weaponIdx >= g_weaponTable.size()) return;
-
     int crewAi = -2;
     if (!g_spacePointsOld)
     {
@@ -120,29 +114,23 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
         if (crewAi >= 0 && (size_t)crewAi >= g_aiUnits.size()) crewAi = -2;
         if (crewAi == -2 && v.autoTurret && v.team > 0) crewAi = -(100 + v.team);
     }
-
     if (!SpaceVehOldToken("landfireold"))
     {
         auto ldit = g_vehicleClassDefs.find(v.cls);
         if (ldit != g_vehicleClassDefs.end() && ldit->second.IsFlyer() && v.flyLandFactor != 0.0f)
         {
-
             if (g_laatBallDbg && (int)vi == g_playerVehicle)
                 checkpointf("LAATBALL fire BLOCKED: \"%s\" is a flyer in a landing region (factor %.3f) - T1d EntityFlyer::Update clears its fire controls there", v.cls.c_str(), v.flyLandFactor);
             return;
         }
     }
-
     const bool vehWeapOld = g_vehWeapOldDbg;
     if (vehWeapOld && salvoShot == 0 && cooldown > 0.0f) return;
     const WeaponStats& w = g_weaponTable[(size_t)sec.weaponIdx];
-
     const int wslot = (heat != nullptr) ? (int)(heat - v.heat) : 0;
-
     const bool humanSeat = ((int)vi == g_playerVehicle && wslot == SeatWeaponSlot(g_playerSeat));
     auto vcdit = g_vehicleClassDefs.find(v.cls);
     const bool overheatApplies = humanSeat || vcdit == g_vehicleClassDefs.end() || !vcdit->second.IsFlyer();
-
     if (salvoShot == 0 && vehWeapOld && !g_vehClipOldDbg && w.roundsPerClip > 0.0f)
     {
         const uint64_t ck = ((uint64_t)vi << 8) ^ (uint64_t)(w.name.size() * 131u + (size_t)sec.weaponIdx);
@@ -157,7 +145,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             nextOk = g_aiClock + fmaxf(0.0f, w.reloadTime);
         }
     }
-
     if (salvoShot == 0 && vehWeapOld)
     {
         if (heat != nullptr && overheated != nullptr && w.heatPerShot > 0.0f)
@@ -167,29 +154,25 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             if (*heat >= 1.0f) { *heat = 1.0f; *overheated = true; }
         }
         cooldown = fmaxf(0.05f, w.shotDelay);
-
         if (g_vehWeapDbg)
             checkpointf("VEHWEAP shotold t %.3f v %u slot %d group %d \"%s\" heat %.3f hot %d salvo %d cool %.2f",
                         g_aiClock, (unsigned)vi, wslot, 1, w.name.c_str(), heat ? *heat : -1.0f,
                         (overheated && *overheated) ? 1 : 0, w.salvoCount, cooldown);
         for (int k = 1; k < w.salvoCount && k < 8; ++k)
-            FireVehicleSection(vi, sec, cooldown, barrel, camPos, aimDir, uniqueModels, placedRef, shooterTeam, listenerDist, nullptr, nullptr, k, lockVehicle);
+            FireVehicleSection(vi, sec, cooldown, barrel, camPos, aimDir, uniqueModels, placedRef, shooterTeam, listenerDist, nullptr, nullptr, k, lockVehicle, triggerHeld, aimTerrain);
     }
-
     if (salvoShot == 0 && !vehWeapOld)
     {
         VehicleState::FireRuntime& rt = v.fireRt[wslot];
         const float now = g_aiClock;
         const int group = (w.shotsPerSalvo > 0) ? w.shotsPerSalvo : 1;
         const float salvoDelay = fmaxf(0.0f, w.salvoDelay);
-
         if (now < rt.reloadUntil) return;
         if (rt.reloadUntil > 0.0f)
         {
             rt.reloadUntil = 0.0f;
             rt.clipLeft = (int)(w.roundsPerClip + 0.5f);
         }
-
         int roundsNow = 0;
         for (int guard = 0; guard < 16; ++guard)
         {
@@ -199,7 +182,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
                 if (rt.latch) break;
                 if (cooldown > 0.0f) break;
                 if (overheatApplies && overheated != nullptr && *overheated) break;
-
                 if (w.roundsPerClip > 0.0f)
                 {
                     if (rt.clipLeft < 0) rt.clipLeft = (int)(w.roundsPerClip + 0.5f);
@@ -217,16 +199,13 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
                 if (w.triggerSingle && humanSeat) rt.latch = true;
             }
             if (now < rt.nextRoundAt) break;
-
             if (overheatApplies && overheated != nullptr && *overheated) { rt.pending = 0; break; }
-
             --rt.pending;
             rt.nextRoundAt = now + salvoDelay;
             if (w.roundsPerClip > 0.0f) rt.clipLeft -= group;
             if (heat != nullptr && overheated != nullptr && w.heatPerShot > 0.0f)
             {
                 *heat += w.heatPerShot * (float)group;
-
                 if (*heat > 1.0f)
                 {
                     if (overheatApplies) *overheated = true;
@@ -249,9 +228,8 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             checkpointf("VEHWEAP shot t %.3f v %u slot %d rounds %d group %d \"%s\" heat %.3f hot %d clip %d pend %d cool %.2f",
                         now, (unsigned)vi, wslot, roundsNow, group, w.name.c_str(), heat ? *heat : -1.0f,
                         (overheated && *overheated) ? 1 : 0, rt.clipLeft, rt.pending, cooldown);
-
         for (int k = 1; k < roundsNow * group && k < 8; ++k)
-            FireVehicleSection(vi, sec, cooldown, barrel, camPos, aimDir, uniqueModels, placedRef, shooterTeam, listenerDist, nullptr, nullptr, k, lockVehicle);
+            FireVehicleSection(vi, sec, cooldown, barrel, camPos, aimDir, uniqueModels, placedRef, shooterTeam, listenerDist, nullptr, nullptr, k, lockVehicle, triggerHeld, aimTerrain);
     }
     static int s_shots = 0;
     if (v.isTurret)
@@ -271,7 +249,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
     {
         const std::string& want = pts[(size_t)barrel % pts.size()];
         barrel = (barrel + 1) % (int)pts.size();
-
         auto gdit = g_vehicleClassDefs.find(v.cls);
         int gseat = -1;
         if (gdit != g_vehicleClassDefs.end())
@@ -282,7 +259,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
         if (gseat >= 0)
         {
             const VehicleClassDef::GunSeat& gs = gdit->second.gunSeats[(size_t)gseat];
-
             std::string pivotNode = gs.turretNode;
             swing = v.gunYaw[gseat];
             if (pivotNode.empty())
@@ -314,7 +290,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
                 foundPt = true;
                 break;
             }
-
         if (!foundPt && pi.modelIndex < uniqueModels.size())
             for (const auto& nd : uniqueModels[pi.modelIndex].nodes)
                 if (strcasecmp(nd.first.c_str(), want.c_str()) == 0)
@@ -323,7 +298,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
                     origin = Vector3(pi.position.m_X + o.m_X, pi.position.m_Y + o.m_Y, pi.position.m_Z + o.m_Z);
                     break;
                 }
-
         if (g_laatSeatsDbg && (int)vi == g_playerVehicle && gseat >= 0)
         {
             const Vector4 qinv(-pi.rotation.m_X, -pi.rotation.m_Y, -pi.rotation.m_Z, pi.rotation.m_W);
@@ -335,10 +309,8 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
     }
 
     float aimDist = w.maxRange; Vector3 aimPt;
-
     if (!FireRayHitTest(camPos, aimDir, w.maxRange, uniqueModels, placedRef, aimDist, aimPt, v.placedIndex, true, nullptr,
                         v.isTurret && !g_turretEyeOld)) aimDist = w.maxRange;
-
     {
         static int s_vcOld = -1;
         if (s_vcOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_vcOld = strstr(ab, "vehconvergeold") ? 1 : 0; }
@@ -347,18 +319,53 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             && g_aiUnits[hitAi].vehicle != (int)vi && aiD < aimDist)
             aimDist = aiD;
     }
+    if (aimTerrain != nullptr && !g_atteTerOldDbg)
+    {
+        static uint32_t s_vcAimTerrHint = 0;
+        const float gd = RayTerrainImpactDist(camPos, aimDir, aimDist, *aimTerrain, s_vcAimTerrHint);
+        if (gd < aimDist) aimDist = gd;
+    }
     const Vector3 tgt(camPos.m_X + aimDir.m_X * aimDist, camPos.m_Y + aimDir.m_Y * aimDist, camPos.m_Z + aimDir.m_Z * aimDist);
     Vector3 dir(tgt.m_X - origin.m_X, tgt.m_Y - origin.m_Y, tgt.m_Z - origin.m_Z);
     const float dl = sqrtf(dir.m_X * dir.m_X + dir.m_Y * dir.m_Y + dir.m_Z * dir.m_Z);
     dir = (dl > 0.001f) ? Vector3(dir.m_X / dl, dir.m_Y / dl, dir.m_Z / dl) : aimDir;
-
+    if (g_atteLogDbg && aimTerrain != nullptr && (int)vi == g_playerVehicle)
+    {
+        static uint32_t s_aiAimHint = 0, s_aiFireHint = 0;
+        float surf = w.maxRange; Vector3 sp;
+        FireRayHitTest(camPos, aimDir, w.maxRange, uniqueModels, placedRef, surf, sp, v.placedIndex, true, nullptr);
+        size_t sai = SIZE_MAX; float said = surf; bool ahead = false;
+        if (FireRayHitAIUnit(camPos, aimDir, surf, placedRef, sai, said, ahead) && said < surf) surf = said;
+        const float st = RayTerrainImpactDist(camPos, aimDir, surf, *aimTerrain, s_aiAimHint);
+        if (st < surf) surf = st;
+        const Vector3 rp(camPos.m_X + aimDir.m_X * surf, camPos.m_Y + aimDir.m_Y * surf, camPos.m_Z + aimDir.m_Z * surf);
+        float fdist = w.maxRange; Vector3 fp;
+        bool fh = FireRayHitTest(origin, dir, w.maxRange, uniqueModels, placedRef, fdist, fp, v.placedIndex, true, nullptr);
+        const float ft = RayTerrainImpactDist(origin, dir, fh ? fdist : w.maxRange, *aimTerrain, s_aiFireHint);
+        if (ft < fdist || !fh) { fdist = ft; fp = Vector3(origin.m_X + dir.m_X * ft, origin.m_Y + dir.m_Y * ft, origin.m_Z + dir.m_Z * ft); }
+        const Vector3 toF(fp.m_X - camPos.m_X, fp.m_Y - camPos.m_Y, fp.m_Z - camPos.m_Z);
+        const float along = Vec3Dot(toF, aimDir);
+        Vector3 upP(0.0f, 1.0f, 0.0f);
+        upP = Vector3(upP.m_X - aimDir.m_X * Vec3Dot(upP, aimDir), upP.m_Y - aimDir.m_Y * Vec3Dot(upP, aimDir), upP.m_Z - aimDir.m_Z * Vec3Dot(upP, aimDir));
+        const float ul = sqrtf(Vec3Dot(upP, upP));
+        const float upDot = (ul > 1e-4f) ? Vec3Dot(toF, upP) / ul : 0.0f;
+        const float angDeg = atan2f(upDot, along) * 57.29578f;
+        const Vector3& hpv = placedRef[v.placedIndex].position;
+        checkpointf("ATTAIM fire \"%s\" (seat %d): reticle ray %.1f m from the eye, point (%.1f,%.1f,%.1f) %.1f m from the hull | "
+                    "muzzle line hits (%.1f,%.1f,%.1f) %.1f m from the hull | impact %+.2f deg %s the reticle%s",
+                    w.name.c_str(), g_playerSeat, surf, rp.m_X, rp.m_Y, rp.m_Z,
+                    sqrtf((rp.m_X - hpv.m_X) * (rp.m_X - hpv.m_X) + (rp.m_Z - hpv.m_Z) * (rp.m_Z - hpv.m_Z)),
+                    fp.m_X, fp.m_Y, fp.m_Z,
+                    sqrtf((fp.m_X - hpv.m_X) * (fp.m_X - hpv.m_X) + (fp.m_Z - hpv.m_Z) * (fp.m_Z - hpv.m_Z)),
+                    angDeg, angDeg < 0.0f ? "BELOW" : "above", g_atteTerOldDbg ? " [atteterrold]" : "");
+        g_atteAimCam = camPos; g_atteAimDir = aimDir; g_atteAimValid = true;
+    }
     if (sec.barrelLength > 0.01f)
         origin = Vector3(origin.m_X + dir.m_X * sec.barrelLength, origin.m_Y + dir.m_Y * sec.barrelLength,
                          origin.m_Z + dir.m_Z * sec.barrelLength);
 
     if (w.weaponClassLabel == "towcableweapon")
     {
-
         TowCableState& g_towCable = TowCableFor((int)vi);
         {
             const PlacedInstance& hp = placedRef[v.placedIndex];
@@ -387,16 +394,22 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
     }
 
     const bool atteRear = (w.name == "rep_weap_walk_atte_rear_gun");
-    if (w.name == "cis_weap_tread_hailfire_chaingun" || atteRear)
+    const bool spaTurretBarrel = !g_spaTurretSndOldDbg && (w.name == "tur_weap_spa_cannon" || w.name == "tur_weap_spa_chaingun");
+    if (w.name == "cis_weap_tread_hailfire_chaingun" || atteRear || spaTurretBarrel)
     {
-        auto lc = g_soundClipIndexByName.find(atteRear ? "vehicle_chaingun_fire" : "wpn_chaingun_fire01");
+        auto lc = g_soundClipIndexByName.find((atteRear || spaTurretBarrel) ? "vehicle_chaingun_fire" : "wpn_chaingun_fire01");
         if (lc != g_soundClipIndexByName.end())
         {
             v.loopFireClip = lc->second;
             v.loopFireSec = w.shotDelay + 0.1f;
-            v.loopFirePitch = atteRear ? 0.7f : 1.0f;
-            v.loopFireGain = (atteRear ? 1.0f : 0.9f) * ((listenerDist < 0.0f) ? 1.0f : (listenerDist < 20.0f ? 1.0f : 20.0f / fmaxf(20.0f, listenerDist))) * (v.placedIndex < placedRef.size() ? SoundSpaceGain(placedRef[v.placedIndex].position) : 1.0f);
+            v.loopFirePitch = (atteRear || spaTurretBarrel) ? 0.7f : 1.0f;
+            v.loopFireGain = ((atteRear || spaTurretBarrel) ? 1.0f : 0.9f) * ((listenerDist < 0.0f) ? 1.0f : (listenerDist < 20.0f ? 1.0f : 20.0f / fmaxf(20.0f, listenerDist))) * (v.placedIndex < placedRef.size() ? SoundSpaceGain(placedRef[v.placedIndex].position) : 1.0f);
+            if (g_rdSpaceVehDbg && spaTurretBarrel)
+                checkpointf("RDSPACEVEH turret sound \"%s\": BarrelSound tur_weap_fly_chaingun_fire -> clip %d (vehicle_chaingun_fire), pitch 0.70, looping - owner vehicle #%d",
+                            w.name.c_str(), v.loopFireClip, (int)vi);
         }
+        else if (g_rdSpaceVehDbg && spaTurretBarrel)
+            checkpointf("RDSPACEVEH turret sound \"%s\": sample vehicle_chaingun_fire IS NOT in the loaded bank (silent)", w.name.c_str());
     }
     else if (w.fireSoundClip >= 0)
     {
@@ -420,10 +433,8 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
     }
     if (w.ordIsBeam)
     {
-
         float bd = w.maxRange; Vector3 bp; size_t bPlaced = SIZE_MAX;
         const bool bWorld = FireRayHitTest(origin, dir, w.maxRange, uniqueModels, placedRef, bd, bp, v.placedIndex, true, &bPlaced);
-
         ActiveBeam beam;
         beam.a = origin; beam.b = Vector3(origin.m_X + dir.m_X * bd, origin.m_Y + dir.m_Y * bd, origin.m_Z + dir.m_Z * bd);
         beam.life = fmaxf(0.1f, w.beamLife); beam.width = w.beamWidth;
@@ -443,7 +454,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
         g_beamLastFired = beam.b;
         return;
     }
-
     if (w.secPeriod > 0 && !w.secIsFatRay && ++v.secShots >= w.secPeriod)
     {
         v.secShots = 0;
@@ -475,7 +485,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
         }
         else if (!hitPlayer && hitW)
         {
-
             const Vector3 hpSec(origin.m_X + dir.m_X * endD, origin.m_Y + dir.m_Y * endD, origin.m_Z + dir.m_Z * endD);
             int hitSysTeam = 0;
             g_sysHitByPlayer = byP;
@@ -503,7 +512,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             const Vector3 ip(origin.m_X + dir.m_X * endD, origin.m_Y + dir.m_Y * endD, origin.m_Z + dir.m_Z * endD);
             if (!w.secImpactEffect.empty()) SpawnEffect(w.secImpactEffect, ip);
             if (!w.secExpEffect.empty()) SpawnEffect(w.secExpEffect, ip);
-
             if (g_listenerValid && !byP)
             {
                 const float dx = g_listenerPos.m_X - ip.m_X, dy = g_listenerPos.m_Y - ip.m_Y, dz = g_listenerPos.m_Z - ip.m_Z;
@@ -578,12 +586,10 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
         for (ActiveOrdnance& o : g_activeOrdnance) if (o.id == id)
         {
             o.ignorePlaced = v.placedIndex; o.ownerTeam = shooterTeam;
-
             if (lockVehicle >= 0 && w.ordTurnRate > 0.0f && (size_t)lockVehicle < g_vehicles.size())
             {
                 o.targetVehicle = lockVehicle;
                 o.turnRate = w.ordTurnRate; o.scaleRate = w.ordScaleRate; o.scale = 0.0f;
-
                 const bool atPlayer = (lockVehicle == g_playerVehicle);
                 checkpointf("LOCKON seeker \"%s\" launched from vehicle #%u at vehicle #%d%s (TurnRate %.2f rad/s)",
                             w.name.c_str(), (unsigned)vi, lockVehicle, atPlayer ? " = THE PLAYER" : "", w.ordTurnRate);
@@ -597,7 +603,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             }
         }
         if (!g_spacePointsOld && crewAi < 0 && v.autoTurret && v.team > 0) for (ActiveOrdnance& o : g_activeOrdnance) if (o.id == id) { o.creditTeam = v.team; break; }
-
         if (id != 0 && w.ordClassLabel == "bolt" && w.ordModelIndex == (size_t)-1 && !g_boltDrawOld)
         {
             const float vel = (w.boltVelocity > 0.1f) ? w.boltVelocity : 300.0f;
@@ -617,7 +622,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
     const bool hitAI = FireRayHitAIUnit(origin, dir, hit ? hitDist : w.maxRange, placedRef, aiIdx, aiDist, head, SIZE_MAX);
     const float boltVel = (w.boltVelocity > 0.1f) ? w.boltVelocity : 300.0f;
     if (hitAI) hitDist = aiDist;
-
     bool hitPlayer = false, playerHead = false;
     const bool byPlayer = listenerDist < 0.0f;
     if (!byPlayer && g_playerBlastPosValid && g_playerTeamForScripts >= 1 && IsHostile(shooterTeam, g_playerTeamForScripts))
@@ -657,7 +661,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
     }
     else if (hit)
     {
-
         int hitSysTeam = 0;
         const SysShieldDamageScope shieldScope(dmg * w.ordShieldScale);
         g_sysHitByPlayer = byPlayer;
@@ -674,7 +677,6 @@ static void FireVehicleSection(size_t vi, const VehicleClassDef::WeaponSection& 
             const float beforeHp = g_vehicles[(size_t)hv].hitPoints;
             ApplyDamageToVehicle((size_t)hv, dmg * VehicleHitScale(g_vehicles[(size_t)hv], w), placedRef, w.name.c_str());
             g_vehicleShooter = -2;
-
             if (g_fireConeDbg && listenerDist >= 0.0f && hv == g_playerVehicle)
             {
                 ++g_fireCone.playerHits;
@@ -696,14 +698,16 @@ static void FireVehicleWeapon(size_t vi, int slot, const Vector3& camPos, const 
                               const std::vector<ModelData>& uniqueModels, std::vector<PlacedInstance>& placedRef, int shooterTeam,
                               float listenerDist = -1.0f,
                               int lockVehicle = -1,
-                              bool triggerHeld = true)
+                              bool triggerHeld = true,
+                              const TerrainData* aimTerrain = nullptr)
 {
     if (vi >= g_vehicles.size() || slot < 0 || slot > 1) return;
     VehicleState& v = g_vehicles[vi];
     auto dit = g_vehicleClassDefs.find(v.cls);
     if (dit == g_vehicleClassDefs.end() || (size_t)slot >= dit->second.weapons.size()) return;
+    if (g_tankLogDbg) ++g_tankLogShots[vi];
     FireVehicleSection(vi, dit->second.weapons[(size_t)slot], v.fireCooldown[slot], v.nextBarrel[slot], camPos, aimDir,
-                       uniqueModels, placedRef, shooterTeam, listenerDist, &v.heat[slot], &v.overheated[slot], 0, lockVehicle, triggerHeld);
+                       uniqueModels, placedRef, shooterTeam, listenerDist, &v.heat[slot], &v.overheated[slot], 0, lockVehicle, triggerHeld, aimTerrain);
     (void)dt;
 }
 
@@ -763,7 +767,6 @@ static void UpdatePlayerVehicleLock(VehicleState& v, int slot, const Vector3& ca
             if (pi >= placedRef.size() || placedRef[pi].team == v.team || placedRef[pi].team < 1) continue;
             Vector3 tp; if (LockTargetPos((int)ui, placedRef, tp)) consider((int)ui, tp);
         }
-
     if (g_spaceAssaultOn)
         for (size_t si = 0; si < g_criticalSystems.size(); ++si)
         {
@@ -775,7 +778,6 @@ static void UpdatePlayerVehicleLock(VehicleState& v, int slot, const Vector3& ca
     if (best != v.lockTarget) { v.lockTarget = best; v.lockTimer = 0.0f; }
     else if (best >= 0) v.lockTimer += dt;
 }
-
 static bool g_lockKeyOld = false;
 static unsigned VehLockBtn() { return g_lockKeyOld ? SCE_CTRL_DOWN : SCE_CTRL_SQUARE; }
 static unsigned VehFire2Btn() { return g_lockKeyOld ? SCE_CTRL_SQUARE : SCE_CTRL_DOWN; }
@@ -827,7 +829,6 @@ static void UpdatePlayerVehicleLockRetail(VehicleState& v, int slot, const Vecto
         if (radius + w->lockOnRange < dist) continue;
         const float prio = off2 * 16.0f + along;
         if (prio >= bestPrio) continue;
-
         float hd = 0.0f; Vector3 hp; size_t hitPlaced = SIZE_MAX;
         const bool blocked = FireRayHitTest(eye, aimDir, fmaxf(0.1f, along - radius - 0.5f), uniqueModels, placedRef,
                                             hd, hp, v.placedIndex, true, &hitPlaced);
@@ -863,7 +864,6 @@ static Vector3 LockedAimDir(const VehicleState& v, int slot, const Vector3& camP
     const float l = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
     return (l > 0.1f) ? Vector3(d.m_X / l, d.m_Y / l, d.m_Z / l) : aimDir;
 }
-
 static void UpdateVehicleHeat(float dt)
 {
     for (VehicleState& v : g_vehicles)
@@ -902,7 +902,6 @@ static std::map<size_t, unsigned> g_turDiagRays, g_turDiagBlk; static std::map<s
 static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels,
                               const Vector3& playerPos)
 {
-
     const int kAutoScanRays = 5, kAutoFrameRays = 20;
     int frameRays = 0;
     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
@@ -927,7 +926,6 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
         if (gs.weapon.weaponIdx < 0 || (size_t)gs.weapon.weaponIdx >= g_weaponTable.size()) continue;
         const WeaponStats& gw = g_weaponTable[(size_t)gs.weapon.weaponIdx];
         const Vector3& vp = placedRef[v.placedIndex].position;
-
         Vector3 eye(vp.m_X, vp.m_Y + 2.5f, vp.m_Z);
         if (!g_turretEyeOld && !gs.turretNode.empty() && placedRef[v.placedIndex].modelIndex < uniqueModels.size())
         {
@@ -944,14 +942,12 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
         }
         v.gunCooldown[0] = fmaxf(0.0f, v.gunCooldown[0] - dt);
         v.autoScanSec -= dt;
-
         const bool pod = v.autoLifeSec > 0.0f;
         const float range = pod ? fminf(120.0f, gw.maxRange > 0.0f ? gw.maxRange : 60.0f)
                                 : (gw.maxRange > 0.0f ? gw.maxRange : 60.0f);
         const uint64_t turScanT0 = g_ordProf ? sceKernelGetProcessTimeWide() : 0;
         if (v.autoScanSec <= 0.0f && frameRays < kAutoFrameRays)
         {
-
             static const int kTurRays[5] = { 1, 1, 2, 4, 5 };
             const int lod = g_turLodOld ? 4 : AiLodTier(eye, playerPos, g_playerBlastPosValid);
             const int scanRayCap = g_turLodOld ? kAutoScanRays : kTurRays[lod];
@@ -962,12 +958,10 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
             bool anyCand = false;
             const float maxD2 = range * range;
             int targetVeh = -1;
-
             float lastD2 = -1.0f; unsigned long lastKey = 0;
             for (;;)
             {
                 float bestD2 = FLT_MAX; int bestKind = 0; size_t bestIdx = 0; Vector3 bestPos;
-
                 auto consider = [&](const Vector3& pos, int kind, size_t idx, int prio = 5) {
                     const float dx = pos.m_X - eye.m_X, dz = pos.m_Z - eye.m_Z;
                     const float h2 = dx * dx + dz * dz;
@@ -992,7 +986,6 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
                     if (op.team < 1 || !IsHostile(v.team, op.team)) continue;
                     consider(op.position, 0, tj);
                 }
-
                 for (size_t vj = 0; vj < g_vehicles.size(); ++vj)
                 {
                     if (vj == vi) continue;
@@ -1006,7 +999,6 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
                     }
                     consider(placedRef[o.placedIndex].position, 1, vj, prio);
                 }
-
                 if (g_playerTeamForScripts >= 1 && IsHostile(v.team, g_playerTeamForScripts) && (g_playerBlastPosValid || g_turretEyeOld))
                     consider(playerPos, 2, 0);
                 if (bestD2 >= FLT_MAX) break;
@@ -1020,7 +1012,6 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
                 const Vector3 dir(dx / dd, dy / dd, dz / dd);
                 float hd; Vector3 hp;
                 size_t blockedBy = SIZE_MAX;
-
                 size_t tgtPlaced = SIZE_MAX;
                 if (bestKind == 1 && bestIdx < g_vehicles.size()) tgtPlaced = g_vehicles[bestIdx].placedIndex;
                 else if (bestKind == 0 && bestIdx < g_aiUnits.size())
@@ -1040,7 +1031,6 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
                 if (rayBlocked)
                 {
                     ++g_turDiagBlk[vi]; g_turDiagBlkBy[vi] = blockedBy < placedRef.size() ? (placedRef[blockedBy].instName + "/" + (placedRef[blockedBy].modelIndex < uniqueModels.size() ? uniqueModels[placedRef[blockedBy].modelIndex].debugName : std::string("-"))) : std::string("?"); g_turDiagBlkAt[vi] = hd;
-
                     static std::map<size_t, unsigned> s_blkLog;
                     if (g_turretScans[vi] <= 3 && ++s_blkLog[vi] <= 2)
                         checkpointf("AUTOTURRET blocked #%u \"%s\" by \"%s\" at %.1f m (of %.1f m to the target)",
@@ -1067,12 +1057,11 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
         while (dy < -3.14159265f) dy += 6.2831853f;
         const float step = gs.turnRate * dt;
         v.gunYaw[0] += fmaxf(-step, fminf(step, dy));
-        if (gs.YawLimited()) v.gunYaw[0] = fmaxf(gs.yawMin * 0.01745329f, fminf(gs.yawMax * 0.01745329f, v.gunYaw[0]));
+        if (gs.YawLimited()) v.gunYaw[0] = gs.ClampYawRad(v.gunYaw[0]);
         const float hd = sqrtf((v.autoTarget.m_X - eye.m_X) * (v.autoTarget.m_X - eye.m_X) + (v.autoTarget.m_Z - eye.m_Z) * (v.autoTarget.m_Z - eye.m_Z));
         v.gunPitch[0] = gs.ClampPitchRad(atan2f(v.autoTarget.m_Y + 1.0f - eye.m_Y, fmaxf(0.1f, hd)));
         g_turretLastDy[vi] = dy;
         if (fabsf(dy) < 0.15f) ++g_turretAimFrames[vi];
-
         bool tgtIsPlayer = false;
         if (vi < g_turretTgtKind.size())
         {
@@ -1090,13 +1079,11 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
             ++g_aimDumbFrames; g_aimDumbOffSum += sqrtf(Vec3Dot(lagOff, lagOff));
         }
         else v.dumbOn[0] = false;
-
         if (fabsf(dy) < 0.15f && v.gunCooldown[0] <= 0.0f
             && AiTriggerAllows(v.autoTrig, gw, BubbleSkillF(!(g_playerTeam >= 1 && v.team == g_playerTeam))))
         {
             const float err = ((float)rand() / (float)RAND_MAX * 2.0f - 1.0f) * gw.yawSpread;
             Vector3 dir = GetForward(v.yaw + v.gunYaw[0] + err, v.gunPitch[0]);
-
             if (!g_turretBubbleOld && vi < g_turretTgtKind.size() && g_turretTgtKind[vi] >= 0)
             {
                 const AimBubble* tb = nullptr; bool human = false;
@@ -1128,13 +1115,11 @@ static void UpdateAutoTurrets(float dt, std::vector<PlacedInstance>& placedRef, 
             FireVehicleSection(vi, gs.weapon, v.gunCooldown[0], v.gunBarrel[0], eye, dir, uniqueModels, placedRef, v.team,
                                fmaxf(4.0f, hd), &v.heat[2], &v.overheated[2]);
             if (g_ordProf) { g_turUs[1] += sceKernelGetProcessTimeWide() - turFireT0; ++g_turShotsN; }
-
         }
     }
 }
 
 static bool g_flyAiRetail = false;
-
 static void HoverSpdSample(size_t n, AIUnitState& au, const VehicleState& v, const VehicleClassDef& d,
                            const Vector3& vp, float throttle, float strafe, float turn, float dt)
 {
@@ -1147,7 +1132,6 @@ static void HoverSpdSample(size_t n, AIUnitState& au, const VehicleState& v, con
     const float plane = sqrtf(d.forwardSpeed * d.forwardSpeed + d.strafeSpeed * d.strafeSpeed);
     const bool overMax = sp > plane + 0.15f, overFwd = fabsf(vf) > d.forwardSpeed + 0.15f;
     const bool wall = throttle > 0.3f && sp < 0.8f;
-
     const bool havePos = au.vehSpdLastPos.m_X < 1e29f;
     const float moved = havePos ? sqrtf((vp.m_X - au.vehSpdLastPos.m_X) * (vp.m_X - au.vehSpdLastPos.m_X)
                                      + (vp.m_Z - au.vehSpdLastPos.m_Z) * (vp.m_Z - au.vehSpdLastPos.m_Z)) : 0.0f;
@@ -1258,6 +1242,53 @@ static Vector3 SeatAimLead(const Vector3& eye, const Vector3& tp, const Vector3&
     return p;
 }
 
+struct TankLogState { Vector3 last; bool seeded = false; float moved = 0.0f; float stillSec = 0.0f; float jumps = 0.0f; };
+static std::map<size_t, TankLogState> g_tankLogState;
+static bool TankLogIsTank(const VehicleClassDef& d)
+{
+    return !d.IsFlyer() && (d.label == "hover" || d.label == "treaded" || d.label == "walker" || d.label == "commandwalker"
+                            || d.label == "commandhover");
+}
+static void TankLogTick(float deltaSec, const std::vector<PlacedInstance>& placedRef)
+{
+    if (!g_tankLogDbg) return;
+    static float sNextLog = -1.0f;
+    if (sNextLog < 0.0f) sNextLog = g_aiClock;
+    const bool doLog = (g_aiClock >= sNextLog);
+    if (doLog) sNextLog = g_aiClock + 30.0f;
+    for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+    {
+        VehicleState& v = g_vehicles[vi];
+        if (!v.alive || v.isTurret || v.isRemoteTerminal || v.placedIndex >= placedRef.size()) continue;
+        auto dit = g_vehicleClassDefs.find(v.cls);
+        if (dit == g_vehicleClassDefs.end() || !TankLogIsTank(dit->second)) continue;
+        TankLogState& s = g_tankLogState[vi];
+        const Vector3& p = placedRef[v.placedIndex].position;
+        float step = 0.0f;
+        if (s.seeded)
+        {
+            const float dx = p.m_X - s.last.m_X, dy = p.m_Y - s.last.m_Y, dz = p.m_Z - s.last.m_Z;
+            step = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (step > 10.0f) { step = 0.0f; s.jumps += 1.0f; }
+            else s.moved += step;
+            if (v.pilot >= 0 && step < 0.02f) s.stillSec += deltaSec; else if (step >= 0.02f) s.stillSec = 0.0f;
+        }
+        s.seeded = true; s.last = p;
+        if (!doLog) continue;
+        int goal = -1;
+        if (v.pilot >= 0 && (size_t)v.pilot < g_aiUnits.size())
+        {
+            const AIUnitState& dv = g_aiUnits[(size_t)v.pilot];
+            goal = (dv.cachedTargetCpIndex >= 0) ? dv.cachedTargetCpIndex : dv.vehPathCp;
+        }
+        checkpointf("TANKLOG t=%.0f #%u \"%s\" driver %d hp %.0f pos (%.1f,%.1f,%.1f) moved %.1f m shots %u jumps %.0f goal %d%s still %.0f s",
+                    g_aiClock, (unsigned)vi, v.cls.c_str(), v.pilot, v.hitPoints, p.m_X, p.m_Y, p.m_Z, s.moved,
+                    g_tankLogShots.count(vi) ? g_tankLogShots[vi] : 0u, s.jumps, goal,
+                    (goal >= 0 && (size_t)goal < g_commandPosts.size()) ? g_commandPosts[(size_t)goal].name.c_str() : "-",
+                    s.stillSec);
+    }
+}
+
 static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels,
     const TerrainData& terrainData, float deltaSec, const Vector3& playerPos)
 {
@@ -1271,10 +1302,8 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
     auto dit = g_vehicleClassDefs.find(v.cls);
     if (dit == g_vehicleClassDefs.end() || v.placedIndex >= placedRef.size()) return;
     const VehicleClassDef& d = dit->second;
-
     if (au.vehicleSeat >= 1)
     {
-
         const int g = au.vehicleSeat - 1;
         if (!v.alive || g >= MAX_GUN_SEATS || (size_t)g >= d.gunSeats.size() || v.gunner[g] != (int)n)
         { au.vehicle = -1; pi.inVehicle = false; pi.riderVisible = false; pi.riderExposed = false; return; }
@@ -1283,15 +1312,13 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         pi.position = placedRef[v.placedIndex].position;
         {
             Vector3 seatPos;
-
             pi.riderVisible = (gs.pilotExposed || g_seatVisOldDbg) && GunnerSeatWorld(v, d, au.vehicleSeat, uniqueModels, placedRef, seatPos);
-            if (pi.riderVisible) { pi.position = seatPos; pi.rotation = ModelQuatFromFacingYaw(v.yaw + v.gunYaw[g]); }
+            if (pi.riderVisible) { pi.position = seatPos; pi.rotation = GunnerSeatRotation(v, au.vehicleSeat, placedRef); }
         }
         if (v.pilot == -1 && !v.isTurret) { v.pilot = (int)n; v.gunner[g] = -1; au.vehicleSeat = 0; au.vehPath.clear(); au.vehPathCp = -1; pi.riderVisible = false; pi.riderExposed = false; return; }
         v.gunCooldown[g] = fmaxf(0.0f, v.gunCooldown[g] - deltaSec);
         au.vehFireThink -= deltaSec;
         const Vector3 eye(pi.position.m_X, pi.position.m_Y + 2.5f, pi.position.m_Z);
-
         auto inArc = [&](const Vector3& tp) {
             if (!gs.YawLimited()) return true;
             float rel = atan2f(-(tp.m_X - eye.m_X), -(tp.m_Z - eye.m_Z)) - v.yaw - gs.RestYawRad();
@@ -1299,7 +1326,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             while (rel < -3.14159265f) rel += 6.2831853f;
             return fabsf(rel) <= 0.5f * (gs.yawMax - gs.yawMin) * 0.01745329f;
         };
-
         if (v.isTurret)
         {
             bool threat = false;
@@ -1333,17 +1359,14 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         {
             au.vehFireThink = 0.3f; au.vehHaveTarget = false; au.vehTargetVeh = -1;
             const bool seatRetail = !g_seatGunOldDbg && d.IsFlyer();
-
             const WeaponStats* sw = (gs.weapon.weaponIdx >= 0) ? &g_weaponTable[(size_t)gs.weapon.weaponIdx] : nullptr;
             float range = 60.0f;
             if (sw)
             {
                 range = (sw->weaponClassLabel == "towcableweapon") ? fmaxf(1.0f, sw->maxRange) : fminf(120.0f, sw->maxRange);
-
                 if (seatRetail) range = fmaxf(1.0f, sw->maxRange);
             }
             float bestD = range * range;
-
             auto seatSees = [&](const Vector3& tp, int tVeh) {
                 if (!v.isTurret || g_gunLosOldDbg) return true;
                 const Vector3 aimP(tp.m_X, tp.m_Y + 1.0f, tp.m_Z);
@@ -1368,7 +1391,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 au.vehHaveTarget = true; au.vehTargetPos = op.position; au.vehTargetAi = (int)tj; au.vehTargetVeh = -1;
                 au.vehAimPos = SeatAimLead(eye, op.position, Vector3(o.velX, 0.0f, o.velZ), sw, seatRetail);
             }
-
             if (seatRetail && (!sw || sw->aiTargetVehicle))
             {
                 for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
@@ -1416,7 +1438,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             while (dy < -3.14159265f) dy += 6.2831853f;
             const float step = gs.turnRate * deltaSec;
             v.gunYaw[g] += fmaxf(-step, fminf(step, dy));
-
             if (au.vehHaveTarget && au.vehTargetAi < 0 && !g_aimDumbOld)
             {
                 Vector3 tl(aim.m_X - eye.m_X, aim.m_Y - eye.m_Y, aim.m_Z - eye.m_Z);
@@ -1430,21 +1451,17 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             else v.dumbOn[g] = false;
             if (gs.YawLimited())
-                v.gunYaw[g] = fmaxf(gs.yawMin * 0.01745329f, fminf(gs.yawMax * 0.01745329f, v.gunYaw[g]));
+                v.gunYaw[g] = gs.ClampYawRad(v.gunYaw[g]);
             const float hd = sqrtf((aim.m_X - eye.m_X) * (aim.m_X - eye.m_X) + (aim.m_Z - eye.m_Z) * (aim.m_Z - eye.m_Z));
             const float wantPitch = atan2f(aim.m_Y - eye.m_Y, fmaxf(0.1f, hd));
             v.gunPitch[g] = gs.ClampPitchRad(wantPitch);
-
             const bool pitchInLimits = !(d.IsFlyer() && !g_fireConeOldDbg)
                 || fabsf(wantPitch - gs.ClampPitchRad(wantPitch)) < 1e-3f;
-
             const WeaponStats* tw = (gs.weapon.weaponIdx >= 0) ? &g_weaponTable[(size_t)gs.weapon.weaponIdx] : nullptr;
             if (fabsf(dy) < 0.1f && pitchInLimits && v.gunCooldown[g] <= 0.0f
                 && (tw == nullptr || AiTriggerAllows(au.vehTrig, *tw, BubbleSkillF(!(g_playerTeam >= 1 && v.team == g_playerTeam)))))
             {
-
                 const WeaponStats* gw = (gs.weapon.weaponIdx >= 0) ? &g_weaponTable[(size_t)gs.weapon.weaponIdx] : nullptr;
-
                 float ey = 0.0f, ep = 0.0f;
                 {
                     const AimBubble* tb = (au.vehTargetVeh >= 0) ? nullptr
@@ -1472,10 +1489,8 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 }
                 const float lx = playerPos.m_X - eye.m_X, lz = playerPos.m_Z - eye.m_Z;
                 const int slot = SeatWeaponSlot(au.vehicleSeat);
-
                 const float aiBarrel = (gs.weapon.barrelLength > 0.01f) ? gs.weapon.barrelLength : 0.0f;
                 const Vector3 muzzle(eye.m_X + dir.m_X * aiBarrel, eye.m_Y + dir.m_Y * aiBarrel, eye.m_Z + dir.m_Z * aiBarrel);
-
                 bool losBlocked = false; float losHit = 0.0f; float losDist = 0.0f;
                 if (v.isTurret || g_gunLosDbg)
                 {
@@ -1536,9 +1551,9 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         return;
     }
     if (!v.alive || v.pilot != (int)n) { au.vehicle = -1; pi.inVehicle = false; return; }
-
     const bool vehDisabled = v.disableTime > 0.0f && !g_vehDisableOld;
-    if (vehDisabled || (!v.isTurret && (!d.IsFlyer() || g_flyBailOldDbg) && d.maxHealth > 1.0f && v.hitPoints < 0.2f * d.maxHealth && g_aiClock - au.vehBailAt > 5.0f))
+    const bool bailSeedOk = g_bailAlwaysOldDbg || ((au.ctrlSeed & 3) == 0);
+    if (vehDisabled || (!v.isTurret && (!d.IsFlyer() || g_flyBailOldDbg) && bailSeedOk && d.maxHealth > 1.0f && v.hitPoints < 0.2f * d.maxHealth && g_aiClock - au.vehBailAt > 5.0f))
     {
         au.vehBailAt = g_aiClock;
         const Vector3 vb = placedRef[v.placedIndex].position;
@@ -1551,7 +1566,13 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         pi.position = outB; pi.inVehicle = false; pi.riderVisible = false; pi.riderExposed = false;
         checkpointf("VEHNAV AI unit %u BAILS OUT of \"%s\" (%s; health %.0f, 20%% of %.0f) at (%.1f,%.1f,%.1f)",
                     (unsigned)n, v.cls.c_str(), vehDisabled ? "DisableTime" : "low health", v.hitPoints, d.maxHealth, outB.m_X, outB.m_Y, outB.m_Z);
+        ++g_aidiffBail[1];
         return;
+    }
+    else if (!v.isTurret && (!d.IsFlyer() || g_flyBailOldDbg) && !bailSeedOk && d.maxHealth > 1.0f && v.hitPoints < 0.2f * d.maxHealth
+             && g_aiClock - au.vehBailAt > 5.0f)
+    {
+        au.vehBailAt = g_aiClock; ++g_aidiffBail[0];
     }
     if (v.aiLanded)
     {
@@ -1562,7 +1583,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         float gyB = outB.m_Y; Vector3 gnB(0.0f, 1.0f, 0.0f); uint32_t hintB = 0;
         if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef, outB.m_X, vb.m_Y + 2.0f, outB.m_Z, hintB, gyB, gnB)) outB.m_Y = gyB;
         if (d.IsFlyer()) { Vector3 ep; if (RetailExitPoint(v, uniqueModels, placedRef, 0, outB.m_Y, ep)) outB = ep; }
-
         for (int g = 0; g < MAX_GUN_SEATS; ++g)
         {
             const int gi = v.gunner[g];
@@ -1588,21 +1608,56 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
     }
     const Vector3 vp = placedRef[v.placedIndex].position;
     const int team = v.team;
-
     const float vdx = vp.m_X - playerPos.m_X, vdz = vp.m_Z - playerPos.m_Z;
-
     const bool aiVehFar = g_aiVehicleLod && (int)au.vehicle != g_playerVehicle && (vdx * vdx + vdz * vdz) > 20.0f * 20.0f
                           && d.label != "walker" && d.label != "commandwalker";
 
     int cp = au.cachedTargetCpIndex;
-    if (cp < 0 || cp >= (int)g_commandPosts.size() || g_commandPosts[(size_t)cp].team == team)
+    au.vehPostWhy = 0;
+    const bool groundVehicle = !d.IsFlyer();
+    bool vehNeedPick = cp < 0 || cp >= (int)g_commandPosts.size();
+    bool vehWhyFriendly = false, vehWhyBan = false, vehWhyNoOrder = false;
+    if (!vehNeedPick && groundVehicle && !g_vehPostOldDbg)
     {
-        cp = -1; float bestD = 1e30f;
-        for (size_t c = 0; c < g_commandPosts.size(); ++c)
+        const CommandPostState& gcp0 = g_commandPosts[(size_t)cp];
+        if (gcp0.team >= 1 && IsFriend(team, gcp0.team) && CpValue(gcp0.valueDef, FactionSuffixForTeam(team)) <= 0.0f)
+        { vehNeedPick = true; vehWhyFriendly = true; }
+        if (((uint32_t)d.aiSizeFlag & (uint32_t)gcp0.strategicBan) != 0) { vehNeedPick = true; vehWhyBan = true; }
+    }
+    if (groundVehicle && !g_vehPostOldDbg && au.aiGoalPick && !vehNeedPick)
+    { vehNeedPick = true; vehWhyNoOrder = true; }
+    if (vehNeedPick)
+    {
+        const int oldCp = cp;
+        if (groundVehicle && !g_vehPostOldDbg)
         {
-            if (g_commandPosts[c].team == team) continue;
-            const float dx = g_commandPosts[c].position.m_X - vp.m_X, dz = g_commandPosts[c].position.m_Z - vp.m_Z;
-            if (dx * dx + dz * dz < bestD) { bestD = dx * dx + dz * dz; cp = (int)c; }
+            bool vdef = false;
+            cp = RetailConquestPost(team, vp, vdef, true, -1, (uint32_t)d.aiSizeFlag);
+            au.aiGoalPick = false; au.forceRepick = false;
+            if (cp >= 0)
+            {
+                au.cachedTargetCpIndex = cp; au.targetIsDefend = vdef; au.vehPostWhy = 1;
+                if (g_vehPostDbg)
+                    checkpointf("VPICK t=%.1f u%u #%d \"%s\" team %d: post %d \"%s\"%s%s%s -> %d \"%s\" (%s)",
+                                g_aiClock, (unsigned)n, (int)au.vehicle, v.cls.c_str(), team, oldCp,
+                                (oldCp >= 0 && oldCp < (int)g_commandPosts.size()) ? g_commandPosts[(size_t)oldCp].name.c_str() : "-",
+                                vehWhyFriendly ? " became friendly with Value_DEF 0" : "",
+                                vehWhyBan ? " banned for this class" : "",
+                                vehWhyNoOrder ? " goal re-issued" : (oldCp < 0 ? " no order" : ""),
+                                cp, g_commandPosts[(size_t)cp].name.c_str(), vdef ? "defend, pass 2" : "attack, sGenerateCP weighted");
+            }
+            else au.vehPostWhy = 3;
+        }
+        else
+        {
+            cp = -1; float bestD = 1e30f;
+            for (size_t c = 0; c < g_commandPosts.size(); ++c)
+            {
+                if (g_commandPosts[c].team == team) continue;
+                const float dx = g_commandPosts[c].position.m_X - vp.m_X, dz = g_commandPosts[c].position.m_Z - vp.m_Z;
+                if (dx * dx + dz * dz < bestD) { bestD = dx * dx + dz * dz; cp = (int)c; }
+            }
+            au.vehPostWhy = cp >= 0 ? 2 : 3;
         }
     }
 
@@ -1612,7 +1667,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         if (au.flyPostCp < 0 || au.flyPostCp >= (int)g_commandPosts.size()) au.flyPostCp = rand() % (int)g_commandPosts.size();
         cp = au.flyPostCp;
     }
-
     const bool flyTour = !fighterPost && !g_flyTourOld && g_spaceAssaultOn && d.IsFlyer() && !g_commandPosts.empty() && !v.aiLandReq;
     if (flyTour)
     {
@@ -1629,7 +1683,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         cp = au.flyPostCp;
         const Vector3& pp = g_commandPosts[(size_t)cp].position;
         const float dxh = pp.m_X - vp.m_X, dyh = pp.m_Y + 20.0f - vp.m_Y, dzh = pp.m_Z - vp.m_Z;
-
         const float horiz = sqrtf(dxh * dxh + dzh * dzh);
         const Vector3 Fc = (v.flyBasisOk ? v.flyF : GetForward(v.yaw, 0.0f));
         const bool gonePast = horiz <= 10.0f && (dxh * Fc.m_X + dzh * Fc.m_Z) < 0.0f;
@@ -1638,13 +1691,21 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                                           : (dxh * dxh + dyh * dyh + dzh * dzh) < arriveR * arriveR;
         if (arrived) { au.flyPostCp = -1; ++g_flyTourArrivals; }
     }
-
+    Vector3 cpGoal;
+    if (cp >= 0)
+    {
+        const CommandPostState& g = g_commandPosts[(size_t)cp];
+        cpGoal = (!g_vehHoldOldDbg && !d.IsFlyer() && g.hasCaptureRegion) ? g.captureRegionPos : g.position;
+        if (!g_vehHoldOldDbg && !d.IsFlyer() && g.hasCaptureRegion && au.cpSpotFor == cp)
+        {
+            cpGoal.m_X = au.cpSpotX; cpGoal.m_Z = au.cpSpotZ;
+        }
+    }
     uint64_t drvLapT = PerfRealUs(); int drvLapK = 0;
     auto drvLap = [&](int k) { const uint64_t t = PerfRealUs(); g_aiDrvStageUs[drvLapK] += t - drvLapT; drvLapT = t; drvLapK = k; };
     if (cp >= 0 && cp != au.vehPathCp)
     {
         au.vehPathCp = cp; au.vehPathIdx = 0; au.vehPath.clear(); au.vehLegIdx = SIZE_MAX; au.vehLegCorners.clear(); au.vehLegCorner = 0;
-
         int vtype = 0;
         while (vtype < 4 && ((d.aiSizeFlag >> vtype) & 1u) == 0) ++vtype;
         auto usableT = [&](size_t h) { for (int k = 0; k < 8; ++k) if (g_navHubs[h].slotNext[vtype][k] >= 0) return true; return false; };
@@ -1659,14 +1720,13 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             return best;
         };
         const int start = nearestUsable(vp);
-
         int goal = -1;
         if (start >= 0)
         {
             std::vector<uint8_t> seen(g_navHubs.size(), 0);
             std::vector<int> stack(1, start); seen[(size_t)start] = 1;
             float gd = 1e30f;
-            const Vector3& cpp = g_commandPosts[(size_t)cp].position;
+            const Vector3& cpp = cpGoal;
             while (!stack.empty())
             {
                 const int h = stack.back(); stack.pop_back();
@@ -1680,7 +1740,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 }
             }
         }
-
         bool ok = false;
         if (start >= 0 && goal >= 0)
         {
@@ -1706,23 +1765,31 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         checkpointf("M438 AI unit %u driving \"%s\" to %s: %s (%u hubs, size flag %u, type %d %s)", (unsigned)n, v.cls.c_str(),
             g_commandPosts[(size_t)cp].name.c_str(), ok ? "route" : "NO ROUTE - straight at it", (unsigned)au.vehPath.size(), (unsigned)d.aiSizeFlag,
             vtype, table ? "route table" : "A* fallback");
+        if (AITraceUnit(n) && ok)
+        {
+            char hb[512]; int hl = 0; hb[0] = 0;
+            for (size_t hi2 = 0; hi2 < au.vehPath.size() && hl < 470; ++hi2)
+            {
+                const NavHub& nh = g_navHubs[(size_t)au.vehPath[hi2]];
+                hl += snprintf(hb + hl, sizeof(hb) - (size_t)hl, " [%u (%.1f,%.1f,%.1f)]", (unsigned)au.vehPath[hi2], nh.position.m_X, nh.position.m_Y, nh.position.m_Z);
+            }
+            checkpointf("UTAPAUVEH route u%u goal (%.1f,%.1f,%.1f):%s", (unsigned)n, cpGoal.m_X, cpGoal.m_Y, cpGoal.m_Z, hb);
+        }
         if (!ok) au.vehPath.clear();
     }
 
     drvLap(1);
-
     float throttle = 0.0f, turn = 0.0f, strafe = 0.0f;
+    bool vehDriveNow = false;
     v.aiFlyRetail = false; au.vehFlyPitch = 0.0f;
-
     const bool flyTakeoffRun = d.IsFlyer() && v.aiTakeoffRun && !g_flyerNavOldDbg;
     v.aiHolding = false;
     if (cp >= 0)
     {
-        const Vector3& cpPos = g_commandPosts[(size_t)cp].position;
+        const Vector3& cpPos = cpGoal;
         const float cdx = cpPos.m_X - vp.m_X, cdz = cpPos.m_Z - vp.m_Z;
         const float cpDist = sqrtf(cdx * cdx + cdz * cdz);
         Vector3 wp = cpPos;
-
         auto clearTo = [&](const Vector3& to) {
             const float lx = to.m_X - vp.m_X, lz = to.m_Z - vp.m_Z;
             const float ll = sqrtf(lx * lx + lz * lz);
@@ -1737,7 +1804,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             return true;
         };
-
         const bool flyFreeFly = d.IsFlyer() && !g_aiEvadeOldDbg && v.aiFreeFlyT > 0.0f && !flyTakeoffRun;
         if (d.IsFlyer() && !flyTakeoffRun && !flyFreeFly)
         {
@@ -1756,18 +1822,15 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
         }
         if (flyFreeFly) wp = cpPos;
-
         if (d.IsFlyer() && !flyTakeoffRun && !flyFreeFly && !g_flyNoHubOld)
             wp = (flyTour && cp == au.flyPostCp) ? Vector3(cpPos.m_X, cpPos.m_Y + 20.0f, cpPos.m_Z) : cpPos;
         if (flyTakeoffRun) wp = v.aiTakeoffRunTo;
-
         const bool isWalker = (d.label == "walker" || d.label == "commandwalker");
         auto syncLeg = [&]() {
             if (au.vehLegIdx == au.vehPathIdx) return;
             au.vehLegFrom = (au.vehLegIdx == SIZE_MAX || au.vehPathIdx == 0) ? vp : g_navHubs[au.vehPath[au.vehPathIdx - 1]].position;
             au.vehLegIdx = au.vehPathIdx;
         };
-
         const bool hoverKind = (d.label == "hover" || d.label == "treaded" || d.label == "commandhover");
         const bool vehLegOn = !g_vehLegOldDbg && (isWalker || (hoverKind && g_hoverLegDbg)) && !v.isRemoteTerminal;
         const float vehLegR = vehLegOn ? VehAiCollisionRadius(d) : 0.0f;
@@ -1784,13 +1847,15 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     au.vehLegCorner = 0; au.vehLegAheadT = 0.25f;
                     if (!PlanVehicleLeg(d.aiSizeFlag, (int)au.vehicle, vehLegR, vp, hp, au.vehLegCorners))
                         au.vehLegCorners.clear();
+                    else
+                        SmoothLegCorners(au.vehLegCorners, vp.m_X, vp.m_Z, hp.m_X, hp.m_Z, vehLegR,
+                                         true, d.aiSizeFlag, (int)au.vehicle);
                     if (hoverKind) { ++g_hvLegs; if (g_vlLastFail) ++g_hvFails; else if (!au.vehLegCorners.empty()) ++g_hvCornered; }
                     au.vehLegFrom = vp;
                     if (AITraceUnit(n)) checkpointf("PATHFIND leg u%u t=%.1f from (%.1f,%.1f) to hub %u/%u (%.1f,%.1f) r %.2f flag %u: %u corner(s)%s first (%.1f,%.1f)", (unsigned)n, g_aiClock, vp.m_X, vp.m_Z,
                         (unsigned)au.vehPathIdx, (unsigned)au.vehPath.size(), hp.m_X, hp.m_Z, vehLegR, (unsigned)d.aiSizeFlag, (unsigned)(au.vehLegCorners.size() / 2), "",
                         au.vehLegCorners.size() >= 2 ? au.vehLegCorners[0] : 0.0f, au.vehLegCorners.size() >= 2 ? au.vehLegCorners[1] : 0.0f);
                 }
-
                 while (au.vehLegCorner * 2 + 1 < au.vehLegCorners.size())
                 {
                     const float cx = au.vehLegCorners[au.vehLegCorner * 2], cz = au.vehLegCorners[au.vehLegCorner * 2 + 1];
@@ -1813,7 +1878,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                         const float L = ux * (vp.m_X - au.vehLegFrom.m_X) + uz * (vp.m_Z - au.vehLegFrom.m_Z) + ahead;
                         if (L < ll) wp = Vector3(au.vehLegFrom.m_X + ux * L, hp.m_Y, au.vehLegFrom.m_Z + uz * L);
                     }
-
                     au.vehLegAheadT -= deltaSec;
                     if (au.vehLegAheadT <= 0.0f)
                     {
@@ -1836,10 +1900,12 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 if (au.vehLegAheadT <= 0.0f)
                 {
                     au.vehLegAheadT = 0.25f;
-
                     if (VehicleBarrierAhead(d.aiSizeFlag, (int)au.vehicle, vehLegR, vp, hp)
                         && PlanVehicleLeg(d.aiSizeFlag, (int)au.vehicle, vehLegR, vp, hp, au.vehLegCorners) && !au.vehLegCorners.empty())
-                    { ++g_vlBlockedAhead; if (hoverKind) ++g_hvBlocked; au.vehLegCorner = 0; au.vehLegFrom = vp; continue; }
+                    {
+                        SmoothLegCorners(au.vehLegCorners, vp.m_X, vp.m_Z, hp.m_X, hp.m_Z, vehLegR, true, d.aiSizeFlag, (int)au.vehicle);
+                        ++g_vlBlockedAhead; if (hoverKind) ++g_hvBlocked; au.vehLegCorner = 0; au.vehLegFrom = vp; continue;
+                    }
                 }
             }
             {
@@ -1854,11 +1920,42 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             break;
         }
-
         const CommandPostState& gcp = g_commandPosts[(size_t)cp];
         const float regionR = gcp.hasCaptureRegion ? fmaxf(gcp.captureRegionSize.m_X, gcp.captureRegionSize.m_Z) : 10.0f;
         const float holdDist = fmaxf(25.0f, regionR + d.hullRadius + 5.0f);
-
+        const bool nearPostRetail = !g_vehHoldOldDbg && !d.IsFlyer()
+            && ((gcp.hasCaptureRegion && PointInRegion(gcp.captureRegionPos, gcp.captureRegionRot,
+                                                       gcp.captureRegionSize, gcp.captureRegionType, vp))
+                || [&] { const float mx = isWalker ? d.WalkDriveSpeed() : fmaxf(d.forwardSpeed, d.walkMaxSpeed);
+                         const float r = 0.5f * fmaxf(mx, 0.1f);
+                         return (cpPos.m_X - vp.m_X) * (cpPos.m_X - vp.m_X) + (cpPos.m_Z - vp.m_Z) * (cpPos.m_Z - vp.m_Z) < r * r; }());
+        const bool latchArrived = au.vehHoldCp == cp && cpDist < holdDist + 25.0f && (g_vehHoldOldDbg || d.IsFlyer());
+        const bool vehArrived = nearPostRetail || latchArrived;
+        const bool driveNow = (g_vehHoldOldDbg || d.IsFlyer()) ? (cpDist > holdDist) : !vehArrived;
+        vehDriveNow = driveNow;
+        if (groundVehicle && !g_vehPostOldDbg && !vehArrived && au.vehPathIdx >= au.vehPath.size() && !g_navHubs.empty())
+        {
+            au.vehNavChkSec -= deltaSec;
+            if (au.vehNavChkSec <= 0.0f)
+            {
+                au.vehNavChkSec = 0.5f;
+                const float ndx = cpGoal.m_X - vp.m_X, ndz = cpGoal.m_Z - vp.m_Z;
+                const float ndl = sqrtf(ndx * ndx + ndz * ndz);
+                if (ndl > 1.0f)
+                {
+                    std::vector<float> scratch;
+                    if (!PlanVehicleLeg(d.aiSizeFlag, (int)au.vehicle, VehAiCollisionRadius(d), vp, cpGoal, scratch))
+                    {
+                        au.cachedTargetCpIndex = -1;
+                        au.aiGoalPick = true;
+                        au.forceRepick = false;
+                        if (g_vehPostDbg)
+                            checkpointf("VPOST t=%.1f u%u #%d \"%s\": navigator BLOCKED %.1f m short of post %d \"%s\" - order done, asking for a new post",
+                                        g_aiClock, (unsigned)n, (int)au.vehicle, v.cls.c_str(), ndl, cp, g_commandPosts[(size_t)cp].name.c_str());
+                    }
+                }
+            }
+        }
         bool flyNoPursue = false;
         bool flyDirect = false;
         if (d.IsFlyer() && !g_speedAiNoAttackDbg && au.vehHaveTarget && !flyTakeoffRun && !v.aiLandReq)
@@ -1866,7 +1963,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             if (au.vehTargetIsBuilding && !g_flyStrafeOldDbg) wp = FlyerStrafeGoal(au, vp, d, au.vehTargetPos);
             else if (au.vehTargetIsVehicle || g_spaceAssaultOn)
             {
-
                 bool pursue = true;
                 if (au.vehTargetIsVehicle && g_dogfightNewDbg)
                 {
@@ -1877,7 +1973,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     const float cosOff = (fl > 1e-4f && tl > 1e-4f) ? Vec3Dot(Vec3Scale(F, 1.0f / fl), Vec3Scale(to, 1.0f / tl)) : 1.0f;
                     pursue = (d2 < 200.0f * 200.0f) && ((d2 < 40.0f * 40.0f) || cosOff < 0.9659258f);
                 }
-
                 if (pursue && g_spaceAssaultOn)
                 {
                     if (!au.vehTargetIsVehicle) { if (!g_flyFootOldDbg) { pursue = false; ++g_flyAiFootSteerSkips; } }
@@ -1889,7 +1984,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 }
                 if (pursue)
                 {
-
                     if (g_flyDirectOldDbg || !g_spaceAssaultOn)
                     {
                         wp = au.vehTargetPos;
@@ -1901,7 +1995,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                         const Vector3 to = Vec3Sub(au.vehTargetPos, vp);
                         if (Vec3Dot(to, to) > (2.0f * maxSp) * (2.0f * maxSp))
                         {
-
                             Vector3 tv(0.0f, 0.0f, 0.0f);
                             if (au.vehTargetIsVehicle && au.vehTargetVeh >= 0 && (size_t)au.vehTargetVeh < g_vehicles.size())
                             {
@@ -1922,9 +2015,7 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 }
             }
         }
-
         if (d.IsFlyer() && v.aiLandReq) wp = v.aiLandSpot;
-
         const bool boardDock = d.vehicleType == "transport" || !g_boardFightOldDbg;
         if (g_spaceAssaultOn && d.IsFlyer() && !flyTakeoffRun && boardDock && !g_boardOldDbg && !v.aiLandReq
             && cp >= 0 && cp < (int)g_commandPosts.size() && g_commandPosts[(size_t)cp].team != team)
@@ -1958,11 +2049,9 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             else
             {
-
                 for (int hi : g_landHintIdx)
                 {
                     const HintNodeData& hn = g_hintNodes[(size_t)hi];
-
                     int hcp = -1; float hbest = 1e30f;
                     for (size_t c = 0; c < g_commandPosts.size(); ++c)
                     {
@@ -1974,7 +2063,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     if (hn.position.m_Y > vp.m_Y + 0.01f) continue;
                     const Vector3 dh = Vec3Sub(hn.position, vp);
                     if (Vec3Dot(dh, dh) > kHintReach * kHintReach) continue;
-
                     const Vector3 hintZ = Vec3Scale(hn.forward, -1.0f);
                     const float minSp = d.minSpeed > 0.0f ? d.minSpeed : 1.0f;
                     const float offY = d.landingTime * 0.5f * d.landingSpeed + d.landedHeight;
@@ -1996,16 +2084,14 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             if (!docked) ++g_boardNoPad;
         }
-        if (!flyTakeoffRun && !v.aiLandReq && au.vehHoldCp == cp && cpDist < holdDist + 25.0f) { v.aiHolding = true; }
-        else if (cpDist > holdDist || v.aiLandReq)
+        if (!flyTakeoffRun && !v.aiLandReq && vehArrived) { v.aiHolding = true; }
+        else if (driveNow || v.aiLandReq)
         {
-
             if (!d.IsFlyer() && !flyTakeoffRun && !v.isRemoteTerminal && !vehLegOn)
             {
                 const float maxSp = isWalker ? d.WalkDriveSpeed() : fmaxf(d.forwardSpeed, d.walkMaxSpeed);
                 wp = VehSlideDestination(au, d, (int)au.vehicle, vp, wp, maxSp);
             }
-
             else if (d.IsFlyer())
             {
                 const Vector3 F = (v.flyBasisOk ? v.flyF : GetForward(v.yaw, 0.0f));
@@ -2020,7 +2106,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             while (diff < -3.14159265f) diff += 6.2831853f;
             if (d.label == "hover" || d.label == "commandhover")
             {
-
                 float e = diff;
                 float eFold = e;
                 if (eFold > 1.5708f) eFold -= 3.14159265f;
@@ -2041,10 +2126,8 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             else if (d.IsFlyer() && (g_flyAiRetail || g_spaceAssaultOn))
             {
-
                 const float kMaxS = d.walkMaxSpeed > 0.1f ? d.walkMaxSpeed : 30.0f;
                 const Vector3 F = (v.flyBasisOk ? v.flyF : GetForward(v.yaw, 0.0f));
-
                 const float L = fmaxf(1.0f, v.flySpeed * 1.5f);
                 const float fyaw = atan2f(-F.m_X, -F.m_Z);
                 float top = -3.4e38f; uint32_t th = 0; Vector3 tn;
@@ -2060,10 +2143,8 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 { float gy; if (GetTerrainHeightAt(terrainData, wp.m_X, wp.m_Z, gy, tn, th)) { anyTerrain = true; top = fmaxf(top, gy); } }
                 const float gdx = wp.m_X - vp.m_X, gdz = wp.m_Z - vp.m_Z, gxz = sqrtf(gdx * gdx + gdz * gdz);
                 Vector3 goal(wp.m_X, fmaxf(wp.m_Y, vp.m_Y + gxz * ((top + 25.0f) - vp.m_Y) / L), wp.m_Z);
-
                 if (!anyTerrain)
                     goal.m_Y = (g_flyPostNew || v.aiLandReq || (g_spaceAssaultOn && au.vehHaveTarget && !flyNoPursue)) ? wp.m_Y : vp.m_Y;
-
                 float raiseScale = 1.0f;
                 if (!g_flyRaiseOld && !flyTakeoffRun && !v.aiLandReq && v.flyState == 2)
                 {
@@ -2073,7 +2154,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     const Vector3 st(vp.m_X, vp.m_Y - cr * 1.5f, vp.m_Z);
                     float hd = L; Vector3 hp; size_t hi = SIZE_MAX;
                     ++g_flyRaiseRays;
-
                     if (FireRayHitTest(st, F, L, uniqueModels, placedRef, hd, hp, v.placedIndex,
                                         true, &hi, false, false, false,  true)
                         && hi < placedRef.size() && !placedRef[hi].isSoldier)
@@ -2104,9 +2184,7 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                                 MissionClockSec(), (int)au.vehicle, vp.m_X, vp.m_Y, vp.m_Z, v.flySpeed, v.flyVel.m_X, v.flyVel.m_Y, v.flyVel.m_Z,
                                 F.m_X, F.m_Y, F.m_Z, wp.m_X, wp.m_Y, wp.m_Z, goal.m_Y, raiseScale,
                                 au.vehHaveTarget ? 1 : 0, flyNoPursue ? 0 : 1, flyDirect ? 1 : 0, v.flySlide ? 1 : 0, cp, cpDist);
-
                 if (flyTakeoffRun) goal = v.aiTakeoffRunTo;
-
                 Vector3 gd = Vec3Sub(goal, vp); const float gl = sqrtf(Vec3Dot(gd, gd));
                 if (gl > 1e-3f) gd = Vec3Scale(gd, 1.0f / gl);
                 const float c3 = Vec3Dot(gd, F);
@@ -2116,9 +2194,7 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 sp *= dk + (1.0f - dk) * (cf + cf - 1.0f);
                 if (sp < raiseScale) sp = fmaxf(sp, fminf(1.0f, 20.0f / kMaxS));
                 sp = fmaxf(sp, fminf(1.0f, 5.0f / kMaxS));
-
                 if (flyDirect) sp = fmaxf(sp, 0.5f);
-
                 const float cflat = cosf(diff);
                 throttle = (2.0f * sp - 1.0f) * fmaxf(0.0f, fminf(1.0f, cflat));
                 float t = sinf(diff);
@@ -2136,7 +2212,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     au.vehFlyPitch = w * fabsf(w);
                 }
                 if (v.flyState != 2) throttle = 1.0f;
-
                 if (g_arcTakeoffDbg && v.pilot >= 0)
                 {
                     if (v.flyState == 0) s_arcTakeoff.erase((size_t)au.vehicle);
@@ -2163,7 +2238,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                         if (r.logT >= 0.1f)
                         {
                             r.logT = 0.0f;
-
                             float best = 1e9f; std::string bestCls = "-"; int bestSt = -1;
                             for (size_t k = 0; k < g_vehicles.size(); ++k)
                             {
@@ -2199,7 +2273,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                                 (unsigned)n, v.cls.c_str(), vp.m_X, vp.m_Y, vp.m_Z, vp.m_Y - gy, v.flySpeed, goal.m_Y, top, gl, diff * 57.29578f,
                                 throttle, turn, au.vehFlyPitch, v.flyState);
                 }
-
                 if (g_aiEvadeDbg && v.aiEvadeTraceT > 0.0f)
                 {
                     static std::map<size_t, float> s_aeLog, s_aeYaw;
@@ -2217,7 +2290,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                         while (dyaw < -180.0f) dyaw += 360.0f;
                         const float rate = havePrev ? (dyaw / 0.1f) : 0.0f;
                         s_aeYaw[au.vehicle] = yawDeg;
-
                         int shVeh = -1;
                         {
                             const int sh = v.lastHitBy;
@@ -2244,7 +2316,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             else if (isWalker)
             {
-
                 const float tr = fmaxf(0.05f, d.walkMaxTurnSpeed > 0.0f ? d.walkMaxTurnSpeed : d.turnRate);
                 turn = fmaxf(-1.0f, fminf(1.0f, sinf(diff) / (tr * fmaxf(deltaSec, 1e-3f))));
                 const float c = cosf(diff);
@@ -2262,16 +2333,12 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
     }
     const float speed = d.IsFlyer() ? v.flySpeed
                                     : sqrtf(v.driveVelX * v.driveVelX + v.driveVelZ * v.driveVelZ);
-
     const bool groundUnstickOn = !d.IsFlyer() || (v.flyState == 2 && !v.aiTakeoffRun) || g_arcTakeoffOldDbg;
-
     const bool walkerKind = (d.label == "walker" || d.label == "commandwalker");
-
     const bool walkerNoRecovery = walkerKind && g_walkNoRecDbg;
 
     drvLap(2);
     au.vehProbeSec -= deltaSec;
-
     const bool probeOn = !(d.label == "walker" || d.label == "commandwalker") && !v.aiFlyRetail;
     if (!probeOn) { }
     else if (throttle > 0.1f && au.vehReverseSec <= 0.0f && au.vehAvoidSec <= 0.0f && au.vehProbeSec > 0.0f && au.vehProbeTurn != 0.0f)
@@ -2292,7 +2359,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 if (FireRayHitTest(Vector3(vp.m_X + side.m_X * k, vp.m_Y + 1.5f, vp.m_Z + side.m_Z * k), dir, look, uniqueModels, placedRef, hd, hp2, v.placedIndex))
                     nearest = fminf(nearest, hd);
             }
-
             if (!PointBlockedByBarrierForSize(vp.m_X, vp.m_Z, d.hullRadius * 0.5f, d.aiSizeFlag))
                 for (float sd = 2.0f; sd < nearest; sd += 2.0f)
                     if (PointBlockedByBarrierForSize(vp.m_X + dir.m_X * sd, vp.m_Z + dir.m_Z * sd, d.hullRadius * 0.5f, d.aiSizeFlag))
@@ -2323,14 +2389,12 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         au.vehAvoidSec -= deltaSec;
         throttle = 0.7f; turn = au.vehAvoidTurn;
     }
-
     bool noProgress = false;
     if (cp >= 0 && groundUnstickOn && !walkerNoRecovery && au.vehReverseSec <= 0.0f && au.vehAvoidSec <= 0.0f && throttle > 0.05f)
     {
-        Vector3 goalPt = g_commandPosts[(size_t)cp].position;
+        Vector3 goalPt = cpGoal;
         if (au.vehPathIdx < au.vehPath.size()) goalPt = g_navHubs[au.vehPath[au.vehPathIdx]].position;
         const float gd = sqrtf((goalPt.m_X - vp.m_X) * (goalPt.m_X - vp.m_X) + (goalPt.m_Z - vp.m_Z) * (goalPt.m_Z - vp.m_Z));
-
         const float topSpeed = (d.label == "walker" || d.label == "commandwalker") ? d.WalkDriveSpeed() : d.forwardSpeed;
         if (au.vehProgressBest > 1e29f || gd > au.vehProgressBest + 5.0f) { au.vehProgressBest = gd; au.vehProgressSec = 0.0f; }
         else if ((au.vehProgressSec += deltaSec) > 4.0f)
@@ -2340,11 +2404,9 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         }
     }
     else { au.vehProgressSec = 0.0f; au.vehProgressBest = 1e30f; }
-
     if (cp >= 0 && groundUnstickOn && !walkerNoRecovery && au.vehHoldCp != cp && au.vehReverseSec <= 0.0f && au.vehAvoidSec <= 0.0f)
     {
         const float wdx = vp.m_X - au.vehWatchPos.m_X, wdz = vp.m_Z - au.vehWatchPos.m_Z;
-
         const float standTurn = (d.walkStoppedTurn > 0.0f) ? d.walkStoppedTurn : d.walkMaxTurnSpeed;
         const bool turning = g_walkTurnClockDbg && walkerKind && standTurn > 0.0f && fabsf(v.turnVel) >= standTurn;
         if (wdx * wdx + wdz * wdz > 4.0f || turning) { au.vehWatchPos = vp; au.vehWatchSec = 0.0f; }
@@ -2357,7 +2419,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         au.vehStuckSec += deltaSec;
         if ((au.vehStuckSec > 2.0f || noProgress) && g_aiClock - au.vehUnstickAt >= 15.0f)
         {
-
             au.vehStuckSec = 0.0f; au.vehReverseSec = 2.5f; au.vehAvoidSec = 3.0f;
             au.vehUnstickAt = g_aiClock; au.vehReverseYaw0 = v.yaw;
             float room[2] = { 12.0f, 12.0f };
@@ -2369,12 +2430,11 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             au.vehAvoidTurn = (room[0] >= room[1]) ? 1.0f : -1.0f;
             if (++au.vehStallsHere >= 3 && au.vehPathIdx < au.vehPath.size()) { ++au.vehPathIdx; au.vehStallsHere = 0; }
-            if (cp >= 0)
+            if (cp >= 0 && (g_vehHoldOldDbg || d.IsFlyer()))
             {
                 const float hx = g_commandPosts[(size_t)cp].position.m_X - vp.m_X, hz = g_commandPosts[(size_t)cp].position.m_Z - vp.m_Z;
                 if (hx * hx + hz * hz < 45.0f * 45.0f) { au.vehHoldCp = cp; au.vehReverseSec = 0.8f; au.vehAvoidSec = 0.0f; }
             }
-
             const float sdx = vp.m_X - au.vehStallPos.m_X, sdz = vp.m_Z - au.vehStallPos.m_Z;
             if (sdx * sdx + sdz * sdz < 16.0f) ++au.vehStallsAtPos; else { au.vehStallsAtPos = 1; au.vehStallPos = vp; }
             if (au.vehStallsAtPos >= 3)
@@ -2389,17 +2449,30 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         }
     }
     else au.vehStuckSec = 0.0f;
-
     const bool walkStopped = walkerKind && g_walkYieldDbg && MissionClockSec() < au.walkStopT + 7.5f;
     if (walkStopped) throttle = 0.0f;
-
-    if (throttle == 0.0f && au.vehReverseSec <= 0.0f && au.vehHaveTarget)
+    if (throttle == 0.0f && (g_vehHoldOldDbg || !vehDriveNow) && au.vehReverseSec <= 0.0f && au.vehHaveTarget)
     {
         const float want = atan2f(-(au.vehTargetPos.m_X - vp.m_X), -(au.vehTargetPos.m_Z - vp.m_Z));
         float diff = want - v.yaw;
         while (diff > 3.14159265f) diff -= 6.2831853f;
         while (diff < -3.14159265f) diff += 6.2831853f;
         turn = fmaxf(-1.0f, fminf(1.0f, diff * 1.5f));
+    }
+    if (g_vehPostDbg && !d.IsFlyer() && !v.isTurret && !v.isRemoteTerminal)
+    {
+        au.vehPostSec -= deltaSec;
+        if (au.vehPostSec <= 0.0f)
+        {
+            au.vehPostSec = 1.0f;
+            const float cpd = (cp >= 0) ? sqrtf((cpGoal.m_X - vp.m_X) * (cpGoal.m_X - vp.m_X)
+                                              + (cpGoal.m_Z - vp.m_Z) * (cpGoal.m_Z - vp.m_Z)) : -1.0f;
+            checkpointf("VPOST t=%.1f u%u #%d \"%s\" team %d pos=(%.1f,%.1f,%.1f) spd=%.1f thr=%.2f cp=%d \"%s\" dist=%.1f why=%s hold=%d stuck=%.2f hub=%u/%u",
+                        g_aiClock, (unsigned)n, (int)au.vehicle, v.cls.c_str(), team, vp.m_X, vp.m_Y, vp.m_Z, speed, throttle, cp,
+                        (cp >= 0) ? g_commandPosts[(size_t)cp].name.c_str() : "-", cpd,
+                        au.vehPostWhy == 0 ? "cached" : au.vehPostWhy == 1 ? "sGenerateCP" : au.vehPostWhy == 2 ? "nearest" : "none",
+                        au.vehHoldCp, au.vehStuckSec, (unsigned)au.vehPathIdx, (unsigned)au.vehPath.size());
+        }
     }
     if (AITraceUnit(n))
     {
@@ -2413,8 +2486,8 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             float diffT = wantT - v.yaw;
             while (diffT > 3.14159265f) diffT -= 6.2831853f;
             while (diffT < -3.14159265f) diffT += 6.2831853f;
-            const float cpDistT = (cp >= 0) ? sqrtf((g_commandPosts[(size_t)cp].position.m_X - vp.m_X) * (g_commandPosts[(size_t)cp].position.m_X - vp.m_X)
-                                                  + (g_commandPosts[(size_t)cp].position.m_Z - vp.m_Z) * (g_commandPosts[(size_t)cp].position.m_Z - vp.m_Z)) : -1.0f;
+            const float cpDistT = (cp >= 0) ? sqrtf((cpGoal.m_X - vp.m_X) * (cpGoal.m_X - vp.m_X)
+                                                  + (cpGoal.m_Z - vp.m_Z) * (cpGoal.m_Z - vp.m_Z)) : -1.0f;
             checkpointf("M481 drive u%u pos=(%.1f,%.1f,%.1f) yaw=%.2f speed=%.2f | cp=%d dist=%.0f hold=%d | hub %u/%u wp=(%.1f,%.1f) diff=%.2f | throttle=%.2f turn=%.2f | rev=%.2f avoid=%.2f probe=%.2f/%.2f stuck=%.2f progress=%.1f@%.1f",
                         (unsigned)n, vp.m_X, vp.m_Y, vp.m_Z, v.yaw, speed, cp, cpDistT, au.vehHoldCp, (unsigned)au.vehPathIdx, (unsigned)au.vehPath.size(),
                         wpT.m_X, wpT.m_Z, diffT, throttle, turn, au.vehReverseSec, au.vehAvoidSec, au.vehProbeSec, au.vehProbeTurn,
@@ -2422,7 +2495,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         }
     }
     {
-
       float driveDt = deltaSec;
       PlacedInstance& hull = placedRef[v.placedIndex];
       if (au.vehLeadOn)
@@ -2439,7 +2511,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
           if (au.vehPhysAcc < (1.0f / 15.0f)) driveDt = 0.0f;
           else { driveDt = au.vehPhysAcc; au.vehPhysAcc = 0.0f; }
       }
-
       au.vehCmdStrafe = strafe; au.vehCmdThrottle = throttle; au.vehCmdTurn = turn;
       au.vehCmdPitch = v.aiFlyRetail ? au.vehFlyPitch : 0.0f; au.vehCmdAt = g_aiClock;
       if (g_vehCamDroveVeh >= 0 && g_vehCamDroveVeh == (int)au.vehicle) driveDt = 0.0f;
@@ -2467,7 +2538,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
       }
       if (aiVehFar && au.vehPhysAcc > 0.0f && v.alive)
       {
-
           const float a = au.vehPhysAcc;
           au.vehLeadBase = hull.position; au.vehLeadRot = hull.rotation;
           hull.position = Vector3(hull.position.m_X + au.vehStepVel.m_X * a, hull.position.m_Y + au.vehStepVel.m_Y * a,
@@ -2476,10 +2546,8 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
           au.vehLeadDrawn = hull.position; au.vehLeadOn = true;
       }
     }
-
     if (g_hoverSpdDbg && !v.isTurret && !d.IsFlyer() && d.label != "walker" && d.label != "commandwalker")
         HoverSpdSample(n, au, v, d, placedRef[v.placedIndex].position, throttle, strafe, turn, deltaSec);
-
     if (g_vehSlideDbg && !v.isTurret && !v.isRemoteTerminal && !d.IsFlyer())
         VehSlideSample(n, au, v, d, uniqueModels, placedRef, placedRef[v.placedIndex].position, throttle, deltaSec);
     pi.position = placedRef[v.placedIndex].position;
@@ -2497,7 +2565,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                         (unsigned)n, v.cls.c_str(), (unsigned)au.vehicle);
         }
     }
-
     const Vector3 eye(pi.position.m_X, pi.position.m_Y + 2.0f, pi.position.m_Z);
     drvLap(4);
     au.vehFireThink -= deltaSec;
@@ -2509,27 +2576,21 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         au.vehTargetSys = -1;
         float range = 60.0f;
         if (!d.weapons.empty() && d.weapons[0].weaponIdx >= 0) range = fminf(120.0f, g_weaponTable[(size_t)d.weapons[0].weaponIdx].maxRange);
-
         if (d.IsFlyer() && g_dogfightNewDbg) range = fmaxf(range, 200.0f);
-
         const bool retailVision = g_spaceAssaultOn && d.IsFlyer() && !g_visGatherOldDbg;
         if (retailVision) { const float gr = VehicleCombatGatherRange(d); if (gr > range) range = gr; }
         const float rangeSq = range * range;
-
         struct VehCand { float dsq; Vector3 tp; float hull; bool isVeh; int ai; float key; int sys; };
-
         const bool flyFootRetail = g_spaceAssaultOn && d.IsFlyer() && !g_flyFootOldDbg;
         bool flyMayTargetPerson = false;
         for (const auto& fw : d.weapons)
             if (fw.weaponIdx >= 0 && (size_t)fw.weaponIdx < g_weaponTable.size() && g_weaponTable[(size_t)fw.weaponIdx].aiTargetPerson) flyMayTargetPerson = true;
         static std::vector<VehCand> cands; cands.clear();
-
         auto modelBoundRadius = [&](size_t placedIdx) -> float {
             if (placedIdx >= placedRef.size()) return 0.0f;
             const size_t mi = placedRef[placedIdx].modelIndex;
             return (mi < uniqueModels.size()) ? uniqueModels[mi].boundRadius : 0.0f;
         };
-
         const bool fovCone = retailVision && g_visFovOnDbg;
         Vector3 eyeDir = v.flyBasisOk ? v.flyF : GetForward(v.yaw, 0.0f);
         { const float el = sqrtf(Vec3Dot(eyeDir, eyeDir)); eyeDir = el > 1e-4f ? Vec3Scale(eyeDir, 1.0f / el) : Vector3(0.0f, 0.0f, 1.0f); }
@@ -2598,7 +2659,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
             consider(op.position, hull, o.vehicle >= 0, (int)tj, visR, false);
         }
-
         if (flyFootRetail && retailVision && !g_sysVisionOldDbg)
             for (size_t si = 0; si < g_criticalSystems.size(); ++si)
             {
@@ -2612,7 +2672,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 cands.push_back(VehCand{ dsq, cs.aimPos, cs.geomRadius, false, -1, fminf(d3, 1500.0f) * (float)(21 - (armed ? 15 : 10)), (int)si });
             }
         std::sort(cands.begin(), cands.end(), [](const VehCand& a, const VehCand& b) { return a.key < b.key; });
-
         if (cands.size() > 4) cands.resize(4);
         if (g_speedAiDbg && d.IsFlyer())
         {
@@ -2621,12 +2680,10 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     && IsAtAtClass(g_vehicles[(size_t)g_aiUnits[(size_t)c.ai].vehicle].cls))
                 {
                     ++g_speedAi.cand;
-
                     const AIUnitState& oa = g_aiUnits[(size_t)c.ai];
                     const PlacedInstance& op = placedRef[oa.placedIndex];
                     auto od = g_vehicleClassDefs.find(g_vehicles[(size_t)oa.vehicle].cls);
                     g_speedAi.atatY = op.position.m_Y;
-
                     {
                         Vector3 body;
                         if (VehicleBodyAimPoint(g_vehicles[(size_t)oa.vehicle], placedRef, uniqueModels, body))
@@ -2665,11 +2722,9 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 ++g_speedAi.tgt;
             break;
         }
-
         if (!au.vehHaveTarget && g_spaceAssaultOn && d.IsFlyer())
         {
             Vector3 sp; int si = -1;
-
             const bool transportToPost = !g_boardOldDbg && (d.vehicleType == "transport" || (g_spaceAssaultOn && !g_boardFightOldDbg));
             if (!transportToPost && SpaceNearestEnemySystem(eye, team, sp, si, (int)n,
                     retailVision ? VehicleCombatGatherRange(d) : 0.0f, retailVision))
@@ -2682,7 +2737,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             }
         }
     }
-
     if (StapAimRigOn() && (int)au.vehicle == g_stapAimRigVeh && !d.IsFlyer() && v.pilot == (int)n)
     {
         const int step = (int)(g_aiClock / 5.0f) % 11;
@@ -2704,9 +2758,7 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
     if (!au.vehHaveTarget) au.vehTrig.state = au.vehTrig2.state = 0;
     {
         const Vector3& tp = au.vehTargetPos;
-
         Vector3 aimP(tp.m_X, tp.m_Y + 1.0f, tp.m_Z);
-
         if (d.IsFlyer() && au.vehTargetIsVehicle && !g_speedAiOldAimDbg && au.vehTargetAi >= 0
             && (size_t)au.vehTargetAi < g_aiUnits.size() && g_aiUnits[(size_t)au.vehTargetAi].vehicle >= 0)
         {
@@ -2732,20 +2784,17 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             dir = Vector3(dir.m_X / dl, dir.m_Y / dl, dir.m_Z / dl);
             const float lx = playerPos.m_X - eye.m_X, lz = playerPos.m_Z - eye.m_Z;
             const float listener = sqrtf(lx * lx + lz * lz);
-
             const float tgtYaw = atan2f(-dir.m_X, -dir.m_Z);
             float off = tgtYaw - v.yaw;
             while (off > 3.14159265f) off -= 6.2831853f;
             while (off < -3.14159265f) off += 6.2831853f;
             const float offDeg = fabsf(off) * 57.29578f;
-
             Vector3 nose = v.flyBasisOk ? v.flyF : GetForward(v.yaw, 0.0f);
             {
                 const float nl = sqrtf(Vec3Dot(nose, nose));
                 nose = (nl > 1e-4f) ? Vec3Scale(nose, 1.0f / nl) : Vector3(0.0f, 0.0f, -1.0f);
             }
             const float tgtOffDeg = acosf(fmaxf(-1.0f, fminf(1.0f, Vec3Dot(nose, dir)))) * 57.29578f;
-
             Vector3 eyeSight = nose;
             if (!d.IsFlyer())
             {
@@ -2771,7 +2820,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 if (si >= d.weapons.size() || d.weapons[si].weaponIdx < 0) return 0.0f;
                 return g_weaponTable[(size_t)d.weapons[si].weaponIdx].maxRange;
             };
-
             auto aimerDir = [&](size_t si) -> Vector3 {
                 if (!d.IsFlyer() || g_fireConeOldDbg || si >= d.weapons.size()) return dir;
                 const VehicleClassDef::WeaponSection& ws = d.weapons[si];
@@ -2795,7 +2843,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 const Vector3 cx(eyeSight.m_Y * d3.m_Z - eyeSight.m_Z * d3.m_Y,
                                  eyeSight.m_Z * d3.m_X - eyeSight.m_X * d3.m_Z,
                                  eyeSight.m_X * d3.m_Y - eyeSight.m_Y * d3.m_X);
-
                 const float tol = d.IsFlyer() ? 200.0f : 50.0f;
                 if (!(tol * tol > Vec3Dot(cx, cx))) return false;
                 const float wr = sectionRange(si);
@@ -2804,17 +2851,14 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
             auto inCone = [&](size_t si) {
                 if (si >= d.weapons.size()) return false;
                 if (d.IsFlyer() && !g_fireConeOldDbg) return linedUp(si);
-
                 if (!d.IsFlyer() && !StapAimOld()) return linedUp(si);
                 float lim = fmaxf(fmaxf(fabsf(d.weapons[si].yawMin), fabsf(d.weapons[si].yawMax)), 8.0f);
                 if (d.IsFlyer() && g_dogfightConeDbg) lim = fmaxf(lim, 22.5f);
                 return offDeg <= lim;
             };
-
             const bool strafeFire = d.IsFlyer() && au.vehTargetIsBuilding && !g_flyStrafeOldDbg
                 && Vec3Dot(nose, dir) * dl > 0.5f;
             auto canFire = [&](size_t si) { return strafeFire || inCone(si); };
-
             const bool selAll = !g_vehWepSelVehOld;
             const int selSlot = [&]() -> int {
                 if (g_vehWepSelOldDbg || d.weapons.empty() || (!au.vehTargetIsBuilding && !selAll)) return -2;
@@ -2831,7 +2875,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 return best;
             }();
             auto sectionPicked = [&](size_t si) { return selSlot == -2 || selSlot == (int)si; };
-
             auto targetIsEnemyFlyer = [&]() -> bool {
                 if (!au.vehTargetIsVehicle) return false;
                 const int tv = (au.vehTargetAi < 0) ? g_playerVehicle
@@ -2840,7 +2883,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 auto td = g_vehicleClassDefs.find(g_vehicles[(size_t)tv].cls);
                 return td != g_vehicleClassDefs.end() && td->second.IsFlyer();
             };
-
             auto heavyOk = [&](size_t slot) -> bool {
                 if (g_heavyResOldDbg) return true;
                 if (d.weapons.size() <= slot || d.weapons[slot].weaponIdx < 0) return true;
@@ -2864,7 +2906,6 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                 s_saT += deltaSec;
                 if (s_saT >= 30.0f) { s_saT = 0.0f; StapAimDump("30 s"); }
             }
-
             const float drvSkill = BubbleSkillF(!(g_playerTeam >= 1 && team == g_playerTeam));
             if (g_speedAiDbg && d.IsFlyer())
             {
@@ -2894,12 +2935,10 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
                     FireConeNote(au.vehTargetIsBuilding ? 1 : 0, tgtOffDeg, acosf(fmaxf(-1.0f, fminf(1.0f, Vec3Dot(nose, a0)))) * 57.29578f);
                 FireVehicleWeapon((size_t)au.vehicle, 0, eye, a0, deltaSec, uniqueModels, placedRef, team, listener);
             }
-
             if ((au.vehTargetIsVehicle || (g_spaceAssaultOn && au.vehHaveTarget)) && canFire(1) && sectionPicked(1) && heavyOk(1) && v.fireCooldown[1] <= 0.0f
                 && (d.weapons.size() < 2 || d.weapons[1].weaponIdx < 0
                 || AiTriggerAllows(au.vehTrig2, g_weaponTable[(size_t)d.weapons[1].weaponIdx], drvSkill)))
             {
-
                 const int tVeh = (au.vehTargetAi < 0) ? g_playerVehicle
                     : ((size_t)au.vehTargetAi < g_aiUnits.size() ? g_aiUnits[(size_t)au.vehTargetAi].vehicle : -1);
                 const Vector3 a1 = aimerDir(1);
@@ -2936,3 +2975,4 @@ static void UpdateAIVehicle(size_t n, std::vector<PlacedInstance>& placedRef, co
         }
     }
 }
+

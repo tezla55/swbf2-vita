@@ -1,4 +1,6 @@
 
+extern std::string g_playerLoadoutClass;
+
 static void UiBlitRotated(GLuint tex, float cx, float cy, float size, float ang, float r, float g, float b, float a)
 {
     if (tex == 0) return;
@@ -40,10 +42,8 @@ static bool VehicleSpawnPostUsable(const VehicleState& v, const VehicleClassDef&
 {
     if (!v.alive || d.spawnPoints.empty()) return false;
     if (g_laatSpawnOldDbg) return true;
-
     if (d.label != "commandflyer") return true;
     if (v.flyState != 0) return false;
-
     return !g_landingRegionsExist || v.flyLandFactor > 0.0f;
 }
 static int UiPostWalker(int rowValue)
@@ -56,7 +56,6 @@ static int UiPostWalker(int rowValue)
 static bool UiMapProject(float wx, float wz, float cx, float cy, float radius, float& sx, float& sy)
 {
     if (!g_mapBoundsValid) return false;
-
     const float u = (wx - g_mapMinX) / g_mapSizeX, v = (wz - g_mapMinZ) / g_mapSizeZ;
     sx = cx + (u - 0.5f) * 2.0f * radius;
     sy = cy + (v - 0.5f) * 2.0f * radius;
@@ -68,6 +67,8 @@ static void UiBorder9(GLuint tex, float x, float y, float w, float h, float corn
     if (tex == 0) return;
     const float xs[4] = { x, x + corner, x + w - corner, x + w }, ys[4] = { y, y + corner, y + h - corner, y + h };
     const float us[4] = { 0.0f, 0.25f, 0.75f, 1.0f };
+    ++g_uiDrawSeq;
+    UiBlkProbe("inherit", "border", tex, x, y, w, h, a);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, tex);
     glColor4f(1.0f, 1.0f, 1.0f, a);
@@ -90,7 +91,7 @@ static void UiBorder9(GLuint tex, float x, float y, float w, float h, float corn
 static void UiTextCentered(const char* t, float cx, float baseline, float scale, float r, float g, float b, float a)
 {
     const float w = RealTextWidth(g_uiFont, t, scale);
-    DrawRealText(g_uiFont, t, cx - w * 0.5f, baseline, scale, r, g, b, a);
+    DrawRealText(g_uiFont, t, cx - w * 0.5f, baseline, scale, r, g, b, a, "ui");
 }
 
 static void UiTeamColour(int team, float& r, float& g, float& b)
@@ -159,12 +160,12 @@ static void UiFooter(bool back, bool select, float anim)
     const float sc = 0.62f, base = 0.957f * SCREEN_H;
     if (back)
         DrawRealText(g_uiFont, LocString("common.back", "Back").c_str(), 0.069f * SCREEN_W, base, sc,
-                     UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f * anim);
+                     UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f * anim, "spawn");
     if (select)
     {
         const std::string t = LocString("common.select", "Select");
         DrawRealText(g_uiFont, t.c_str(), 0.930f * SCREEN_W - RealTextWidth(g_uiFont, t.c_str(), sc), base, sc,
-                     UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f * anim);
+                     UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f * anim, "spawn");
     }
 }
 
@@ -175,10 +176,10 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
 
     if (scr.id == UI_SCREEN_FACTION)
     {
-
         const float x0 = 0.584f * W, w = 0.294f * W, rh = 0.061f * H, pitch = 0.0715f * H;
         float y = 0.373f * H;
         UiDrawRowStrip(g_uiChrome.topL, g_uiChrome.titleC, g_uiChrome.topR, x0, y, w, rh, 0.95f * anim);
+        MenuTextProbe("faction title strip");
         UiTextCentered(scr.title.c_str(), x0 + w * 0.5f, y + rh * 0.74f, 0.82f, UI_TITLE_R, UI_TITLE_G, UI_TITLE_B, anim);
         for (size_t i = 0; i < scr.rows.size(); ++i)
         {
@@ -195,7 +196,6 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
 
     if (scr.id == UI_SCREEN_POST)
     {
-
         const float cx = 0.303f * W, cy = 0.471f * H, R = 0.265f * H;
         if (g_mapTex != 0)
         {
@@ -217,9 +217,7 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
             glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
             glDisable(GL_TEXTURE_2D);
         }
-
         UiBlit(g_uiChrome.north, cx - 12.0f, 0.191f * H - 12.0f, 24.0f, 24.0f, 1, 1, 1, 0.95f * anim);
-
         for (size_t i = 0; i < scr.rows.size() && i < scr.mapX.size(); ++i)
         {
             float sx, sy;
@@ -248,7 +246,6 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
             if (!scr.rows[i].detail.empty())
                 UiTextCentered(scr.rows[i].detail.c_str(), sx, sy - is * 0.55f, 0.5f, 1.0f, 1.0f, 1.0f, 0.95f * anim);
         }
-
         {
             std::vector<MapUnitDot> units; CollectMapUnits(units);
             for (const MapUnitDot& u : units)
@@ -259,7 +256,6 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
                 UiBlitRotated(g_uiChrome.troop, sx, sy, 9.0f, -u.yaw, 1.0f / 255.0f, 86.0f / 255.0f, 213.0f / 255.0f, 0.95f * anim);
             }
         }
-
         if (scr.cursor >= 0 && (size_t)scr.cursor < g_uiPostRows.size())
         {
             const int cpi = g_uiPostRows[(size_t)scr.cursor];
@@ -272,8 +268,7 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
             else UiBlit(g_uiChrome.flag, 0.166f * W - ls * 0.5f, 0.775f * H - ls * 0.5f, ls, ls, r, g, b, anim);
             const std::string legend = (walker >= 0) ? LocString(LocKeyForClass(g_vehicles[(size_t)walker].cls, false), "AT-TE")
                                                      : LocString("game.spawndisplay.spawnpointtitle", "Command Post");
-            DrawRealText(g_uiFont, legend.c_str(), 0.194f * W, 0.775f * H + 6.0f, 0.6f, 1.0f, 1.0f, 1.0f, 0.9f * anim);
-
+            DrawRealText(g_uiFont, legend.c_str(), 0.194f * W, 0.775f * H + 6.0f, 0.6f, 1.0f, 1.0f, 1.0f, 0.9f * anim, "spawn");
             {
                 const float gx = 0.142071f, gy = 0.682009f + 0.069934f;
                 const float base = (0.775f * H + 6.0f) - 0.758680f * H;
@@ -281,27 +276,25 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
                 const float ds = 0.053168f * 0.81f * H;
                 if (dp != 0) UiBlit(dp, (gx + 0.010315f) * W, (gy + 0.051341f) * H, ds, ds, 1.0f, 1.0f, 1.0f, anim);
                 const std::string ch = LocString("game.spawndisplay.cpchange", "Change Command Post");
-                DrawRealText(g_uiFont, ch.c_str(), (gx + 0.052729f) * W, (gy + 0.054129f) * H + base, 0.6f, 1.0f, 1.0f, 1.0f, 0.9f * anim);
+                DrawRealText(g_uiFont, ch.c_str(), (gx + 0.052729f) * W, (gy + 0.054129f) * H + base, 0.6f, 1.0f, 1.0f, 1.0f, 0.9f * anim, "spawn");
                 const std::string nx = LocString("game.spawndisplay.spawndisplay.promptNext", "{btna} Select Command Post");
-                DrawRealText(g_uiFont, nx.c_str(), (gx + 0.014572f) * W, (gy + 0.103588f) * H + base, 0.6f, 1.0f, 1.0f, 1.0f, 0.9f * anim);
+                DrawRealText(g_uiFont, nx.c_str(), (gx + 0.014572f) * W, (gy + 0.103588f) * H + base, 0.6f, 1.0f, 1.0f, 1.0f, 0.9f * anim, "spawn");
                 static bool s_keyLogged = false;
                 if (!s_keyLogged) { s_keyLogged = true; checkpointf("SPAWNKEY rows: \"%s\" | \"%s\" (dpad glyph %s)", ch.c_str(), nx.c_str(), dp ? "ok" : "MISSING"); }
             }
         }
-
         std::string objText;
         for (auto it = g_campObjectives.rbegin(); g_gameRules == 2 && it != g_campObjectives.rend() && objText.empty(); ++it)
             if (it->state == 1 && (it->team == 0 || it->team == g_playerTeam)) objText = CampLocText(it->text);
         if (objText.empty()) objText = LocString(MapObjectiveKey().c_str(), "Capture all the Enemy CPs");
         { const size_t nl = objText.find_first_of("\r\n"); if (nl != std::string::npos) objText = objText.substr(0, nl); }
-        DrawRealText(g_uiFont, objText.c_str(), 0.569f * W, 0.197f * H, 0.72f, UI_TITLE_R, UI_TITLE_G, UI_TITLE_B, 0.95f * anim);
+        DrawRealText(g_uiFont, objText.c_str(), 0.569f * W, 0.197f * H, 0.72f, UI_TITLE_R, UI_TITLE_G, UI_TITLE_B, 0.95f * anim, "spawn");
         UiFooter(false, true, anim);
         return;
     }
 
     if (scr.id == UI_SCREEN_UNIT && !scr.rows.empty())
     {
-
         const size_t sel = (size_t)scr.cursor;
         const std::string cls = (sel < g_uiUnitRoster.size()) ? g_uiUnitRoster[sel] : std::string();
         const float tx = 0.460f * W, tw = 0.499f * W, th = 0.055f * H, ty = 0.203f * H;
@@ -311,7 +304,6 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
 
         std::vector<std::string> lines;
         {
-
             if (UiUnitClassLocked(cls))
             {
                 std::string nfmt = LocString("game.spawndisplay.needmorepoints", "Get %d more points to unlock!");
@@ -351,7 +343,7 @@ static void UiDrawConsoleScreen(const UiScreenState& scr, float anim)
                 if (std::find(lines.begin(), lines.end(), nm) == lines.end()) lines.push_back(nm);
             }
         for (size_t i = 0; i < lines.size(); ++i)
-            DrawRealText(g_uiFont, lines[i].c_str(), 0.469f * W, (0.380f + 0.0467f * i) * H, 0.66f, 1.0f, 1.0f, 1.0f, anim);
+            DrawRealText(g_uiFont, lines[i].c_str(), 0.469f * W, (0.380f + 0.0467f * i) * H, 0.66f, 1.0f, 1.0f, 1.0f, anim, "spawn");
         UiFooter(true, true, anim);
         return;
     }
@@ -373,12 +365,10 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
     const float worldR = 50.0f;
     const float ppm = R / worldR;
     const float c = cosf(yaw), sn = sinf(yaw);
-
     const float mapNorthImg = (g_mapNorthRad != 0.0f && !g_mapNorthSmall) ? g_mapNorthRad : 0.0f;
     const float mapRot = yaw - mapNorthImg;
     glDisableClientState(GL_VERTEX_ARRAY); glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_COLOR_ARRAY);
-
     auto toScreen = [&](float wx, float wz, float& sx, float& sy) {
         const float dx = (wx - pos.m_X) * ppm, dy = (wz - pos.m_Z) * ppm;
         sx = cx + dx * c - dy * sn; sy = cy + dx * sn + dy * c;
@@ -386,7 +376,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0, W, H, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
     ApplyPass(PASS_HUD_2D);
-
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, g_mapTex);
     glBegin(GL_TRIANGLES);
@@ -410,7 +399,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
     }
     glEnd();
     glDisable(GL_TEXTURE_2D);
-
     glColor4f(0.85f, 0.85f, 0.85f, 0.7f);
     glBegin(GL_TRIANGLES);
     for (int k = 0; k < N; ++k)
@@ -420,7 +408,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
         glVertex2f(cx + r0 * cosf(a0), cy + r0 * sinf(a0)); glVertex2f(cx + r1 * cosf(a1), cy + r1 * sinf(a1)); glVertex2f(cx + r0 * cosf(a1), cy + r0 * sinf(a1));
     }
     glEnd();
-
     glColor4f(1.0f, 1.0f, 1.0f, 0.8f);
     glBegin(GL_TRIANGLES);
     for (int side = -1; side <= 1; side += 2)
@@ -432,7 +419,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
     }
     glEnd();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-
     for (const CommandPostState& cp : g_commandPosts)
     {
         if (!cp.mapIcon) continue;
@@ -444,7 +430,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
         const float is = 12.0f;
         UiBlit(g_uiChrome.flag, sx - is * 0.5f, sy - is * 0.5f, is, is, r, g, b, 0.9f);
     }
-
     for (const VehicleState& v : g_vehicles)
     {
         if (!v.alive || g_placedForScripts == nullptr || v.placedIndex >= g_placedForScripts->size()) continue;
@@ -470,7 +455,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
         static std::set<std::string> s_mmvLogged;
         if (s_mmvLogged.insert(v.cls).second) checkpointf("MMVEH minimap icon \"%s\" (%s, %.0f px, team %d)", v.cls.c_str(), dit->second.mapTexture.c_str(), is, v.team);
     }
-
     {
         std::vector<MapUnitDot> units; CollectMapUnits(units);
         const float coneHalf = 0.5235988f;
@@ -491,7 +475,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
             UiBlitRotated(g_uiChrome.troop, sx, sy, 7.0f, yaw - u.yaw, r, g, b, 0.95f);
         }
     }
-
     {
         const float bear = g_mmArrowFlatDbg ? yaw : mapRot;
         const float ox = sinf(bear), oy = -cosf(bear);
@@ -508,7 +491,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
                             (int)g_mmArrowFlatDbg, fabsf(bear - mapRot) < 0.002f ? "arrow==map" : "arrow!=map");
         }
     }
-
     for (const CampMarker& m : g_campMarkers)
     {
         if ((m.teamMask & (1u << g_playerTeam)) == 0) continue;
@@ -520,7 +502,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
             if (!std::isfinite(sx) || !std::isfinite(sy)) continue;
             const float ox = sx - cx, oy = sy - cy, d = sqrtf(ox * ox + oy * oy);
             if (d > R - 5.0f && d > 0.001f) { sx = cx + ox * (R - 5.0f) / d; sy = cy + oy * (R - 5.0f) / d; }
-
             static int s_mpOld = -1;
             if (s_mpOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_mpOld = strstr(ab, "mappulseold") ? 1 : 0; }
             const float mt = fmodf(MissionClockSec(), 1.0f);
@@ -545,7 +526,6 @@ static void DrawMiniMap(const Vector3& pos, float yaw)
 }
 
 static bool g_largeMapOn = false;
-
 static bool  g_lmProbeDbg = false;
 static float g_lmProbeNext = 5.0f;
 static int   g_lmProbeWhich = 0;
@@ -558,7 +538,6 @@ static void LMProbeTick(float missionSec)
     ++g_lmProbeWhich;
     checkpointf("LMPROBE open #%d at t=%.2f", g_lmProbeWhich, missionSec);
 }
-
 static uint64_t g_lmSec[8] = {};
 static uint64_t g_lmSecT0 = 0;
 static inline void LmSec(int i) { const uint64_t t = PerfRealUs(); g_lmSec[i] = t - g_lmSecT0; g_lmSecT0 = t; }
@@ -598,7 +577,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
     }
     UiBlit(g_uiChrome.north, cx - 0.032f * H, cy - R - 0.07f * H, 0.064f * H, 0.064f * H, 1, 1, 1, 0.95f);
     if (lmT) LmSec(1);
-
     for (const CommandPostState& cp : g_commandPosts)
     {
         if (!cp.mapIcon) continue;
@@ -608,7 +586,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
         UiBlit(g_uiChrome.flag, sx - is * 0.5f, sy - is * 0.5f, is, is, r, g, b, 0.95f);
         if (cp.hudIndex > 0) { char n[8]; snprintf(n, sizeof(n), "%d", cp.hudIndex); UiTextCentered(n, sx, sy - is * 0.55f, 0.5f, 1.0f, 1.0f, 1.0f, 0.95f); }
     }
-
     {
         std::vector<MapUnitDot> units; CollectMapUnits(units);
         for (const MapUnitDot& u : units)
@@ -626,7 +603,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
         }
     }
     if (lmT) LmSec(2);
-
     {
         float sx, sy;
         if (UiMapProject(playerPos.m_X, playerPos.m_Z, cx, cy, R, sx, sy))
@@ -648,7 +624,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
         }
     }
     if (lmT) LmSec(3);
-
     for (const CampMarker& m : g_campMarkers)
     {
         if ((m.teamMask & (1u << g_playerTeam)) == 0) continue;
@@ -662,7 +637,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
         }
     }
     if (lmT) LmSec(4);
-
     {
         const float x = 0.552f * W, wrapW = 0.3487f * W, sc = 0.85f, lh = (float)g_uiFont.lineHeight * sc + 2.0f;
         float y = 0.058f * H + (float)g_uiFont.lineHeight * sc;
@@ -673,7 +647,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
             const float r = o.state == 1 ? 1.0f : 0.5f, g = o.state == 1 ? 1.0f : 0.5f, b = o.state == 1 ? 0.0f : 0.5f;
             std::string text = CampLocText(o.text);
             if (text.empty()) text = LocString(o.text, o.text);
-
             std::string line, word; std::vector<std::string> lines;
             for (size_t k = 0; k <= text.size(); ++k)
             {
@@ -706,7 +679,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
         DrawHudText(t.c_str(), 0.973f * W - tw + 1.0f, 0.873f * H + 1.0f, sc, 0.0f, 0.0f, 0.0f, 0.8f);
         DrawHudText(t.c_str(), 0.973f * W - tw, 0.873f * H, sc, r, r, b, 1.0f);
         static bool s_told = false; if (!s_told) { s_told = true; checkpointf("LARGEMAP open: return text \"%s\", %u objective(s)", t.c_str(), (unsigned)g_campObjectives.size()); }
-
         static float s_openAt = -1.0f; static bool s_shot = false;
         if (s_openAt < 0.0f) s_openAt = MissionClockSec();
         if (!s_shot && MissionClockSec() - s_openAt > 2.0f && g_shotRequest.empty())
@@ -720,7 +692,6 @@ static void DrawLargeMap(const Vector3& playerPos, float playerYaw)
     {
         LmSec(6);
         static int s_lmFrames = 0;
-
         if (s_lmFrames++ < 24 || g_lmSec[5] > 1000 || g_lmSec[6] > 1000)
             checkpointf("LMSEC open #%d f%u dim=%.2f north=%.2f posts+units=%.2f player=%.2f markers=%.2f objectives=%.2f return=%.2f (ms)",
                         g_lmProbeWhich, (unsigned)s_lmFrames, g_lmSec[0] / 1000.0f, g_lmSec[1] / 1000.0f, g_lmSec[2] / 1000.0f,
@@ -759,7 +730,6 @@ static std::string TeamDisplayName(int team)
     const std::string key = (team >= 1 && (size_t)team < g_teams.size() && !g_teams[(size_t)team].name.empty())
         ? g_teams[(size_t)team].name : (team == 1 ? "rep" : "cis");
     const std::string fb = (team == 1) ? "Republic" : "CIS";
-
     std::string k = key; for (char& c : k) c = (char)tolower((unsigned char)c);
     if (g_teamLabelOldDbg) return LocString("common.sides." + key + ".name", fb);
     static const char* kAlias[][2] = { {"all","all"}, {"alliance","all"}, {"imp","imp"}, {"empire","imp"}, {"rep","rep"},
@@ -773,7 +743,6 @@ static std::string TeamDisplayName(int team)
     if (n.empty()) n = LocString("common.sides." + key + ".name", "");
     return n.empty() ? key : n;
 }
-
 static bool g_changeClassInPlace = false;
 static bool g_autoTriPress = false;
 static std::string g_ccPrevClass;
@@ -785,13 +754,11 @@ static void UiOpenFactionSelect()
     scr.title = LocString("ifs.sideselect.chooseteam", "Select a Team");
     scr.prompt = "";
     scr.pausesGame = false;
-
     UiRow rep; rep.label = TeamDisplayName(1); rep.action = UI_ACT_PICK_FACTION; scr.rows.push_back(rep);
     UiRow cis; cis.label = TeamDisplayName(2); cis.action = UI_ACT_PICK_FACTION; scr.rows.push_back(cis);
     { static bool s_once = false; if (!s_once) { s_once = true; checkpointf("TEAMLABEL faction select: \"%s\" / \"%s\"", rep.label.c_str(), cis.label.c_str()); } }
     UiRow aut; aut.label = LocString("ifs.sideselect.autoassign", "Auto Assign"); aut.action = UI_ACT_PICK_FACTION; scr.rows.push_back(aut);
     UiPush(scr);
-
     if (g_gcBattle.active && !g_gcBattle.playerSide.empty())
     {
         int row = -1;
@@ -814,12 +781,17 @@ static void UiOpenFactionSelect()
 }
 
 static bool g_playerIsHero = false;
-
+static bool g_playerHeroOwned[8] = {};
+static bool HeroOwnOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "ownold")) s = 1; } }
+    return s == 1;
+}
 static int  g_gcHeroOverride = -1;
 static bool g_roteEnabled = false;
 static bool g_heroesEnabled = true;
 static bool g_heroSwapHidden = false;
-
 static const std::string* HeroClassForTeam(int team)
 {
     if (team < 1 || (size_t)team >= g_teams.size() || g_teams[(size_t)team].heroClass.empty()) return nullptr;
@@ -835,20 +807,19 @@ static void UiOpenUnitSelect(int playerTeam)
     scr.title = "Select Character";
     scr.prompt = "";
     scr.pausesGame = false;
-
     const TeamInfo* team = (playerTeam >= 0 && (size_t)playerTeam < g_teams.size())
         ? &g_teams[(size_t)playerTeam] : nullptr;
     std::vector<std::string> roster;
     if (team != nullptr) roster = team->unitClasses;
-
-    if (g_playerIsHero && HeroClassForTeam(playerTeam) != nullptr) roster.insert(roster.begin(), *HeroClassForTeam(playerTeam));
+    const bool heroRowShown = (playerTeam >= 1 && playerTeam < 8)
+        && (HeroOwnOldToken() ? g_playerIsHero : g_playerHeroOwned[playerTeam]);
+    if (heroRowShown && HeroClassForTeam(playerTeam) != nullptr) roster.insert(roster.begin(), *HeroClassForTeam(playerTeam));
     if (roster.empty())
         for (const auto& kv : g_unitClassWeapon) roster.push_back(kv.first);
 
     for (const std::string& cls : roster)
     {
         if (cls.empty()) continue;
-
         if (g_classBodyModel.find(cls) == g_classBodyModel.end()) continue;
 
         std::string label = cls;
@@ -856,7 +827,6 @@ static void UiOpenUnitSelect(int playerTeam)
         if (lastUnderscore != std::string::npos && lastUnderscore + 1 < label.size())
             label = label.substr(lastUnderscore + 1);
         if (!label.empty()) label[0] = (char)toupper((unsigned char)label[0]);
-
         {
             std::string p = cls; bool found = g_loc.count(LocKeyForClass(cls, false)) != 0;
             for (int g = 0; g < 6 && !found; ++g)
@@ -870,7 +840,6 @@ static void UiOpenUnitSelect(int playerTeam)
         UiRow row;
         row.label = label;
         row.action = UI_ACT_PICK_UNIT;
-
         {
             auto wq = g_unitClassWeapon.find(cls);
             const char* wname = "(none)";
@@ -891,6 +860,22 @@ static void UiOpenUnitSelect(int playerTeam)
     {
         UiRow row; row.label = "NO CLASSES RESOLVED"; row.selectable = false;
         scr.rows.push_back(row);
+    }
+    if (!g_spawnSelOldDbg && !scr.rows.empty())
+    {
+        int heroRow = -1, lastRow = -1;
+        const std::string* hc = heroRowShown ? HeroClassForTeam(playerTeam) : nullptr;
+        for (size_t r = 0; r < g_uiUnitRoster.size(); ++r)
+        {
+            if (hc != nullptr && heroRow < 0 && g_uiUnitRoster[r] == *hc) heroRow = (int)r;
+            if (lastRow < 0 && g_uiUnitRoster[r] == g_playerLoadoutClass) lastRow = (int)r;
+        }
+        const int startRow = (heroRow >= 0) ? heroRow : lastRow;
+        if (startRow >= 0) scr.cursor = startRow;
+        checkpointf("SPAWNSEL class screen opens on row %d \"%s\" (last class \"%s\" row %d, hero row %d, hero %s; %u row(s)) t=%.2f",
+                    scr.cursor, (size_t)scr.cursor < g_uiUnitRoster.size() ? g_uiUnitRoster[(size_t)scr.cursor].c_str() : "-",
+                    g_playerLoadoutClass.c_str(), lastRow, heroRow,
+                    heroRowShown ? "owned" : "not owned", (unsigned)g_uiUnitRoster.size(), MissionClockSec());
     }
     UiPush(scr);
 }
@@ -920,7 +905,6 @@ static void UiOpenPostSelect(int playerTeam)
         scr.mapX.push_back(cp.position.m_X); scr.mapZ.push_back(cp.position.m_Z);
         g_uiPostRows.push_back((int)i);
     }
-
     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
     {
         const VehicleState& v = g_vehicles[vi];
@@ -936,7 +920,6 @@ static void UiOpenPostSelect(int playerTeam)
         scr.mapX.push_back(vp.m_X); scr.mapZ.push_back(vp.m_Z);
         g_uiPostRows.push_back(UI_POST_WALKER_BASE + (int)vi);
     }
-
     for (size_t r = 0; r < g_uiPostRows.size(); ++r)
         if (g_uiPostRows[r] == g_uiChosenPost && scr.rows[r].selectable) scr.cursor = (int)r;
     UiPush(scr);
@@ -950,7 +933,6 @@ static bool UiPostRowFriendly(int postRow, int playerTeam)
         if ((size_t)walker >= g_vehicles.size()) return false;
         const VehicleState& wv = g_vehicles[(size_t)walker];
         if (!wv.alive || wv.team != playerTeam) return false;
-
         auto wd = g_vehicleClassDefs.find(wv.cls);
         return wd != g_vehicleClassDefs.end() && VehicleSpawnPostUsable(wv, wd->second);
     }
@@ -1006,7 +988,6 @@ static void LaatSpawnCensus(float deltaSec, const std::vector<PlacedInstance>& p
         std::string where;
         if (use)
         {
-
             float spYaw = 0.0f;
             Vector3 sp = VehiclePostSpawnPoint(v, d->second, placedRef, 0u, spYaw);
             uint32_t spHint = 0; float gy = 0.0f; Vector3 gn;
@@ -1041,7 +1022,6 @@ static void BuildPerUnitAnimModels(std::vector<ModelData>& uniqueModels,
         if (!base.isAnimated) continue;
 
         ModelData clone = base;
-
         for (SegmentData& sd : clone.segments)
         {
             if (sd.verts != nullptr && sd.vCount > 0)
@@ -1133,18 +1113,14 @@ static uint32_t g_aiDiagEngaging = 0;
 static uint32_t g_aiDiagReact = 0;
 static uint32_t g_aiDiagYield = 0;
 static uint32_t g_aiDiagBodyAvoid = 0;
-
 static uint64_t g_combatThinkUs = 0;
 static uint64_t g_combatPhaseUs[3] = { 0, 0, 0 };
 static uint64_t g_combatWorstUs = 0; static size_t g_combatWorstUnit = 0; static int g_combatWorstPhase = 0;
 static uint64_t g_combatFireUs = 0;
-
 static uint32_t g_combatThinkCount = 0;
 static uint32_t g_combatShotCount = 0;
 static uint32_t g_aiDiagLostBelowWorld = 0;
-
 static Vector3 g_lastPlayerAttackerPos(0.0f, 0.0f, 0.0f);
-
 struct DeathCamState
 {
     bool active = false, done = false;
@@ -1154,12 +1130,13 @@ struct DeathCamState
     int killer = -1;
 };
 static DeathCamState g_deathCam;
+static int g_deathCamRigPose = -1;
+static int g_deathCamDbg = 0;
 static const float DEATHCAM_BODY_CLOSE_M = 3.5f;
 static const float DEATHCAM_BODY_REST_M = 5.5f;
 static const float DEATHCAM_BODY_HOLD_SEC = 1.5f;
 static const float DEATHCAM_KILLER_HOLD_SEC = 3.0f;
 static const float DEATHCAM_KILLER_MAX_ZOOM = 6.0f;
-
 static float g_attackerHintTimer = 0.0f;
 static int g_attackerHintAi = -1;
 static Vector3 g_attackerHintPos(0.0f, 0.0f, 0.0f);
@@ -1167,7 +1144,6 @@ void NoteAttackerHint(int ai, const Vector3& at) { g_attackerHintTimer = 1.0f; g
 int g_lastPlayerAttackerAi = -1;
 static bool g_lastPlayerKilledSelf = false;
 static bool g_blastByPlayer = false;
-
 struct EventLine { std::string text; float r, g, b, t; };
 static std::vector<EventLine> g_eventLines;
 static void PushEventLine(const std::string& text, int team, int viewerTeam)
@@ -1179,7 +1155,6 @@ static void PushEventLine(const std::string& text, int team, int viewerTeam)
     g_eventLines.push_back(EventLine{ text, r, g, b, 0.0f });
     checkpointf("EVMSG \"%s\" (team %d, viewer %d)", text.c_str(), team, viewerTeam);
 }
-
 static std::string FormatEventLine(const std::string& fmt, const std::string& a, const std::string& b = std::string())
 {
     std::string out; int k = 0;
@@ -1188,7 +1163,6 @@ static std::string FormatEventLine(const std::string& fmt, const std::string& a,
         else out += fmt[i];
     return out;
 }
-
 static std::string AiDisplayName(size_t aiIdx, int team)
 {
     const std::string side = (team >= 0 && (size_t)team < g_teams.size()) ? g_teams[(size_t)team].name : std::string();
@@ -1213,16 +1187,12 @@ static uint32_t g_animCandCount = 0, g_animSkinCount = 0;
 static uint32_t g_spawnSlotCounter = 0;
 static uint32_t g_aiDiagBarrierStop = 0;
 static uint32_t g_aiDiagBarrierReplan = 0;
-
 static bool g_noBarrierStop = false;
-
 static uint32_t g_diagShotWorldBlocked = 0;
 static uint32_t g_aiShotTerrain = 0;
-
 static bool g_terrainAnyStartDbg = getenv("SWBF2_TERRANY") != nullptr;
 static uint32_t g_diagShotCharHit = 0;
 static uint32_t g_diagShotClean = 0;
-
 static bool g_atstAimDbg = false;
 static uint32_t g_atstAimShots = 0, g_atstAimHullHits = 0, g_atstAimOtherVeh = 0, g_atstAimWorld = 0,
                 g_atstAimNoWorld = 0, g_atstAimLines = 0, g_atstAimNoLos = 0;
@@ -1267,7 +1237,6 @@ static const CommandPostState* ChooseNearestFriendlyCP(int team, const Vector3& 
 
 static Vector3 RetailSpawnGroundSnapAt(Vector3 p)
 {
-
     if (g_rscTerrain == nullptr || g_uniqueModelsForSpawn == nullptr || g_placedForScripts == nullptr) return p;
     RetailSpawnGroundSnap(p, *g_rscTerrain, *g_uniqueModelsForSpawn, *g_placedForScripts);
     return p;
@@ -1275,7 +1244,6 @@ static Vector3 RetailSpawnGroundSnapAt(Vector3 p)
 
 static Vector3 ChooseRealSpawnPosition(const CommandPostState& cp, uint32_t slot, float* outYaw = nullptr)
 {
-
     uint32_t nodeSlot = slot;
     {
         Vector3 nodePos;
@@ -1327,9 +1295,7 @@ static float RayTerrainImpactDist(const Vector3& origin, const Vector3& dir, flo
     float prevGround = 0.0f;
     Vector3 prevN;
     bool havePrev = GetTerrainHeightAt(terrainData, origin.m_X, origin.m_Z, prevGround, prevN, hint);
-
     bool prevAbove = !havePrev || (prevY >= prevGround);
-
     for (float d = 0.0f; d < maxDist; )
     {
         d = fminf(d + STEP, maxDist);
@@ -1340,13 +1306,11 @@ static float RayTerrainImpactDist(const Vector3& origin, const Vector3& dir, flo
         if (!GetTerrainHeightAt(terrainData, px, pz, ground, gn, hint)) { prevD = d; prevY = py; continue; }
         if (py <= ground)
         {
-
             if (!prevAbove && !g_terrainAnyStartDbg)
             {
                 prevD = d; prevY = py; prevGround = ground; havePrev = true;
                 continue;
             }
-
             if (havePrev && (prevY - prevGround) > 0.0f)
             {
                 const float a = (prevY - prevGround);
@@ -1361,3 +1325,4 @@ static float RayTerrainImpactDist(const Vector3& origin, const Vector3& dir, flo
     }
     return maxDist;
 }
+

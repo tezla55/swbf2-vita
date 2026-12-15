@@ -1,21 +1,15 @@
-
 #pragma once
 
 struct ChatterCtx { int targetVoType = -1; bool targetSniper = false, targetAbove = false; };
 
 struct ActiveTracer { Vector3 origin, dir; float totalDist, elapsed; float r, g, b; GLuint texId; bool isRocket = false; bool playerAnchor = false;
                      std::string impactFx; bool endOnGlow = false; int impactSnd = -1;
-
                      float vel = 300.0f, len = 1.0f, wid = 0.1f; bool impactDone = false;
                      int hum = 0; bool humDone = false; float humPitch = 1.0f; uint32_t serial = 0;
-
                      float lightR = 0.0f, light[3] = { 0, 0, 0 }, endLight[3] = { 0, 0, 0 }, life = 0.8f; bool fadeLight = false;
                      float prevElapsed = 0.0f; float lightA = 1.0f, endLightA = 1.0f;
-
                      float fade = 1.0f, fadeOut = 0.0f; int postHit = -1;
-
                      int hitVeh = -1;
-
                      int hitSurf = -1; };
 
 struct MuzzleFlashDraw { Vector3 p, d; float radius; float r, g, b, a; };
@@ -23,7 +17,6 @@ struct MuzzleFlashDraw { Vector3 p, d; float radius; float r, g, b, a; };
 static const size_t MAX_ACTIVE_TRACERS = 48;
 static const float REAL_BOLT_VELOCITY = 300.0f;
 static const float REAL_LASER_LENGTH = 1.0f;
-
 static const float REAL_LASER_WIDTH = 0.1f;
 static const float REAL_GLOW_LENGTH = 3.0f;
 static const float REAL_BLUR_LENGTH = 5.0f;
@@ -31,7 +24,6 @@ static const float REAL_BLUR_LENGTH = 5.0f;
 struct ActiveBeam
 {
     Vector3 a, b; float age = 0.0f, life = 0.75f, width = 0.4f, r = 1, g = 1, bl = 1; GLuint tex = 0; bool noFlare = false;
-
     float dps = 0.0f;
     Vector3 origin, dir;
     float range = 0.0f;

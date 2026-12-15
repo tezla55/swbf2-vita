@@ -8,10 +8,164 @@ static bool EmitLatchOldToken()
 static bool g_playerHeldEmitLatched = false;
 static bool g_lightningTapDbg = false;
 static bool g_lightningPinFull = false;
+static uint32_t g_armPoseCensusFrame = 0;
+static std::string g_pgBankName, g_pgStateName;
+static int g_pgCat = 0, g_pgPosture = 0, g_pgWt = 0, g_pgScope = 0;
+static unsigned g_pgCrc = 0, g_pgFrames = 0; static float g_pgBlend = 0.0f;
+static uint32_t g_distarmsAddons = 0;
+
+static bool ArmPoseDbg()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "armpose")) s = 1; } }
+    return s == 1;
+}
+static bool SbdPoseOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "sbdposeold")) s = 1; } }
+    return s == 1;
+}
+static bool SbdPoseDbg()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "sbdpose")) s = 1; } }
+    return s == 1;
+}
+static bool AICrouchShootOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "aicrouchshootold")) s = 1; } }
+    return s == 1;
+}
+static bool AICrouchShootCensusToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "aicrouchshoot")) s = 1; } }
+    return s == 1;
+}
+static int SbdClockFrame()
+{
+    static int s = -2;
+    if (s == -2)
+    {
+        s = -1;
+        const std::string& tx = AutotestText();
+        if (const char* p = strstr(tx.c_str(), "sbdclock="))
+        {
+            char* endp = nullptr; const long v = strtol(p + 9, &endp, 10);
+            if (endp != p + 9 && v >= 0 && v < 400) s = (int)v;
+        }
+    }
+    return s;
+}
+
+static bool AddonCullOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "addonold")) s = 1; } }
+    return s == 1;
+}
+static void JetRocketPlayerFire(const char* mode, int slot, float hitDist, int ai)
+{
+    if (!JetRocketTrace()) return;
+    checkpointf("JETROCKET fire t=%.3f player \"%s\" widx=%d mode=%s dist=%.1f ai=%d",
+                MissionClockSec(), g_playerWeaponValid ? g_playerWeapon.name.c_str() : "?", slot, mode, hitDist, ai);
+}
+static float ArmPoseBindDev(const ModelData& md, int* outMoved, int* outBones, const char** outWorst)
+{
+    if (outMoved) *outMoved = 0;
+    if (outBones) *outBones = 0;
+    if (outWorst) *outWorst = "-";
+    if (md.bonePalette.empty() || md.bindBones.Size() == 0) return -1.0f;
+    static std::map<const void*, std::vector<BoneWorldTransform>> s_bindCache;
+    const void* key = (const void*)md.bindBones.GetArrayPtr();
+    auto it = s_bindCache.find(key);
+    if (it == s_bindCache.end())
+    {
+        std::vector<BoneWorldTransform> w = ComputeBoneWorldTransforms(md.bindBones);
+        it = s_bindCache.emplace(key, std::move(w)).first;
+    }
+    const std::vector<BoneWorldTransform>& bind = it->second;
+    const size_t nb = std::min(bind.size(), md.bonePalette.size() / 12);
+    float worst = 0.0f; int moved = 0;
+    for (size_t b = 0; b < nb; ++b)
+    {
+        const Vector4& q = bind[b].rotation;
+        const float x = q.m_X, y = q.m_Y, z = q.m_Z, w = q.m_W;
+        const float r[9] = { 1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y - w * z), 2.0f * (x * z + w * y),
+                             2.0f * (x * y + w * z), 1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z - w * x),
+                             2.0f * (x * z - w * y), 2.0f * (y * z + w * x), 1.0f - 2.0f * (x * x + y * y) };
+        const float* m = &md.bonePalette[b * 12];
+        float tr = 0.0f;
+        for (int a = 0; a < 3; ++a) for (int c = 0; c < 3; ++c) tr += m[a * 4 + c] * r[a * 3 + c];
+        float c2 = (tr - 1.0f) * 0.5f; if (c2 > 1.0f) c2 = 1.0f; if (c2 < -1.0f) c2 = -1.0f;
+        const float ang = acosf(c2) * 57.2957795f;
+        if (ang > 2.0f) ++moved;
+        if (ang > worst) { worst = ang; if (outWorst) *outWorst = md.bindBones[b].m_BoneName.Buffer(); }
+    }
+    if (outMoved) *outMoved = moved;
+    if (outBones) *outBones = (int)nb;
+    return worst;
+}
+
+struct PoseBindReport
+{
+    int bones = 0, upperBind = 0, upperTotal = 0, lowerBind = 0, lowerTotal = 0;
+    float worst[3] = { -1.0f, -1.0f, -1.0f };
+    char names[3][48] = { "-", "-", "-" };
+};
+static bool PoseBoneIsUpper(const char* n)
+{
+    if (n == nullptr) return false;
+    return strstr(n, "upperarm") != nullptr || strstr(n, "forearm") != nullptr || strstr(n, "hand") != nullptr
+        || strstr(n, "clavicle") != nullptr || strstr(n, "neck") != nullptr || strstr(n, "head") != nullptr
+        || strstr(n, "ribcage") != nullptr || strstr(n, "spine") != nullptr || strstr(n, "hp_weapons") != nullptr;
+}
+static void PoseBindBonesDev(const ModelData& md, PoseBindReport& r)
+{
+    r = PoseBindReport{};
+    if (md.bonePalette.empty() || md.bindBones.Size() == 0) return;
+    static std::map<const void*, std::vector<BoneWorldTransform>> s_bindCache;
+    const void* key = (const void*)md.bindBones.GetArrayPtr();
+    auto it = s_bindCache.find(key);
+    if (it == s_bindCache.end())
+    {
+        std::vector<BoneWorldTransform> w = ComputeBoneWorldTransforms(md.bindBones);
+        it = s_bindCache.emplace(key, std::move(w)).first;
+    }
+    const std::vector<BoneWorldTransform>& bind = it->second;
+    const size_t nb = std::min(bind.size(), md.bonePalette.size() / 12);
+    r.bones = (int)nb;
+    for (size_t b = 0; b < nb; ++b)
+    {
+        const Vector4& q = bind[b].rotation;
+        const float x = q.m_X, y = q.m_Y, z = q.m_Z, w = q.m_W;
+        const float rm[9] = { 1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y - w * z), 2.0f * (x * z + w * y),
+                              2.0f * (x * y + w * z), 1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z - w * x),
+                              2.0f * (x * z - w * y), 2.0f * (y * z + w * x), 1.0f - 2.0f * (x * x + y * y) };
+        const float* m = &md.bonePalette[b * 12];
+        float tr = 0.0f;
+        for (int a = 0; a < 3; ++a) for (int c = 0; c < 3; ++c) tr += m[a * 4 + c] * rm[a * 3 + c];
+        float c2 = (tr - 1.0f) * 0.5f; if (c2 > 1.0f) c2 = 1.0f; if (c2 < -1.0f) c2 = -1.0f;
+        const float ang = acosf(c2) * 57.2957795f;
+        const char* nm = md.bindBones[b].m_BoneName.Buffer();
+        const bool up = PoseBoneIsUpper(nm);
+        if (up) ++r.upperTotal; else ++r.lowerTotal;
+        if (ang <= 2.0f) { if (up) ++r.upperBind; else ++r.lowerBind; }
+        for (int s = 0; s < 3; ++s)
+            if (ang > r.worst[s])
+            {
+                for (int t = 2; t > s; --t) { r.worst[t] = r.worst[t - 1]; strcpy(r.names[t], r.names[t - 1]); }
+                r.worst[s] = ang;
+                snprintf(r.names[s], sizeof(r.names[s]), "%s", nm != nullptr ? nm : "?");
+                break;
+            }
+    }
+}
 
 template <class C> static void DrawSkyPhase(C& c)
 {
-
     auto& animClockSec = c.animClockSec_;
     auto& camPitch = c.camPitch_;
     auto& camPos = c.camPos_;
@@ -67,28 +221,22 @@ template <class C> static void DrawSkyPhase(C& c)
                 const ModelData& md = skyModels[mi];
                 const SkyDomeModelDef* def = (mi < skyDefs.size()) ? &skyDefs[mi] : nullptr;
                 glPushMatrix();
-
                 const float lag = def ? (1.0f - def->movementScale) : 0.0f;
                 if (lag != 0.0f) glTranslatef(-camPos.m_X * lag, -camPos.m_Y * lag, -camPos.m_Z * lag);
-
                 glRotatef(g_skyAngleDeg, 0.0f, 1.0f, 0.0f);
                 glScalef(-skyScale, skyScale, skyScale);
-
                 if (def && def->rotSpeed != 0.0f)
                     glRotatef(fmodf(def->rotSpeed * animClockSec, 6.2831853f) * 57.29578f, def->rotAxis[0], def->rotAxis[1], def->rotAxis[2]);
                 for (size_t si = 0; si < md.segments.size(); ++si)
                 {
                     const SegmentData& sd = md.segments[si];
-
                     if (sd.texId == 0) continue;
-
                     const bool skyHorizon = sd.texName.find("horizin") != std::string::npos || sd.texName.find("horizon") != std::string::npos;
                     if (sd.transparent || skyHorizon) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
                     else glDisable(GL_BLEND);
                     if (sd.hardedged && !sd.transparent) { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.5f); }
                     else glDisable(GL_ALPHA_TEST);
                     {
-
                         static int s_sg = -1;
                         if (s_sg < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_sg = strstr(ab, "skygrade") ? 1 : 0; }
                         const bool grade = s_sg && (g_map.code == "geo1");
@@ -115,7 +263,6 @@ template <class C> static void DrawSkyPhase(C& c)
                         else glDisable(GL_TEXTURE_2D);
                         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sd.indexVbo);
                         glDrawElements(sd.glMode, sd.iCount, GL_UNSIGNED_SHORT, (const void*)0);
-
                     }
                     else
                     {
@@ -136,14 +283,12 @@ template <class C> static void DrawSkyPhase(C& c)
                     }
                     if (g_skyDateMask)
                     {
-
                         const void* ix = sd.interleavedVbo != 0 ? (const void*)0 : (const void*)sd.indices;
                         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
                         glDisable(GL_BLEND);
                         glDisable(GL_ALPHA_TEST); glColor4f(0.0f, 0.0f, 0.0f, 0.0f);
                         glDrawElements(sd.glMode, sd.iCount, GL_UNSIGNED_SHORT, ix);
                         const bool cover = sd.skyCover && !(g_farDbg & 32);
-
                         if (cover) { glDisable(GL_TEXTURE_2D); glColor4f(1.0f, 1.0f, 1.0f, 1.0f); }
                         else { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GEQUAL, (g_farDbg & 1024) ? 0.99f : 0.5f); glColor4f(1.0f, 1.0f, 1.0f, 1.0f); }
                         glDrawElements(sd.glMode, sd.iCount, GL_UNSIGNED_SHORT, ix);
@@ -160,7 +305,6 @@ template <class C> static void DrawSkyPhase(C& c)
                         glMatrixMode(GL_MODELVIEW);
                     }
                 }
-
                 if (def && !def->effects.empty())
                 {
                     static std::set<size_t> s_skyFxSpawned;
@@ -177,14 +321,11 @@ template <class C> static void DrawSkyPhase(C& c)
                     UpdateAndDrawSkyEffects(UiPausesGame() ? 0.0f : deltaSec);
                 }
                 glPopMatrix();
-
                 if (mi == 0) DrawSkyStars(UiPausesGame() ? 0.0f : animClockSec, SkyStarsLogToken());
             }
-
             {
                 const float D = 250.0f, R = 95.0f;
                 const float dx = g_sunWorldDir[0], dy = g_sunWorldDir[1], dz = g_sunWorldDir[2];
-
                 float ux = -dz, uz = dx; const float ul = sqrtf(ux * ux + uz * uz); ux /= ul; uz /= ul;
                 const float vx = dy * uz, vy = dz * ux - dx * uz, vz = -dy * ux;
                 static float glowV[3 * 26], glowC[4 * 26];
@@ -210,13 +351,11 @@ template <class C> static void DrawSkyPhase(C& c)
                 glDisableClientState(GL_COLOR_ARRAY);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_BLEND);
             }
-
             glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
             UpdateAndDrawSkyObjects(UiPausesGame() ? 0.0f : deltaSec, camPos, uniqueModels);
             glDisableClientState(GL_TEXTURE_COORD_ARRAY);
             glDisableClientState(GL_VERTEX_ARRAY);
             glDisable(GL_ALPHA_TEST);
-
             ApplyPass(PASS_WORLD_BASELINE);
             usSky += sceKernelGetProcessTimeWide() - phaseT0;
     }
@@ -224,7 +363,6 @@ template <class C> static void DrawSkyPhase(C& c)
 
 template <class C> static void DrawTerrainPhase(C& c)
 {
-
     auto& FOG_END = c.FOG_END_;
     auto& FOG_START = c.FOG_START_;
     auto& camPos = c.camPos_;
@@ -275,20 +413,17 @@ template <class C> static void DrawTerrainPhase(C& c)
 
             if (useTerrainBlend && terrainData.uvs != nullptr)
             {
-
                 float modelViewMatrix[16];
                 glGetFloatv(GL_MODELVIEW_MATRIX, modelViewMatrix);
                 float mvp[16];
                 Mat4Multiply(projectionMatrix, modelViewMatrix, mvp);
 
                 glUseProgram(terrainBlendProgram);
-
                 if (g_canopy.on && g_canopy.texId == 0) g_canopy.texId = LvlTex(g_canopy.tex.c_str());
                 const bool canOn = g_canopy.on && g_canopy.texId != 0 && !g_canopyForceOff;
                 const float canStr = g_canopyStrengthPct >= 0.0f ? g_canopyStrengthPct * 0.01f : g_canopy.strength;
                 const float canT = (float)(sceKernelGetProcessTimeWide() % 1000000000ull) / 1e6f;
                 const float canPh = 6.2831853f * g_canopy.freq * canT;
-
                 const float canC = cosf(canPh), canS = sinf(canPh);
                 const float canInv = 1.0f / g_canopy.scale;
                 if (g_terrainCanopyPLoc >= 0)
@@ -308,9 +443,7 @@ template <class C> static void DrawTerrainPhase(C& c)
                 if (g_terrainGateLoc >= 0) glUniform1f(g_terrainGateLoc, (float)g_terrainGateMode);
                 if (g_terrainDgLoc >= 0) glUniform1f(g_terrainDgLoc, (float)g_terrainDg);
                 if (terrainBlendMVPLoc >= 0) glUniformMatrix4fv(terrainBlendMVPLoc, 1, GL_FALSE, mvp);
-
                 if (terrainBlendLightDirLoc >= 0) glUniform3f(terrainBlendLightDirLoc, g_sunWorldDir[0], g_sunWorldDir[1], g_sunWorldDir[2]);
-
                 const bool ps2Bake = TerrainBakeIsPs2();
                 const float terrSunK = (g_sunStatic || ps2Bake) ? 0.0f : 1.0f;
                 const bool terrStaticOn = g_staticSmOn && !(g_dbgSkip & 32768) && !ps2Bake;
@@ -318,7 +451,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 const bool terrAlphaOpen = g_worldAlphaMask && g_opaqueAlphaWrite;
                 const float terrBakeK = TerrainBakeScale();
                 {
-
                     static std::string s_flLogged;
                     if (s_flLogged != g_map.code)
                     {
@@ -338,7 +470,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 if (terrAlphaOpen) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 if (g_terrKas == 2) glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
                 const float terrFwd[3] = { -modelViewMatrix[2], -modelViewMatrix[6], -modelViewMatrix[10] };
-
                 float terrClip[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
                 if (g_terrainNearClip && g_skyScene.depthFade)
                 {
@@ -355,11 +486,9 @@ template <class C> static void DrawTerrainPhase(C& c)
                 if (terrainBlendLightDiffuseLoc >= 0)
                     glUniform3f(terrainBlendLightDiffuseLoc, g_sunColor[0] * terrSunK, g_sunColor[1] * terrSunK, g_sunColor[2] * terrSunK);
                 if (terrainBlendLightAmbientLoc >= 0) glUniform3f(terrainBlendLightAmbientLoc, terrainAmb[0], terrainAmb[1], terrainAmb[2]);
-
                 if (terrainBlendCameraPosLoc >= 0) glUniform3f(terrainBlendCameraPosLoc, camPos.m_X, camPos.m_Y, camPos.m_Z);
                 if (terrainBlendDynPosLoc >= 0) glUniform4fv(terrainBlendDynPosLoc, DYN_LIGHTS, &g_dynWorld[0][0]);
                 if (terrainBlendDynColLoc >= 0) glUniform4fv(terrainBlendDynColLoc, DYN_LIGHTS, &g_dynCol[0][0]);
-
                 if (g_terrainUvMLoc >= 0) glUniform4f(g_terrainUvMLoc, terrainData.uvOriginU, terrainData.uvOriginV, 0.0f, 0.0f);
                 if (g_terrainLayLoc >= 0) glUniform4f(g_terrainLayLoc, terrainData.layerInv[0], terrainData.layerInv[1],
                                                      terrainData.layerInv[2], terrainData.layerInv[3]);
@@ -380,7 +509,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                     if (terrainBlendShadowTexLoc >= 0) glUniform1i(terrainBlendShadowTexLoc, 5);
                     glActiveTexture(GL_TEXTURE5);
                     glBindTexture(GL_TEXTURE_2D, g_smActive ? g_smTex : 0);
-
                     const float stp[4] = { terrStaticOn ? 1.0f : 0.0f, 0, 0, 0 };
                     if (terrainBlendStaticPLoc >= 0) glUniform4fv(terrainBlendStaticPLoc, 1, stp);
                     if (terrainBlendStaticMatLoc >= 0) glUniformMatrix4fv(terrainBlendStaticMatLoc, 1, GL_FALSE, g_staticSmMat);
@@ -396,14 +524,12 @@ template <class C> static void DrawTerrainPhase(C& c)
                 glBindBuffer(GL_ARRAY_BUFFER, terrainData.uvVbo);
                 glEnableVertexAttribArray(1);
                 glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, (const void*)0);
-
                 const size_t stride = TerrainData::MAX_BLEND_LAYERS * sizeof(float);
                 glBindBuffer(GL_ARRAY_BUFFER, terrainData.blendVbo);
                 glEnableVertexAttribArray(2);
                 glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, (GLsizei)stride, (const void*)0);
                 glEnableVertexAttribArray(3);
                 glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, (GLsizei)stride, (const void*)(4 * sizeof(float)));
-
                 bool blendHasNormals = (terrainData.normals != nullptr && terrainData.nCount == terrainData.vCount);
                 if (blendHasNormals)
                 {
@@ -421,7 +547,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 else glVertexAttrib4f(5, 1.0f, 1.0f, 1.0f, 1.0f);
 
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, terrainData.indexVbo);
-
                 struct TerrainLayerCtx
                 {
                     TerrainData* td; GLint dynPosLoc; int lastLit; GLuint full, cur; bool used[8]; bool staticOn;
@@ -434,7 +559,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 auto terrainSetLayer = [](void* user, int layer, int lit) {
                     TerrainLayerCtx* ctx = (TerrainLayerCtx*)user;
                     const bool single = layer >= 0 && layer < TerrainData::MAX_BLEND_LAYERS;
-
                     const int bv = (single ? 0 : 1) + (ctx->staticOn ? 2 : 0) + (ctx->newSel && (lit & 2) ? 4 : 0);
                     const bool base = g_terrainProgSplit && (ctx->newSel || lit == 0) && layer >= 0 && g_terrainBase[bv].prog != 0;
                     const GLuint want = base ? g_terrainBase[bv].prog : ctx->full;
@@ -462,7 +586,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                         if (b.shadowMat >= 0) glUniformMatrix4fv(b.shadowMat, 1, GL_FALSE, g_smTexVP);
                         if (b.skyFar >= 0) glUniform4fv(b.skyFar, 1, g_skyFarU);
                         if (b.skyTex >= 0) glUniform1i(b.skyTex, 7);
-
                         const bool canOnB = g_canopy.on && g_canopy.texId != 0 && !g_canopyForceOff;
                         const float canStrB = g_canopyStrengthPct >= 0.0f ? g_canopyStrengthPct * 0.01f : g_canopy.strength;
                         const float canTB = (float)(sceKernelGetProcessTimeWide() % 1000000000ull) / 1e6f;
@@ -482,12 +605,10 @@ template <class C> static void DrawTerrainPhase(C& c)
                         if (b.camFwd >= 0) glUniform3fv(b.camFwd, 1, ctx->fwd);
                         if (b.fogBand >= 0) glUniform2fv(b.fogBand, 1, g_fogBand);
                         if (b.dg >= 0) glUniform1f(b.dg, (float)g_terrainDg);
-
                         if (b.uvM >= 0) glUniform4f(b.uvM, ctx->td->uvOriginU, ctx->td->uvOriginV, 0.0f, 0.0f);
                         if (b.lay >= 0) glUniform4f(b.lay, ctx->td->layerInv[0], ctx->td->layerInv[1], ctx->td->layerInv[2], ctx->td->layerInv[3]);
                         if (b.lay4 >= 0) glUniform1f(b.lay4, ctx->td->layerInv[4]);
                     }
-
                     {
                         float uv[4] = { 0.0f, 0.0f, 0.0f, -1.0f };
                         if (single && g_terrainLayerUV && ctx->td->layerUVValid[layer])
@@ -513,7 +634,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                         glActiveTexture(GL_TEXTURE0);
                         glBindTexture(GL_TEXTURE_2D, ctx->td->layerTexId[layer]);
                         if (!base && g_terrainGateLoc >= 0) glUniform1f(g_terrainGateLoc, 2.0f);
-
                         const GLint dp = base ? g_terrainBase[bv].detailP : g_terrainDetailPLoc;
                         if (g_terrainDTLX && ctx->td->detailTexId != 0)
                         {
@@ -537,7 +657,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                         if (dp >= 0) glUniform4f(dp, 0.0f, 0.0f, 0.0f, 0.0f);
                     }
                 };
-
                 static std::vector<uint8_t> terrainLit;
                 const size_t terrainPatchCount = terrainData.patches.size();
                 terrainLit.assign(terrainPatchCount, 0);
@@ -546,7 +665,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 {
                     const TerrainData::Patch& p = terrainData.patches[pi];
                     if (p.count == 0) continue;
-
                     {
                         const Vector3 pc((p.minX + p.maxX) * 0.5f, (p.minY + p.maxY) * 0.5f, (p.minZ + p.maxZ) * 0.5f);
                         const float ex = p.maxX - p.minX, ey = p.maxY - p.minY, ez = p.maxZ - p.minZ;
@@ -579,7 +697,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 }
                 terrainCtx.newSel = g_terrAddOk && g_terrainSplit && g_terrKas != 5;
                 DrawTerrainPatches(terrainData, frustumPlanes, camPos, g_terrainSplit, terrainLit.data(), terrainSetLayer, &terrainCtx);
-
                 if (terrainCtx.newSel && g_terrKas != 3 && !g_terrainSkip && !g_terrLights.empty())
                 {
                     static std::vector<uint8_t> addFlags, perPatch;
@@ -612,7 +729,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                             }
                         }
                         if (!any) continue;
-
                         const float R = 0.98f * fmaxf(0.0f, L[1] + 5.0f - minY);
                         if (R <= 0.0f) continue;
                         float x0 = 1.0f, y0 = 1.0f, x1 = -1.0f, y1 = -1.0f; bool whole = false;
@@ -660,12 +776,10 @@ template <class C> static void DrawTerrainPhase(C& c)
                 if (blendHasNormals) glDisableVertexAttribArray(4);
                 if (blendHasBaked) glDisableVertexAttribArray(5);
                 glUseProgram(0);
-
                 glActiveTexture(GL_TEXTURE0);
             }
             else if (terrainProgram != 0 && terrainData.uvs != nullptr && terrainData.texId != 0)
             {
-
                 float modelViewMatrix[16];
                 glGetFloatv(GL_MODELVIEW_MATRIX, modelViewMatrix);
                 float mvp[16];
@@ -676,7 +790,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 if (terrainLightDirLoc >= 0) glUniform3f(terrainLightDirLoc, sunDir[0], sunDir[1], sunDir[2]);
                 if (terrainLightDiffuseLoc >= 0) glUniform3f(terrainLightDiffuseLoc, sunDiffuse[0], sunDiffuse[1], sunDiffuse[2]);
                 if (terrainLightAmbientLoc >= 0) glUniform3f(terrainLightAmbientLoc, terrainAmb[0], terrainAmb[1], terrainAmb[2]);
-
                 if (terrainCameraPosLoc >= 0) glUniform3f(terrainCameraPosLoc, camPos.m_X, camPos.m_Y, camPos.m_Z);
                 if (terrainFogStartLoc >= 0) glUniform1f(terrainFogStartLoc, FOG_START);
                 if (terrainFogEndLoc >= 0) glUniform1f(terrainFogEndLoc, FOG_END);
@@ -711,7 +824,6 @@ template <class C> static void DrawTerrainPhase(C& c)
             }
             else
             {
-
                 glBindBuffer(GL_ARRAY_BUFFER, terrainData.vertVbo);
                 glEnableClientState(GL_VERTEX_ARRAY);
                 glVertexPointer(3, GL_FLOAT, 0, (const void*)0);
@@ -734,7 +846,6 @@ template <class C> static void DrawTerrainPhase(C& c)
                 {
                     glDisable(GL_TEXTURE_2D);
                 }
-
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, terrainData.indexVbo);
                 DrawTerrainPatches(terrainData, frustumPlanes, camPos, false, nullptr, nullptr, nullptr);
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -744,9 +855,9 @@ template <class C> static void DrawTerrainPhase(C& c)
     }
 }
 
+static std::vector<uint8_t> s_poseRest, s_poseHeld, s_poseLow;
 template <class C> static void UpdateAnimatedModelsPhase(C& c)
 {
-
     auto& ANIM_FPS = c.ANIM_FPS_;
     auto& animClockSec = c.animClockSec_;
     auto& camPos = c.camPos_;
@@ -759,16 +870,13 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
     auto& usAnim = c.usAnim_;
     {
         phaseT0 = sceKernelGetProcessTimeWide();
-
         const float ANIM_SKIN_MAX_DIST = 45.0f;
-
         static uint64_t s_anVeh = 0, s_anAi = 0, s_anShared = 0; static uint32_t s_anAiSkins = 0, s_anShSkins = 0, s_anShOrphan = 0, s_anFrames = 0, s_anLodHeld = 0;
         static float s_anClock = 0.0f;
         ++g_animFrameCounter;
         const uint64_t anT0 = sceKernelGetProcessTimeWide();
         EnsureGpuSkinning(uniqueModels);
         g_blastModels = &uniqueModels;
-
         VehicleLaunchWatch(UiPausesGame() ? 0.0f : deltaSec, placed);
         UpdateVehiclePoses(UiPausesGame() ? 0.0f : deltaSec, camPos, uniqueModels, placed);
         UpdateStationPoses(UiPausesGame() ? 0.0f : deltaSec, camPos, uniqueModels);
@@ -789,6 +897,7 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
         const uint64_t animBudgetT0 = sceKernelGetProcessTimeWide();
         size_t animSkinnedThisFrame = 0;
         const size_t modelCount = uniqueModels.size();
+        if (g_poseDump) { s_poseRest.assign(placed.size(), 0); s_poseHeld.assign(placed.size(), 0); s_poseLow.assign(placed.size(), 0); }
 
         const float animDeltaSec = UiPausesGame() ? 0.0f : deltaSec;
         for (size_t mi = 0; mi < modelCount; ++mi)
@@ -814,7 +923,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             if (au.currentPose == AIPOSE_DEATH && au.heroFlee) { aiSel.cat = ACAT_ACTION; aiSel.name = "stand_deadhero"; aiSel.posture = AP_STAND; }
             if (au.currentPose == AIPOSE_THROWN) aiSel.name = ThrownAnimName(au.thrownPhase, au.thrownFront, au.thrownDir, au.thrownSliding, au.thrownTimer);
             {
-
                 const int wi = placed[au.placedIndex].weaponIndex;
                 if (au.currentPose == AIPOSE_SHOOT && !isDroidekaUnit && wi >= 0 && (size_t)wi < g_weaponTable.size()
                     && g_weaponTable[(size_t)wi].shotDelay < 0.1f && !g_weaponTable[(size_t)wi].isMelee)
@@ -822,7 +930,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             }
             if (au.currentPose == AIPOSE_THROW && !au.actionOverhand)
                 aiSel.name = "shoot_secondary";
-
             const WeaponStats* aiMeleeW = (placed[au.placedIndex].weaponIndex >= 0 && (size_t)placed[au.placedIndex].weaponIndex < g_weaponTable.size()
                                            && g_weaponTable[(size_t)placed[au.placedIndex].weaponIndex].isMelee)
                                         ? &g_weaponTable[(size_t)placed[au.placedIndex].weaponIndex] : nullptr;
@@ -832,14 +939,12 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 && au.currentPose != AIPOSE_DEATH)
             {
                 AnimPosture mp; MeleeSplitAnim(aiMeleeW->combo.states[(size_t)au.meleeState].anim, mp, meleeAnimName);
-
                 for (const char* suf : { "_upper", "_lower" })
                 {
                     if (g_meleePrevOld) break;
                     const size_t n = strlen(suf);
                     if (meleeAnimName.size() > n && meleeAnimName.compare(meleeAnimName.size() - n, n, suf) == 0) { meleeAnimName.erase(meleeAnimName.size() - n); break; }
                 }
-
                 const combo::State* js = nullptr;
                 for (const combo::State& cs : aiMeleeW->jedi.states) if (cs.name == aiMeleeW->combo.states[(size_t)au.meleeState].name) { js = &cs; break; }
                 meleeUpperMove = !MeleeWalkOldToken() && (au.currentPose == AIPOSE_WALK || au.currentPose == AIPOSE_RUN) && !(js && js->animatedMove);
@@ -854,7 +959,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 meleeUpperClock = g_aiClock; meleeUpperPosture = mp; meleeUpperLoop = true;
                 if (!meleeUpperMove) { aiSel.cat = ACAT_WEAPON; aiSel.name = meleeAnimName.c_str(); aiSel.posture = mp; }
             }
-
             if (!JumpDirOldToken() && aiMeleeW != nullptr && au.jumpLeg && !au.meleeJumpLeg
                 && au.meleeState < 0 && au.currentPose != AIPOSE_DEATH)
             {
@@ -862,15 +966,31 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 const Vector3 jf = GetForward(dyaw, 0.0f), jr = GetRight(dyaw);
                 const float vx = au.jumpTo.m_X - au.jumpFrom.m_X, vz = au.jumpTo.m_Z - au.jumpFrom.m_Z;
                 const float len = sqrtf(vx * vx + vz * vz);
-                const char* jw = len > 0.01f
-                    ? DirectionalJumpClipName((jf.m_X * vx + jf.m_Z * vz) / len, (jr.m_X * vx + jr.m_Z * vz) / len)
-                    : "jump";
+                const float hspeed = au.jumpDur > 0.0f ? len / au.jumpDur : 0.0f;
+                const float vfwd = len > 0.01f ? (jf.m_X * vx + jf.m_Z * vz) / len * hspeed : 0.0f;
+                const float vside = len > 0.01f
+                    ? (JediFlipSignOldToken() ? 1.0f : -1.0f) * (jr.m_X * vx + jr.m_Z * vz) / len * hspeed : 0.0f;
+                const char* jw = VelocityJumpClipName(vfwd, vside);
                 const std::string& act = placed[au.placedIndex].animCharacterType;
                 const LayeredAnim& jl = ResolveSoldierAnimForCharacter(ACAT_ACTION,
                     act.empty() ? nullptr : act.c_str(), AnimWeaponTypeForWeapon(*aiMeleeW), AP_STAND, jw);
                 if (jl.valid) { aiSel.cat = ACAT_ACTION; aiSel.name = jw; aiSel.posture = AP_STAND; }
+                if (JediFlipAiToken())
+                {
+                    static std::unordered_map<size_t, uint32_t> s_jfArc;
+                    const uint32_t key = au.jumpArcKey ^ (uint32_t)(au.jumpFrom.m_X * 7.0f + au.jumpFrom.m_Z * 13.0f);
+                    auto it = s_jfArc.find(au.placedIndex);
+                    if (it == s_jfArc.end() || it->second != key)
+                    {
+                        s_jfArc[au.placedIndex] = key;
+                        checkpointf("JEDIFLIP AI unit %u \"%s\" clip \"%s\"%s arc vel fwd/side %.2f/%.2f up %.2f m/s (T1d neutral band fwd^2+side^2 < 4.0)",
+                                    (unsigned)au.placedIndex, act.c_str(), jw, jl.valid ? "" : " (unresolved)",
+                                    vfwd, vside, au.jumpVy);
+                    }
+                }
             }
-
+            const bool aiCrouchShootOld = AICrouchShootOldToken();
+            bool aiCrouchShootOn = false;
             const AnimationBank* aiUpperBank = nullptr; CRCChecksum aiUpperCrc = 0; uint16_t aiUpperFrame = 0;
             {
                 const float curYaw = 2.0f * atan2f(placed[au.placedIndex].rotation.m_Y, placed[au.placedIndex].rotation.m_W) - 3.14159265f;
@@ -887,10 +1007,12 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                         au.currentPose == AIPOSE_CROUCH ? AP_CROUCH : AP_STAND, left ? "turnleft" : "turnright");
                     au.turnAnimSec = (tl.valid && tl.base.valid && tl.base.frames > 1) ? AnimClipSec(tl.base.frames) : 0.0f;
                 };
-
                 const bool aimWalk = standing && au.aimSec > 0.0f && (au.currentPose == AIPOSE_WALK || au.currentPose == AIPOSE_RUN);
+                const bool crouchShoot = !aiCrouchShootOld && standing && au.currentPose == AIPOSE_CROUCH
+                                      && (au.aimSec > 0.0f || au.fireCooldown > 0.0f);
+                aiCrouchShootOn = crouchShoot;
                 if (au.aimSec > 0.0f) au.aimSec -= animDeltaSec;
-                if (shootPose || aimWalk) au.shootClock += animDeltaSec; else au.shootClock = 0.0f;
+                if (shootPose || aimWalk || crouchShoot) au.shootClock += animDeltaSec; else au.shootClock = 0.0f;
                 if (!shootPose) au.plantValid = false;
                 if (!idlePose && !shootPose) au.turnAnimSec = 0.0f;
                 else if (shootPose)
@@ -915,10 +1037,11 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 if ((idlePose || shootPose) && au.turnAnimSec > 0.0f)
                 {
                     au.turnAnimSec -= animDeltaSec;
-                    if (shootPose)
+                    if (shootPose || crouchShoot)
                     {
                         const AIPoseSelector ss = AIPoseSelectorFor(AIPOSE_SHOOT);
-                        const LayeredAnim& sl = ResolveSoldierAnimForCharacter(ss.cat, ct.empty() ? nullptr : ct.c_str(), wt, ss.posture, ss.name);
+                        const LayeredAnim& sl = ResolveSoldierAnimForCharacter(ss.cat, ct.empty() ? nullptr : ct.c_str(), wt,
+                            crouchShoot ? AP_CROUCH : ss.posture, ss.name);
                         const ResolvedAnim& sc = PickSingleLayerClip(sl);
                         if (sl.valid && sc.valid && sc.bank != nullptr && sc.frames > 0)
                         {
@@ -935,6 +1058,18 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 {
                     const AIPoseSelector ss = AIPoseSelectorFor(AIPOSE_SHOOT);
                     const LayeredAnim& sl = ResolveSoldierAnimForCharacter(ss.cat, ct.empty() ? nullptr : ct.c_str(), wt, ss.posture, ss.name);
+                    const ResolvedAnim& sc = PickSingleLayerClip(sl);
+                    if (sl.valid && sc.valid && sc.bank != nullptr && sc.frames > 0)
+                    {
+                        const float len = AnimClipSec(sc.frames);
+                        const float t = sc.loop ? fmodf(au.shootClock, len) : fminf(au.shootClock, len);
+                        aiUpperBank = sc.bank; aiUpperCrc = sc.crc; aiUpperFrame = (uint16_t)(t * ANIM_FPS);
+                    }
+                }
+                else if (crouchShoot)
+                {
+                    const AIPoseSelector ss = AIPoseSelectorFor(AIPOSE_SHOOT);
+                    const LayeredAnim& sl = ResolveSoldierAnimForCharacter(ss.cat, ct.empty() ? nullptr : ct.c_str(), wt, AP_CROUCH, ss.name);
                     const ResolvedAnim& sc = PickSingleLayerClip(sl);
                     if (sl.valid && sc.valid && sc.bank != nullptr && sc.frames > 0)
                     {
@@ -961,7 +1096,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             }
             const int aiWt = aiMeleeW != nullptr ? AnimWeaponTypeForWeapon(*aiMeleeW)
                            : (g_bazookaBodyModels.count(au.ownModelIndex) != 0) ? AWT_BAZOOKA : AWT_RIFLE;
-
             const std::string& aiCharType = placed[au.placedIndex].animCharacterType;
             const LayeredAnim* aiLaP = &ResolveSoldierAnimForCharacter(
                 aiSel.cat, aiCharType.empty() ? nullptr : aiCharType.c_str(), aiWt, aiSel.posture, aiSel.name);
@@ -984,9 +1118,29 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 if (!ok) aiLaP = &ResolveSoldierAnimForCharacter(ACAT_ACTION, aiCharType.empty() ? nullptr : aiCharType.c_str(), aiWt, AP_STAND, "stand_death_forward");
             }
             const LayeredAnim& aiLa = *aiLaP;
-
             const ResolvedAnim& aiClip = (aiSel.cat == ACAT_WEAPON) ? PickSingleLayerClip(aiLa) : aiLa.base;
-
+            if (!SbdPoseOldToken() && aiUpperBank == nullptr && aiSel.cat == ACAT_MOVEMENT && !isDroidekaUnit
+                && aiLa.hasUpper && aiLa.upper.valid && aiLa.upper.bank != nullptr && aiLa.upper.frames > 0
+                && aiLa.base.bank != nullptr && aiLa.upper.bank != aiLa.base.bank && aiLa.upper.crc != aiClip.crc)
+            {
+                const float ulen = AnimClipSec(aiLa.upper.frames);
+                if (ulen > 0.001f)
+                {
+                    const float uT = aiLa.upper.loop ? fmodf(fmaxf(0.0f, au.animOwnClock), ulen)
+                                                     : fminf(fmaxf(0.0f, au.animOwnClock), ulen);
+                    aiUpperBank = aiLa.upper.bank; aiUpperCrc = aiLa.upper.crc; aiUpperFrame = (uint16_t)(uT * ANIM_FPS);
+                    if (SbdPoseDbg())
+                    {
+                        static std::set<std::string> s_sbdTold;
+                        const std::string sk = placed[au.placedIndex].unitClass + "|" + aiSel.name;
+                        if (s_sbdTold.insert(sk).second)
+                            checkpointf("SBDPOSE AI cls \"%s\" pose %d state \"%s\": base clip %08x bank \"%s\" + own UPPER %08x bank \"%s\" %u f on the body mask (T1d SoldierAnimator::UpdateMovementAnimation)",
+                                        placed[au.placedIndex].unitClass.c_str(), (int)au.currentPose, aiSel.name,
+                                        (unsigned)aiLa.base.crc, aiLa.base.bank->GetName().Buffer(),
+                                        (unsigned)aiLa.upper.crc, aiLa.upper.bank->GetName().Buffer(), (unsigned)aiLa.upper.frames);
+                    }
+                }
+            }
             if (!isDroidekaUnit && au.reloadTimer > 0.0f && au.currentPose != AIPOSE_DEATH)
             {
                 const LayeredAnim& rl = ResolveSoldierAnimForCharacter(ACAT_WEAPON, aiCharType.empty() ? nullptr : aiCharType.c_str(), aiWt,
@@ -1001,11 +1155,9 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                     if (s_aiRlLog < 8) { ++s_aiRlLog; checkpointf("M548 AI reload: ai %u clip %08x bank \"%s\" frames %u wt %d clk %.2f", (unsigned)ai, (unsigned)rc.crc, rc.bank->GetName().Buffer(), rc.frames, aiWt, au.reloadAnimClock); }
                 }
             }
-
             const bool riderPose = placed[au.placedIndex].riderVisible && g_humanBank4 != nullptr;
             const CRCChecksum riderClip = (au.placedIndex < 4096 && g_riderClipByPlaced[au.placedIndex] != 0)
                                         ? g_riderClipByPlaced[au.placedIndex] : ANIM_MINIGUN_9POSE;
-
             CRCChecksum dekaAnim = ANIM_DROIDEKA_IDLE;
             if (isDroidekaUnit)
             {
@@ -1028,13 +1180,11 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                 if (g_dekaTraceOn && au.dekaStep != stepBefore
                     && DekaTraceOnce(0x2000000000000000ull | ((uint64_t)stepBefore << 8) | au.dekaStep))
                     checkpointf("DEKATURN ai u%u step %u -> %u (moving %d)", (unsigned)ai, stepBefore, au.dekaStep, (int)moving);
-
                 const auto& dq = placed[au.placedIndex].rotation;
                 const float nowYaw = 2.0f * atan2f(dq.m_Y, dq.m_W) - 3.14159265f;
                 if (!moving && !dead && au.dekaYawValid)
                 {
                     const float dy = AngleDiff(au.dekaLastYaw, nowYaw);
-
                     if (fabsf(dy) > 0.15f)
                     {
                         const bool start = au.dekaTurnTimer <= 0.0f;
@@ -1052,7 +1202,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                              ? (au.dekaTurnDir > 0 ? ANIM_DROIDEKA_TURNLEFT : ANIM_DROIDEKA_TURNRIGHT)
                          : ANIM_DROIDEKA_IDLE;
             }
-
             static const CRCChecksum kChoking = CRC::CalcLowerCRC("human_choking");
             static const AnimationBank* s_chokeBank = nullptr; static bool s_chokeSearched = false;
             if (!s_chokeSearched && !g_animBanks.empty())
@@ -1091,7 +1240,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                     smd.animBank = useBank;
                     smd.animCRC = wantAnim;
                     smd.animFrameCount = f;
-
                     smd.animLoopsFlag = isDroidekaUnit
                                        ? PlayerAnimLoops(wantAnim)
                                        : (aiLa.valid && aiClip.valid) ? aiClip.loop : AnimLoops(wantAnim);
@@ -1104,9 +1252,14 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             au.animBlendWeight += animDeltaSec / fmaxf(0.0001f, blendTime);
             if (au.animBlendWeight > 1.0f) au.animBlendWeight = 1.0f;
             au.animOwnClock += animDeltaSec * ((isDroidekaUnit && au.droidekaLocoState == 0) ? DekaTableClipRate(smd.animCRC) : 1.0f);
+            {
+                const int sbdClockFrame = SbdClockFrame();
+                if (sbdClockFrame >= 0 && !isDroidekaUnit && !placed[au.placedIndex].animCharacterType.empty()
+                    && placed[au.placedIndex].animCharacterType != "human")
+                    au.animOwnClock = (float)sbdClockFrame / ANIM_FPS;
+            }
 
             const float clipLen = AnimClipSec(smd.animFrameCount);
-
             float riderF = 4.0f;
             if (riderPose && smd.animFrameCount >= 9 && au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size())
             {
@@ -1123,15 +1276,46 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             const uint16_t frame = (uint16_t)(playSec * ANIM_FPS);
             const float playFrame = playSec * ANIM_FPS;
 
+            if (AICrouchShootCensusToken())
+            {
+                static std::map<std::string, int> s_csSeen;
+                static uint64_t s_csFrames = 0, s_csAim = 0;
+                static float s_csNext = 0.0f;
+                const bool csNow = au.currentPose == AIPOSE_CROUCH && (au.aimSec > 0.0f || au.fireCooldown > 0.0f);
+                if (csNow)
+                {
+                    ++s_csFrames; if (aiUpperCrc != 0) ++s_csAim;
+                    const std::string& cls = placed[au.placedIndex].unitClass;
+                    if (s_csSeen.find(cls) == s_csSeen.end())
+                    {
+                        s_csSeen[cls] = 1;
+                        checkpointf("CROUCHSHOOT t %.1f cls \"%s\" u%u pose %d weapon \"%s\" wt %d char \"%s\": base %08x \"%s\" | upper shoot %s %08x (%s) | poseSpeed %.2f aimSec %.2f fireCd %.2f",
+                                    (float)g_aiClock, cls.c_str(), (unsigned)au.placedIndex, (int)au.currentPose,
+                                    (au.placedIndex < placed.size() && placed[au.placedIndex].weaponIndex >= 0
+                                     && (size_t)placed[au.placedIndex].weaponIndex < g_weaponTable.size())
+                                        ? g_weaponTable[(size_t)placed[au.placedIndex].weaponIndex].name.c_str() : "-",
+                                    aiWt, aiCharType.empty() ? "human" : aiCharType.c_str(),
+                                    (unsigned)aiLa.base.crc, aiSel.name,
+                                    aiUpperCrc != 0 ? "ON " : "OFF", (unsigned)aiUpperCrc,
+                                    aiUpperBank != nullptr && aiUpperBank->GetName().Buffer() != nullptr ? aiUpperBank->GetName().Buffer() : "-",
+                                    au.poseSpeed, au.aimSec, au.fireCooldown);
+                    }
+                }
+                if ((float)g_aiClock >= s_csNext)
+                {
+                    s_csNext = (float)g_aiClock + 5.0f;
+                    checkpointf("CROUCHSHOOT t %.1f: %u crouched-firing unit-frames so far, %u with an upper shoot clip (%u classes seen)",
+                                (float)g_aiClock, (unsigned)s_csFrames, (unsigned)s_csAim, (unsigned)s_csSeen.size());
+                }
+            }
+
             const float ddx = placed[au.placedIndex].position.m_X - camPos.m_X;
             const float ddy = placed[au.placedIndex].position.m_Y - camPos.m_Y;
             const float ddz = placed[au.placedIndex].position.m_Z - camPos.m_Z;
             const float dist2 = ddx * ddx + ddy * ddy + ddz * ddz;
-
             const float SKIN_DIST = 60.0f;
 
             uint16_t sampledFrame = frame;
-
             (void)SKIN_DIST;
 
             {
@@ -1142,11 +1326,31 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
                     else if (au.currentPose == AIPOSE_SHOOT) lc = ANIMLOD_MEDIUM;
                 }
                 const bool inFr = SphereInFrustum(frustumPlanes, placed[au.placedIndex].position, fmaxf(1.0f, smd.boundRadius));
-                const uint32_t period = AnimLodPeriodVblanks(lc, dist2, inFr);
+                const float animS = (g_animLodOldDbg || g_camZoomFactor <= 1.0f) ? 1.0f : g_camZoomFactor;
+                const uint32_t period = AnimLodPeriodVblanks(lc, dist2 / (animS * animS), inFr);
                 const uint32_t framesPer = period / 2;
                 const uint32_t slot = ((uint32_t)ai + g_animFrameCounter) / framesPer;
-                if (slot == au.animLodCounter && smd.lastSkinnedFrame != 0xFFFF) { ++s_anLodHeld; continue; }
+                if (slot == au.animLodCounter && smd.lastSkinnedFrame != 0xFFFF)
+                {
+                    ++s_anLodHeld;
+                    if (g_poseDump && au.placedIndex < s_poseHeld.size()) s_poseHeld[au.placedIndex] = 1;
+                    continue;
+                }
                 au.animLodCounter = slot;
+                if (g_poseDump)
+                {
+                    static std::map<size_t, uint32_t> s_lodLast;
+                    std::map<size_t, uint32_t>::iterator itL = s_lodLast.find(au.placedIndex);
+                    if (itL == s_lodLast.end() || itL->second != period)
+                    {
+                        s_lodLast[au.placedIndex] = period;
+                        checkpointf("POSEDUMP LOD u%u \"%s\" d %.1f m (effective %.1f m at S %.2f) class %s period %u vblanks = every %u frame(s)%s",
+                                    (unsigned)au.placedIndex, placed[au.placedIndex].unitClass.c_str(), sqrtf(dist2),
+                                    sqrtf(dist2) / animS, animS,
+                                    lc == ANIMLOD_LOW ? "LOW(idle/crouch)" : lc == ANIMLOD_MEDIUM ? "MEDIUM(shoot)" : "HIGH(walk/run)",
+                                    period, framesPer, inFr ? "" : " (out of frustum)");
+                    }
+                }
             }
 
             if (sampledFrame == smd.lastSkinnedFrame && fabsf(playFrame - smd.lastSkinnedSec) < 1e-3f
@@ -1156,7 +1360,8 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
 
             BoneWorldTransform hpX; bool hpFound = false;
             ++s_anAiSkins;
-            const bool twistPose = !isDroidekaUnit && (au.currentPose == AIPOSE_WALK || au.currentPose == AIPOSE_RUN || au.currentPose == AIPOSE_SHOOT || au.currentPose == AIPOSE_IDLE);
+            const bool twistPose = !isDroidekaUnit && (au.currentPose == AIPOSE_WALK || au.currentPose == AIPOSE_RUN || au.currentPose == AIPOSE_SHOOT || au.currentPose == AIPOSE_IDLE
+                                                       || (au.currentPose == AIPOSE_CROUCH && aiCrouchShootOn));
             UpdateAnimatedModelBlended(smd, playFrame, au.animBlendState, au.animBlendWeight,
                                        HP_WEAPONS_BONE_CRC, &hpX, &hpFound,
                                        aiUpperBank, aiUpperCrc, (float)aiUpperFrame,
@@ -1165,6 +1370,95 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             if (hpFound) { smd.hpWeapons = hpX; smd.hpWeaponsValid = true; }
             smd.lastSkinnedFrame = sampledFrame;
             smd.lastSkinnedSec = playFrame;
+            if (ArmPoseDbg())
+            {
+                static float s_apAiT = 0.0f; s_apAiT += animDeltaSec;
+                if (s_apAiT >= 1.0f)
+                {
+                    s_apAiT = 0.0f;
+                    {
+                        int moved = 0, total = 0; float worst = 0.0f; const char* wb = "-";
+                        for (size_t b2 = 0; b2 < au.animBlendState.Size() && b2 < smd.bindBones.Size(); ++b2)
+                        {
+                            const Vector4& qa = au.animBlendState[b2].m_Rotation;
+                            const Vector4& qb = smd.bindBones[b2].m_Rotation;
+                            float dot = fabsf(qa.m_X * qb.m_X + qa.m_Y * qb.m_Y + qa.m_Z * qb.m_Z + qa.m_W * qb.m_W);
+                            if (dot > 1.0f) dot = 1.0f;
+                            const float d = 2.0f * acosf(dot) * 57.2957795f;
+                            ++total;
+                            if (d > 2.0f) ++moved;
+                            if (d > worst) { worst = d; const char* nb = smd.bindBones[b2].m_BoneName.Buffer(); wb = nb != nullptr ? nb : "-"; }
+                        }
+                        const size_t wi = (au.placedIndex < placed.size() && placed[au.placedIndex].weaponIndex >= 0) ? (size_t)placed[au.placedIndex].weaponIndex : SIZE_MAX;
+                        const char* wn = (wi < g_weaponTable.size()) ? g_weaponTable[wi].name.c_str() : "-";
+                        checkpointf("ARMPOSE ai u%u cls=\"%s\" pose %d clip=%08x f=%.1f bw=%.2f bones %d/%d moved, worst %.1f \"%s\" | hpw %d | wep \"%s\" model %d",
+                                    (unsigned)au.placedIndex, (au.placedIndex < placed.size()) ? placed[au.placedIndex].unitClass.c_str() : "?",
+                                    (int)au.currentPose, (unsigned)smd.animCRC, playFrame, au.animBlendWeight, moved, total, worst, wb,
+                                    (int)smd.hpWeaponsValid, wn, (wi < g_weaponTable.size()) ? (int)g_weaponTable[wi].modelIndex : -1);
+                    }
+                }
+            }
+            if (g_poseDump)
+            {
+                float maxd = 0.0f;
+                for (size_t b = 0; b < au.animBlendState.Size() && b < smd.bindBones.Size(); ++b)
+                {
+                    const Vector4& qa = au.animBlendState[b].m_Rotation;
+                    const Vector4& qb = smd.bindBones[b].m_Rotation;
+                    const float d = 1.0f - fabsf(qa.m_X * qb.m_X + qa.m_Y * qb.m_Y + qa.m_Z * qb.m_Z + qa.m_W * qb.m_W);
+                    if (d > maxd) maxd = d;
+                }
+                if (au.placedIndex < s_poseRest.size()) s_poseRest[au.placedIndex] = (maxd < 1e-5f) ? 1 : 0;
+                static std::set<size_t> s_restTold;
+                if (maxd < 1e-5f && s_restTold.insert(au.placedIndex).second)
+                    checkpointf("POSEDUMP REST u%u \"%s\" pose %d clip %08x bank \"%s\" frames %u ALL %u bone(s) at bind rotation (drawn as a rest pose)",
+                                (unsigned)au.placedIndex, placed[au.placedIndex].unitClass.c_str(), (int)au.currentPose,
+                                (unsigned)smd.animCRC, smd.animBank ? smd.animBank->GetName().Buffer() : "?",
+                                smd.animFrameCount, (unsigned)au.animBlendState.Size());
+                {
+                    static float s_pbAiClock = 0.0f; static uint32_t s_pbAiTick = 0;
+                    static std::map<std::string, uint32_t> s_pbAiSeen;
+                    s_pbAiClock += animDeltaSec;
+                    if (s_pbAiClock >= 2.0f) { s_pbAiClock = 0.0f; ++s_pbAiTick; }
+                    const std::string pbKey = placed[au.placedIndex].unitClass + "|" + smd.debugName;
+                    auto pbIt = s_pbAiSeen.find(pbKey);
+                    if (pbIt == s_pbAiSeen.end() || pbIt->second != s_pbAiTick)
+                    {
+                        s_pbAiSeen[pbKey] = s_pbAiTick;
+                        int upB = 0, upT = 0, loB = 0, loT = 0;
+                        float wv[3] = { -1.0f, -1.0f, -1.0f };
+                        char wn[3][48] = { "-", "-", "-" };
+                        for (size_t b2 = 0; b2 < au.animBlendState.Size() && b2 < smd.bindBones.Size(); ++b2)
+                        {
+                            const Vector4& qa = au.animBlendState[b2].m_Rotation;
+                            const Vector4& qb = smd.bindBones[b2].m_Rotation;
+                            float dot = fabsf(qa.m_X * qb.m_X + qa.m_Y * qb.m_Y + qa.m_Z * qb.m_Z + qa.m_W * qb.m_W);
+                            if (dot > 1.0f) dot = 1.0f;
+                            const float ang = 2.0f * acosf(dot) * 57.2957795f;
+                            const char* bn = smd.bindBones[b2].m_BoneName.Buffer();
+                            const bool up = PoseBoneIsUpper(bn);
+                            if (up) ++upT; else ++loT;
+                            if (ang <= 2.0f) { if (up) ++upB; else ++loB; }
+                            for (int s2 = 0; s2 < 3; ++s2)
+                                if (ang > wv[s2])
+                                {
+                                    for (int t2 = 2; t2 > s2; --t2) { wv[t2] = wv[t2 - 1]; strcpy(wn[t2], wn[t2 - 1]); }
+                                    wv[s2] = ang;
+                                    snprintf(wn[s2], sizeof(wn[s2]), "%s", bn != nullptr ? bn : "?");
+                                    break;
+                                }
+                        }
+                        checkpointf("POSEDUMP AIBONES cls \"%s\" model \"%s\" pose %d clip %08x bank \"%s\" frames %u upperBind %d/%d lowerBind %d/%d | top \"%s\" %.1f \"%s\" %.1f \"%s\" %.1f | hpw %d (%.2f,%.2f,%.2f)",
+                                    placed[au.placedIndex].unitClass.c_str(), smd.debugName.c_str(), (int)au.currentPose,
+                                    (unsigned)smd.animCRC, smd.animBank ? smd.animBank->GetName().Buffer() : "?",
+                                    smd.animFrameCount, upB, upT, loB, loT, wn[0], wv[0], wn[1], wv[1], wn[2], wv[2],
+                                    (int)smd.hpWeaponsValid,
+                                    smd.hpWeaponsValid ? smd.hpWeapons.position.m_X : 0.0f,
+                                    smd.hpWeaponsValid ? smd.hpWeapons.position.m_Y : 0.0f,
+                                    smd.hpWeaponsValid ? smd.hpWeapons.position.m_Z : 0.0f);
+                    }
+                }
+            }
             if (isDroidekaUnit)
             {
                 float lo = 1e30f;
@@ -1175,6 +1469,27 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
         }
 
         const uint64_t anT2 = sceKernelGetProcessTimeWide(); s_anAi += anT2 - anT1;
+        if (g_poseDump)
+        {
+            static float s_noOwnClock = 0.0f;
+            s_noOwnClock += animDeltaSec;
+            if (s_noOwnClock >= 1.0f)
+            {
+                s_noOwnClock = 0.0f;
+                uint32_t noOwn = 0, alive = 0;
+                std::set<std::string> classes;
+                for (const AIUnitState& au : g_aiUnits)
+                {
+                    if (au.life != AI_LIFE_ALIVE || au.placedIndex >= placed.size()) continue;
+                    ++alive;
+                    if (au.ownModelIndex == (size_t)-1) { ++noOwn; classes.insert(placed[au.placedIndex].unitClass); }
+                }
+                std::string list;
+                for (const std::string& s : classes) list += (list.empty() ? "" : ",") + s;
+                checkpointf("POSEDUMP NOMODEL %u of %u alive AI unit(s) have no per-unit pose model%s%s",
+                            noOwn, alive, list.empty() ? "" : " [", list.empty() ? "" : (list + "]").c_str());
+            }
+        }
         struct AnimCand { size_t mi; uint16_t frame; float time; int stale; float dist2; };
         static std::vector<AnimCand> animCands;
         animCands.clear();
@@ -1183,19 +1498,15 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             if (mi == soldierModelIndex) continue;
             ModelData& md = uniqueModels[mi];
             if (!md.isAnimated || md.animFrameCount == 0) continue;
-
             const bool oneShotRunning =
                 !md.animLoopsFlag && md.animLocalClock < AnimClipSec(md.animFrameCount);
-
             (void)oneShotRunning;
             if (md.isNearBlendSlot) continue;
-
             if (nearestInstDistSq[mi] > 1.0e38f) continue;
             const float clipLen = AnimClipSec(md.animFrameCount);
             float pSec;
             if (md.animLoopsFlag) pSec = fmodf(animClockSec, clipLen);
             else                  pSec = fminf(md.animLocalClock, clipLen);
-
             const float nearDist2 = nearestInstDistSq[mi];
             int aiFpsDivisor;
             if      (nearDist2 < 12.0f * 12.0f) aiFpsDivisor = 1;
@@ -1204,9 +1515,7 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             else                                aiFpsDivisor = 6;
             const float wantTime = pSec * ANIM_FPS;
             uint16_t want = (uint16_t)wantTime;
-
             if (fabsf(wantTime - md.lastSkinnedSec) < 1e-3f) continue;
-
             int stale;
             if (md.lastSkinnedFrame == 0xFFFF)
             {
@@ -1216,10 +1525,8 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             {
                 stale = (int)want - (int)md.lastSkinnedFrame;
                 if (stale < 0) stale += (int)md.animFrameCount;
-
                 stale = (stale + aiFpsDivisor - 1) / aiFpsDivisor;
             }
-
             if (!md.animLoopsFlag)
             {
                 const float clipDur = AnimClipSec(md.animFrameCount);
@@ -1227,7 +1534,6 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             }
             animCands.push_back(AnimCand{ mi, want, wantTime, stale, nearDist2 });
         }
-
         std::sort(animCands.begin(), animCands.end(),
                   [](const AnimCand& a, const AnimCand& b) {
                       if (a.stale != b.stale) return a.stale > b.stale;
@@ -1241,12 +1547,10 @@ template <class C> static void UpdateAnimatedModelsPhase(C& c)
             const size_t mi = cand.mi;
             ModelData& md = uniqueModels[mi];
             ++s_anShSkins; if (cand.dist2 > 1.0e38f) ++s_anShOrphan;
-
             const uint16_t targetFrame = cand.frame;
             md.lastSkinnedFrame = targetFrame;
             md.lastSkinnedSec = cand.time;
             animSkinnedThisFrame++;
-
             BoneWorldTransform hpX; bool hpFound = false;
             UpdateAnimatedModel(md, cand.time, HP_WEAPONS_BONE_CRC, &hpX, &hpFound,
                                 L_HAND_BONE_CRC, &md.lHand, &md.lHandValid);
@@ -1281,7 +1585,6 @@ static uint64_t g_instUs[7] = {};
 static uint32_t g_instFrames = 0;
 template <class C> static void DrawInstancesPhase(C& c)
 {
-
     auto& OBJECT_DRAW_DIST = c.OBJECT_DRAW_DIST_;
     auto& aiWeaponsAppended = c.aiWeaponsAppended_;
     auto& animClockSec = c.animClockSec_;
@@ -1304,12 +1607,28 @@ template <class C> static void DrawInstancesPhase(C& c)
     auto& uniqueModels = c.uniqueModels_;
     auto& usInstances = c.usInstances_;
     auto& weaponAppended = c.weaponAppended_;
-
     const float farVisS = g_farVisOldDbg ? 1.0f : (g_camZoomFactor > 1.0f ? g_camZoomFactor : 1.0f);
-
     struct FarVisTally { uint32_t in[4], drawn[4], cDist[4], cScreen[4], cFrustum[4]; };
     static FarVisTally s_fv[2];
     static float s_fvClock = 0.0f;
+    struct PoseTally { uint32_t drawn[4], low[4], rest[4], held[4]; };
+    static PoseTally s_poseT;
+    static float s_poseClock = 0.0f;
+    if (g_poseDump)
+    {
+        s_poseClock += deltaSec;
+        if (s_poseClock >= 1.0f)
+        {
+            s_poseClock = 0.0f;
+            checkpointf("POSEDUMP t %.1f eye (%.1f,%.1f,%.1f) soldiers drawn %u/%u/%u/%u | low body %u/%u/%u/%u | REST pose %u/%u/%u/%u | LOD held %u/%u/%u/%u  (bands <60, 60-150, 150-300, 300+ m)",
+                        animClockSec, camPos.m_X, camPos.m_Y, camPos.m_Z,
+                        s_poseT.drawn[0], s_poseT.drawn[1], s_poseT.drawn[2], s_poseT.drawn[3],
+                        s_poseT.low[0], s_poseT.low[1], s_poseT.low[2], s_poseT.low[3],
+                        s_poseT.rest[0], s_poseT.rest[1], s_poseT.rest[2], s_poseT.rest[3],
+                        s_poseT.held[0], s_poseT.held[1], s_poseT.held[2], s_poseT.held[3]);
+            s_poseT = PoseTally{};
+        }
+    }
     if (g_farVisCensus)
     {
         s_fvClock += deltaSec;
@@ -1335,14 +1654,12 @@ template <class C> static void DrawInstancesPhase(C& c)
         uint64_t ipT = phaseT0;
         auto ipMark = [&](int k) { const uint64_t t = sceKernelGetProcessTimeWide(); g_instUs[k] += t - ipT; ipT = t; };
         ApplyPass(PASS_INSTANCES);
-
         float rqView[16]; glGetFloatv(GL_MODELVIEW_MATRIX, rqView);
         float rqBaseCol[4]; glGetFloatv(GL_CURRENT_COLOR, rqBaseCol);
         g_renderQueue.clear();
         g_shadowCasters.clear();
         const size_t menuPlacedStart = placed.size() - menuUnitsAppended;
         size_t menuQueueStart = SIZE_MAX;
-
         static std::vector<InstFade> s_instFade;
         static Vector3 s_fadeLastCam = camPos;
         const float INST_FADE_TIME = g_instFadeSec;
@@ -1353,7 +1670,6 @@ template <class C> static void DrawInstancesPhase(C& c)
         const float fadeStep = fminf(1.0f, fmaxf(0.0f, deltaSec) / fmaxf(INST_FADE_TIME, 0.001f));
         if (s_instFade.size() < placed.size()) s_instFade.resize(placed.size());
         auto fadeToward = [&](float v, float tgt) { return tgt > v ? fminf(tgt, v + fadeStep) : fmaxf(tgt, v - fadeStep); };
-
         static std::vector<uint8_t> s_soldierLow;
         s_soldierLow.assign(placed.size(), 0);
         if (g_soldierLodOn && !g_classLowModel.empty())
@@ -1386,7 +1702,6 @@ template <class C> static void DrawInstancesPhase(C& c)
             if (diag) checkpointf("M541 soldier LOD: %u AI units, %u soldiers (e.g. \"%s\"), %u with a low body, %u low this frame, top key %.3f\n",
                            (unsigned)g_aiUnits.size(), nSold, sample.c_str(), nLowCls, nLow, cand.empty() ? 0.0f : cand[0].first);
         }
-
         const size_t arcGlowHullIdx = (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
                                       ? g_vehicles[(size_t)g_playerVehicle].placedIndex : SIZE_MAX;
         for (size_t pIdx = 0; pIdx < placed.size(); ++pIdx)
@@ -1394,15 +1709,12 @@ template <class C> static void DrawInstancesPhase(C& c)
             if (pIdx == menuPlacedStart && menuQueueStart == SIZE_MAX) menuQueueStart = g_renderQueue.size();
             const PlacedInstance& pi = placed[pIdx];
             if (pi.inVehicle && !pi.riderVisible) continue;
-
             if (pi.modelIndex >= uniqueModels.size()) continue;
             const ModelData& baseMd = uniqueModels[pi.modelIndex];
-
             if (g_arcGlowHideShield && baseMd.debugName.find("shield") != std::string::npos) continue;
             if (g_arcGlowHideHull && pIdx == arcGlowHullIdx) continue;
 
             const float LOD_SWITCH_DISTANCE = baseMd.lodSwitchDist * g_lodScale * farVisS;
-
             InstFade& fst = s_instFade[pIdx];
             const bool fadeFresh = fadeSnap || fst.model != (int32_t)pi.modelIndex;
             fst.model = (int32_t)pi.modelIndex;
@@ -1415,13 +1727,25 @@ template <class C> static void DrawInstancesPhase(C& c)
                 }
                 else if (pi.isSoldier) ++g_soldierHiDrawn;
                 if (baseMd.lowdModelIndex == (size_t)-1) return baseMd;
-
                 const Vector3 bc = QuatRotateVector(pi.rotation, baseMd.boundCenter);
                 float dx = pi.position.m_X + bc.m_X - camPos.m_X;
                 float dy = pi.position.m_Y + bc.m_Y - camPos.m_Y;
                 float dz = pi.position.m_Z + bc.m_Z - camPos.m_Z;
-
                 const float surf = sqrtf(dx * dx + dy * dy + dz * dz);
+                const bool noLowSwap = baseMd.isAnimated && !LowdOldToken();
+                if (SpiderLodDbg() && baseMd.debugName.find("spider") != std::string::npos)
+                {
+                    static float s_spNext = -1.0f;
+                    if (animClockSec >= s_spNext)
+                    {
+                        s_spNext = animClockSec + 1.0f;
+                        checkpointf("SPIDER2 near lod t %.1f d %.1f switch %.1f posed %d swap %d -> \"%s\" (bindMinY %.2f, tris %u)",
+                                    animClockSec, surf, LOD_SWITCH_DISTANCE, (int)baseMd.isAnimated, (int)!noLowSwap,
+                                    noLowSwap ? baseMd.debugName.c_str() : uniqueModels[baseMd.lowdModelIndex].debugName.c_str(),
+                                    baseMd.boundMinY, (unsigned)baseMd.segments.size());
+                    }
+                }
+                if (noLowSwap) { fst.lod = 0.0f; lodT = 0.0f; return baseMd; }
                 float tgt = fst.lod;
                 if (fadeFresh) tgt = (surf > LOD_SWITCH_DISTANCE) ? 1.0f : 0.0f;
                 else if (surf > LOD_SWITCH_DISTANCE + INST_FADE_HYST) tgt = 1.0f;
@@ -1430,6 +1754,147 @@ template <class C> static void DrawInstancesPhase(C& c)
                 lodT = fst.lod;
                 return (lodT >= 0.5f) ? uniqueModels[baseMd.lowdModelIndex] : baseMd;
             }();
+            if (ArmPoseDbg() && pIdx == g_playerPlacedIdx)
+            {
+                static int s_apDrawN = 0;
+                if ((s_apDrawN++ % 20) == 0)
+                    checkpointf("ARMPOSE draw player pIdx %u model %u \"%s\" gpu %d pal %u lowSel %d baseModel %u",
+                                (unsigned)pIdx, (unsigned)pi.modelIndex, md.debugName.c_str(), (int)md.gpuSkin,
+                                (unsigned)md.bonePalette.size(), (int)s_soldierLow[pIdx], (unsigned)baseMd.boundRadius);
+            }
+            if (ArmPoseDbg() && pi.isSoldier && pi.team >= 0)
+            {
+                static uint32_t s_dB[4] = {0,0,0,0}, s_dLow[4] = {0,0,0,0}, s_dEmpty[4] = {0,0,0,0};
+                static uint32_t s_dRest[4] = {0,0,0,0}, s_dNoSkin[4] = {0,0,0,0}, s_dNever[4] = {0,0,0,0};
+                static float s_dClock = 0.0f; s_dClock += deltaSec;
+                static std::set<std::string> s_dTold;
+                Vector3 dbc = QuatRotateVector(pi.rotation, md.boundCenter);
+                float dbx = pi.position.m_X + dbc.m_X - camPos.m_X;
+                float dby = pi.position.m_Y + dbc.m_Y - camPos.m_Y;
+                float dbz = pi.position.m_Z + dbc.m_Z - camPos.m_Z;
+                const float dSurf = sqrtf(dbx * dbx + dby * dby + dbz * dbz) - md.boundRadius;
+                const float dAbs = fmaxf(0.0f, dSurf);
+                const int dBand = dAbs < 25.0f ? 0 : dAbs < 60.0f ? 1 : dAbs < 120.0f ? 2 : 3;
+                const bool dLow = (&md != &baseMd);
+                bool haveSkinVbo = false;
+                for (const SegmentData& sd2 : md.segments) if (sd2.skinVbo != 0) { haveSkinVbo = true; break; }
+                const bool dEmpty = md.gpuSkin && md.bonePalette.empty();
+                const bool dNoSkin = md.isAnimated && md.gpuSkin && (!haveSkinVbo || md.bonePalette.empty());
+                const bool dNever = md.isAnimated && md.lastSkinnedFrame == 0xFFFF;
+                int bMoved = 0, bBones = 0; const char* bWorst = "-";
+                const float bDev = ArmPoseBindDev(md, &bMoved, &bBones, &bWorst);
+                const bool dRest = bBones > 0 && bMoved == 0;
+                ++s_dB[dBand]; if (dLow) ++s_dLow[dBand]; if (dEmpty) ++s_dEmpty[dBand];
+                if (dRest) ++s_dRest[dBand]; if (dNoSkin) ++s_dNoSkin[dBand]; if (dNever) ++s_dNever[dBand];
+                const std::string key = pi.unitClass + "|" + md.debugName + "|" + (dLow ? "low" : "hi") + "|" + (dBand > 0 ? "far" : "near");
+                const bool tell = (dEmpty || dRest || dNoSkin || dNever) && s_dTold.size() < 40 && s_dTold.insert(key).second;
+                auto palBonePos = [](const ModelData& m, const char* nm, Vector3& out) -> bool
+                {
+                    for (size_t bi = 0; bi < m.bindBones.Size() && (bi + 1) * 12 <= m.bonePalette.size(); ++bi)
+                        if (m.bindBones[bi].m_BoneName.Buffer() && strcasecmp(m.bindBones[bi].m_BoneName.Buffer(), nm) == 0)
+                        { out = Vector3(m.bonePalette[bi * 12 + 3], m.bonePalette[bi * 12 + 7], m.bonePalette[bi * 12 + 11]); return true; }
+                    return false;
+                };
+                Vector3 lh, rh; const bool hl = palBonePos(md, "bone_l_hand", lh), hr = palBonePos(md, "bone_r_hand", rh);
+                float dHH = (hl && hr) ? sqrtf((lh.m_X - rh.m_X) * (lh.m_X - rh.m_X) + (lh.m_Y - rh.m_Y) * (lh.m_Y - rh.m_Y) + (lh.m_Z - rh.m_Z) * (lh.m_Z - rh.m_Z)) : -1.0f;
+                float dGrip = -1.0f;
+                if (baseMd.hpWeaponsValid && hr) { const Vector3& g = baseMd.hpWeapons.position; dGrip = sqrtf((rh.m_X - g.m_X) * (rh.m_X - g.m_X) + (rh.m_Y - g.m_Y) * (rh.m_Y - g.m_Y) + (rh.m_Z - g.m_Z) * (rh.m_Z - g.m_Z)); }
+                if (pi.weaponIndex >= 0 && (size_t)pi.weaponIndex < g_weaponTable.size())
+                {
+                    const size_t wm2 = g_weaponTable[(size_t)pi.weaponIndex].modelIndex;
+                    if (wm2 < uniqueModels.size())
+                    {
+                        const float wr = uniqueModels[wm2].boundRadius;
+                        const std::string wkey = "W|" + g_weaponTable[(size_t)pi.weaponIndex].name;
+                        if (s_dTold.insert(wkey).second)
+                            checkpointf("DISTARMS weapon \"%s\" model \"%s\" r %.2f m own cut %.1f m | owner body r %.2f m -> cut %.1f m (%s)", g_weaponTable[(size_t)pi.weaponIndex].name.c_str(),
+                                        uniqueModels[wm2].debugName.c_str(), wr, wr * 91.21f, baseMd.boundRadius, baseMd.boundRadius * 91.21f,
+                                        AddonCullOldToken() ? "OLD (own radius)" : "addon = owner sphere");
+                    }
+                }
+                if (tell)
+                {
+                    int own = -2; bool alive = false;
+                    for (const AIUnitState& au2 : g_aiUnits)
+                        if (au2.placedIndex == pIdx) { own = (au2.ownModelIndex == (size_t)-1) ? -1 : (int)au2.ownModelIndex; alive = au2.life == AI_LIFE_ALIVE; break; }
+                    checkpointf("DISTARMS body pIdx %u cls \"%s\" model %u (%s) team %d band %d d %.1f m lod %s gpu %d pal %u anim %08x lastSkinned %u skinVbo %d emptyPal %d restPose %d (worst %.1f \"%s\") hands %.2f grip %.2f aiOwn %d alive %d rider %d",
+                                (unsigned)pIdx, pi.unitClass.c_str(), (unsigned)pi.modelIndex, md.debugName.c_str(), pi.team,
+                                dBand, dAbs, dLow ? "low" : "hi", (int)md.gpuSkin, (unsigned)md.bonePalette.size(),
+                                (unsigned)md.animCRC, (unsigned)md.lastSkinnedFrame, (int)haveSkinVbo,
+                                (int)dEmpty, (int)dRest, bDev, bWorst, dHH, dGrip, own, (int)alive, (int)pi.inVehicle);
+                }
+                if (s_dClock >= 1.0f)
+                {
+                    s_dClock = 0.0f;
+                    if (s_dB[0] + s_dB[1] + s_dB[2] + s_dB[3] > 0)
+                        checkpointf("DISTARMS census bands 0-25/25-60/60-120/120+ drawn %u/%u/%u/%u low %u/%u/%u/%u emptyPal %u/%u/%u/%u noSkin %u/%u/%u/%u rest %u/%u/%u/%u neverSkinned %u/%u/%u/%u | addon weapons drawn %u",
+                                    s_dB[0], s_dB[1], s_dB[2], s_dB[3], s_dLow[0], s_dLow[1], s_dLow[2], s_dLow[3],
+                                    s_dEmpty[0], s_dEmpty[1], s_dEmpty[2], s_dEmpty[3], s_dNoSkin[0], s_dNoSkin[1], s_dNoSkin[2], s_dNoSkin[3],
+                                    s_dRest[0], s_dRest[1], s_dRest[2], s_dRest[3], s_dNever[0], s_dNever[1], s_dNever[2], s_dNever[3],
+                                    g_distarmsAddons);
+                    for (int k = 0; k < 4; ++k) s_dB[k] = s_dLow[k] = s_dEmpty[k] = s_dRest[k] = s_dNoSkin[k] = s_dNever[k] = 0;
+                    g_distarmsAddons = 0;
+                }
+            }
+            if (g_poseDump && pi.isSoldier && pi.team >= 0)
+            {
+                static std::map<std::string, uint32_t> s_pbSeen;
+                static uint32_t s_pbSec = 0;
+                static float s_pbClock = 0.0f;
+                s_pbClock += deltaSec;
+                if (s_pbClock >= 1.0f) { s_pbClock = 0.0f; ++s_pbSec; }
+                const bool pbLow = (&md != &baseMd);
+                const std::string pbKey = pi.unitClass + "|" + (pbLow ? "low" : "hi");
+                auto pbIt = s_pbSeen.find(pbKey);
+                if (pbIt == s_pbSeen.end() || pbIt->second != s_pbSec)
+                {
+                    s_pbSeen[pbKey] = s_pbSec;
+                    PoseBindReport pr; PoseBindBonesDev(md, pr);
+                    const Vector3 pbc = QuatRotateVector(pi.rotation, md.boundCenter);
+                    const float pbx = pi.position.m_X + pbc.m_X - camPos.m_X;
+                    const float pby = pi.position.m_Y + pbc.m_Y - camPos.m_Y;
+                    const float pbz = pi.position.m_Z + pbc.m_Z - camPos.m_Z;
+                    checkpointf("POSEDUMP BONES cls \"%s\" model \"%s\" lod %s d %.1f m gpu %d pal %u bones %d upperBind %d/%d lowerBind %d/%d | top \"%s\" %.1f \"%s\" %.1f \"%s\" %.1f | anim %08x bank \"%s\" hiAnim %08x hiBones %u lastSkinned %u",
+                                pi.unitClass.c_str(), md.debugName.c_str(), pbLow ? "low" : "hi",
+                                sqrtf(pbx * pbx + pby * pby + pbz * pbz), (int)md.gpuSkin, (unsigned)md.bonePalette.size(), pr.bones,
+                                pr.upperBind, pr.upperTotal, pr.lowerBind, pr.lowerTotal,
+                                pr.names[0], pr.worst[0], pr.names[1], pr.worst[1], pr.names[2], pr.worst[2],
+                                (unsigned)md.animCRC, (md.animBank != nullptr) ? md.animBank->GetName().Buffer() : "?",
+                                (unsigned)baseMd.animCRC, (unsigned)baseMd.bindBones.Size(), (unsigned)md.lastSkinnedFrame);
+                    if (pbLow)
+                    {
+                        const char* kArms[6] = { "bone_r_upperarm", "bone_r_forearm", "bone_r_hand",
+                                                 "bone_l_upperarm", "bone_l_forearm", "bone_l_hand" };
+                        char armTxt[320] = { 0 };
+                        for (int a2 = 0; a2 < 6; ++a2)
+                        {
+                            auto findB = [](const ModelData& m, const char* nm) -> int
+                            {
+                                for (size_t b2 = 0; b2 < m.bindBones.Size(); ++b2)
+                                    if (m.bindBones[b2].m_BoneName.Buffer() && strcasecmp(m.bindBones[b2].m_BoneName.Buffer(), nm) == 0) return (int)b2;
+                                return -1;
+                            };
+                            const int lo = findB(md, kArms[a2]), hi = findB(baseMd, kArms[a2]);
+                            if (lo < 0 || hi < 0 || (size_t)(lo + 1) * 12 > md.bonePalette.size() || (size_t)(hi + 1) * 12 > baseMd.bonePalette.size()) continue;
+                            const float* lp = &md.bonePalette[(size_t)lo * 12];
+                            const float* hp2 = &baseMd.bonePalette[(size_t)hi * 12];
+                            const float dx2 = lp[3] - hp2[3], dy2 = lp[7] - hp2[7], dz2 = lp[11] - hp2[11];
+                            const size_t cur = strlen(armTxt);
+                            snprintf(armTxt + cur, sizeof(armTxt) - cur, " %s %.2f", kArms[a2] + 5, sqrtf(dx2 * dx2 + dy2 * dy2 + dz2 * dz2));
+                        }
+                        checkpointf("POSEDUMP LOWDEV cls \"%s\" model \"%s\" low-vs-hi bone position (m):%s",
+                                    pi.unitClass.c_str(), md.debugName.c_str(), armTxt);
+                    }
+                }
+            }
+            if (ArmPoseDbg() && pIdx == g_playerWeaponPlacedIdx)
+            {
+                static int s_apDrawW = 0;
+                if ((s_apDrawW++ % 20) == 0)
+                    checkpointf("ARMPOSE draw weapon pIdx %u model %u \"%s\" gpu %d pal %u pos (%.2f %.2f %.2f)",
+                                (unsigned)pIdx, (unsigned)pi.modelIndex, md.debugName.c_str(), (int)md.gpuSkin,
+                                (unsigned)md.bonePalette.size(), pi.position.m_X, pi.position.m_Y, pi.position.m_Z);
+            }
 
             float distFade = 1.0f;
             {
@@ -1441,12 +1906,11 @@ template <class C> static void DrawInstancesPhase(C& c)
                 float camDx = worldCenter.m_X - camPos.m_X;
                 float camDy = worldCenter.m_Y - camPos.m_Y;
                 float camDz = worldCenter.m_Z - camPos.m_Z;
-                float camDist = sqrtf(camDx * camDx + camDy * camDy + camDz * camDz) - md.boundRadius;
-
-                const float drawDist = ((md.boundRadius >= 50.0f && g_skyScene.farSceneN > 0 && SkyFogOn())
+                const float cullR = (pi.cullRadius > 0.0f && !AddonCullOldToken()) ? pi.cullRadius : md.boundRadius;
+                float camDist = sqrtf(camDx * camDx + camDy * camDy + camDz * camDz) - cullR;
+                const float drawDist = ((cullR >= 50.0f && g_skyScene.farSceneN > 0 && SkyFogOn())
                     ? fmaxf(OBJECT_DRAW_DIST, fminf(g_skyScene.farScene[g_skyScene.farSceneN - 1], 3900.0f)) : OBJECT_DRAW_DIST)
                     * farVisS;
-
                 int fvBand = -1;
                 if (g_farVisCensus && (pi.isSoldier || pi.isVehicle))
                 {
@@ -1454,7 +1918,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                     fvBand = camDist < 60.0f ? 0 : camDist < 150.0f ? 1 : camDist < 300.0f ? 2 : 3;
                     ++s_fv[k].in[fvBand];
                 }
-
                 if (!md.isAnimated && !pi.isSoldier)
                 {
                     float tgt = fst.vis;
@@ -1471,14 +1934,13 @@ template <class C> static void DrawInstancesPhase(C& c)
                     if (fvBand >= 0) ++s_fv[pi.isSoldier ? 0 : 1].cDist[fvBand];
                     continue;
                 }
-
-                if (md.boundRadius > 0.0f && camDist + md.boundRadius > md.boundRadius * 91.21f * farVisS && !(g_cullDbg & 2))
+                if (cullR > 0.0f && camDist + cullR > cullR * 91.21f * farVisS && !(g_cullDbg & 2))
                 {
                     culledWindow++;
                     if (fvBand >= 0) ++s_fv[pi.isSoldier ? 0 : 1].cScreen[fvBand];
                     continue;
                 }
-                if (!SphereInFrustum(frustumPlanes, worldCenter, md.boundRadius) && !(g_cullDbg & 1))
+                if (!SphereInFrustum(frustumPlanes, worldCenter, cullR) && !(g_cullDbg & 1))
                 {
                     culledWindow++;
                     if (fvBand >= 0) ++s_fv[pi.isSoldier ? 0 : 1].cFrustum[fvBand];
@@ -1486,41 +1948,59 @@ template <class C> static void DrawInstancesPhase(C& c)
                 }
                 drawnWindow++;
                 if (fvBand >= 0) ++s_fv[pi.isSoldier ? 0 : 1].drawn[fvBand];
+                if (SpiderLodDbg() && baseMd.debugName.find("spider") != std::string::npos)
+                {
+                    static float s_spDrawNext = -1.0f;
+                    if (animClockSec >= s_spDrawNext)
+                    {
+                        s_spDrawNext = animClockSec + 1.0f;
+                        checkpointf("SPIDER2 drawn t %.1f d %.1f switch %.1f posed %d model \"%s\"", animClockSec,
+                                    sqrtf((pi.position.m_X - camPos.m_X) * (pi.position.m_X - camPos.m_X)
+                                        + (pi.position.m_Y - camPos.m_Y) * (pi.position.m_Y - camPos.m_Y)
+                                        + (pi.position.m_Z - camPos.m_Z) * (pi.position.m_Z - camPos.m_Z)),
+                                    baseMd.lodSwitchDist, (int)baseMd.isAnimated, md.debugName.c_str());
+                    }
+                }
+                if (pi.cullRadius > 0.0f) ++g_distarmsAddons;
+                if (g_poseDump && pi.isSoldier && fvBand >= 0)
+                {
+                    ++s_poseT.drawn[fvBand];
+                    if (&md != &baseMd) { ++s_poseT.low[fvBand]; if ((size_t)pIdx < s_poseLow.size()) s_poseLow[(size_t)pIdx] = 1; }
+                    if ((size_t)pIdx < s_poseRest.size())
+                    {
+                        if (s_poseRest[(size_t)pIdx]) ++s_poseT.rest[fvBand];
+                        if (s_poseHeld[(size_t)pIdx]) ++s_poseT.held[fvBand];
+                    }
+                }
             }
 
             RenderQueueItem rq;
             QuatToMatrix(pi.rotation, rq.model);
             rq.model[12] = pi.position.m_X; rq.model[13] = pi.position.m_Y; rq.model[14] = pi.position.m_Z;
-
-            rq.tag = (pIdx == arcGlowHullIdx) ? 1 : (baseMd.debugName.find("shield") != std::string::npos) ? 2 : 0;
+            rq.tag = (pIdx == arcGlowHullIdx) ? 1 : (baseMd.debugName.find("shield") != std::string::npos) ? 2
+                   : (g_playerGunDbg && pIdx == g_playerWeaponPlacedIdx) ? 3 : 0;
             rq.col[0] = rqBaseCol[0]; rq.col[1] = rqBaseCol[1]; rq.col[2] = rqBaseCol[2]; rq.col[3] = rqBaseCol[3];
             if (pi.menuLocked) rq.col[0] = rq.col[1] = rq.col[2] = 0.0f;
             if (pi.isSoldier || pIdx == g_playerPlacedIdx)
             { const float lt = SoldierLumiTint(pi.position.m_X, pi.position.m_Z); rq.col[0] *= lt; rq.col[1] *= lt; rq.col[2] *= lt; }
-
             const float rqViewZ = -(rqView[2] * pi.position.m_X + rqView[6] * pi.position.m_Y + rqView[10] * pi.position.m_Z + rqView[14]);
-
             const Vector3 rqBc = QuatRotateVector(pi.rotation, md.boundCenter);
             const float rqSortZ = -(rqView[2] * (pi.position.m_X + rqBc.m_X) + rqView[6] * (pi.position.m_Y + rqBc.m_Y) + rqView[10] * (pi.position.m_Z + rqBc.m_Z) + rqView[14]);
             const uint32_t rqDepth = (uint32_t)(fminf(fmaxf(rqSortZ / 4000.0f, 0.0001f), 0.9999f) * 65535.0f);
             rq.md = &md;
-
             const bool lodCross = (baseMd.lowdModelIndex != (size_t)-1 && lodT > 0.0f && lodT < 1.0f);
             const bool mdIsLow = (&md != &baseMd);
             const float lodSplit = (1.0f - lodT) * distFade;
             if (baseMd.lowdModelIndex == (size_t)-1 || lodT <= 0.0f || lodT >= 1.0f) { rq.fade[0] = 0.0f; rq.fade[1] = distFade < 1.0f ? distFade : 2.0f; }
             else if (mdIsLow) { rq.fade[0] = lodSplit; rq.fade[1] = distFade < 1.0f ? distFade : 2.0f; }
             else { rq.fade[0] = 0.0f; rq.fade[1] = lodSplit; }
-
             if (g_playerStealthInv > 0.0f && (pIdx == g_playerPlacedIdx || pIdx == g_playerWeaponPlacedIdx))
                 rq.fade[0] = fmaxf(rq.fade[0], fminf(2.0f * g_playerStealthInv, 1.0f));
-
             if (pi.keepFrac < 1.0f) { if (pi.keepFrac <= 0.0f) continue; rq.fade[0] = fmaxf(rq.fade[0], 1.0f - pi.keepFrac); }
             if (g_playerHeroFlee && g_playerHeroFleeKeep < 1.0f && (pIdx == g_playerPlacedIdx || pIdx == g_playerWeaponPlacedIdx))
             { if (g_playerHeroFleeKeep <= 0.0f) continue; rq.fade[0] = fmaxf(rq.fade[0], 1.0f - g_playerHeroFleeKeep); }
             if (g_scopeView && (pIdx == g_playerPlacedIdx || pIdx == g_playerWeaponPlacedIdx)) continue;
             if (g_vehScope && g_playerVehicle >= 0 && (pIdx == g_vehScopeHull || pIdx == g_playerPlacedIdx)) continue;
-
             const float instDist = sqrtf((pi.position.m_X - camPos.m_X) * (pi.position.m_X - camPos.m_X)
                                        + (pi.position.m_Y - camPos.m_Y) * (pi.position.m_Y - camPos.m_Y)
                                        + (pi.position.m_Z - camPos.m_Z) * (pi.position.m_Z - camPos.m_Z));
@@ -1529,15 +2009,54 @@ template <class C> static void DrawInstancesPhase(C& c)
                 const SegmentData& sd = md.segments[si];
                 rq.sd = &sd;
                 rq.skinned = (sd.interleavedVbo == 0 && md.gpuSkin && sd.skinVbo != 0 && !md.bonePalette.empty());
+                if ((ArmPoseDbg() || g_playerGunDbg) && (pIdx == g_playerPlacedIdx || pIdx == g_playerWeaponPlacedIdx))
+                {
+                    static int s_apQN = 0;
+                    if ((s_apQN++ % 40) < (int)md.segments.size())
+                    {
+                        const bool isWep = (pIdx == g_playerWeaponPlacedIdx);
+                        float qn = sqrtf(pi.rotation.m_X * pi.rotation.m_X + pi.rotation.m_Y * pi.rotation.m_Y
+                                       + pi.rotation.m_Z * pi.rotation.m_Z + pi.rotation.m_W * pi.rotation.m_W);
+                        float bx = sqrtf(rq.model[0] * rq.model[0] + rq.model[1] * rq.model[1] + rq.model[2] * rq.model[2]);
+                        float by = sqrtf(rq.model[4] * rq.model[4] + rq.model[5] * rq.model[5] + rq.model[6] * rq.model[6]);
+                        float bz = sqrtf(rq.model[8] * rq.model[8] + rq.model[9] * rq.model[9] + rq.model[10] * rq.model[10]);
+                        Vector3 gripW = pi.position;
+                        Vector3 tipW = gripW;
+                        if (isWep && md.hpFireValid)
+                        {
+                            const Vector3 t = QuatRotateVector(pi.rotation, md.hpFire);
+                            tipW = Vector3(gripW.m_X + t.m_X, gripW.m_Y + t.m_Y, gripW.m_Z + t.m_Z);
+                        }
+                        float proj[16]; glGetFloatv(GL_PROJECTION_MATRIX, proj);
+                        auto scr = [&](const Vector3& p, float& sx, float& sy) {
+                            float e[4] = { 0, 0, 0, 1 }, cl[4] = { 0, 0, 0, 0 };
+                            for (int r = 0; r < 4; ++r)
+                                e[r] = rqView[r] * p.m_X + rqView[4 + r] * p.m_Y + rqView[8 + r] * p.m_Z + rqView[12 + r];
+                            for (int r = 0; r < 4; ++r)
+                                cl[r] = proj[r] * e[0] + proj[4 + r] * e[1] + proj[8 + r] * e[2] + proj[12 + r] * e[3];
+                            sx = (cl[3] != 0.0f) ? ((cl[0] / cl[3]) * 0.5f + 0.5f) * (float)SCREEN_W : -1.0f;
+                            sy = (cl[3] != 0.0f) ? (0.5f - (cl[1] / cl[3]) * 0.5f) * (float)SCREEN_H : -1.0f;
+                        };
+                        float gx, gy, tx = -1.0f, ty = -1.0f;
+                        scr(gripW, gx, gy); if (isWep) scr(tipW, tx, ty);
+                        checkpointf("PLAYERGUN queue %s model %u \"%s\" seg %u/%u skinned %d (interleaved %u gpu %d skinVbo %u pal %u vCount %u built %d) | rot (%.3f %.3f %.3f %.3f) |q| %.4f basis %.3f %.3f %.3f | grip (%.2f %.2f %.2f) screen (%.0f,%.0f) | muzzle (%.2f %.2f %.2f) screen (%.0f,%.0f) | placed %d cullR %.2f scopeView %d | attach \"hp_weapons\" anim bank \"%s\" crc %08x state \"%s\" wt %d",
+                                    isWep ? "weapon" : "body", (unsigned)pi.modelIndex, md.debugName.c_str(),
+                                    (unsigned)si, (unsigned)md.segments.size(),
+                                    (int)rq.skinned, (unsigned)sd.interleavedVbo, (int)md.gpuSkin, (unsigned)sd.skinVbo,
+                                    (unsigned)md.bonePalette.size(), (unsigned)sd.vCount, (int)(sd.interleavedVbo != 0),
+                                    pi.rotation.m_X, pi.rotation.m_Y, pi.rotation.m_Z, pi.rotation.m_W, qn, bx, by, bz,
+                                    gripW.m_X, gripW.m_Y, gripW.m_Z, gx, gy, tipW.m_X, tipW.m_Y, tipW.m_Z, tx, ty,
+                                    (int)pIdx, pi.cullRadius, (int)g_scopeView,
+                                    g_pgBankName.c_str(), g_pgCrc, g_pgStateName.c_str(), g_pgWt);
+                    }
+                }
                 if (pi.doorIndex >= 0 && !mdIsLow)
                 {
                     QuatToMatrix(pi.rotation, rq.model);
                     rq.model[12] = pi.position.m_X; rq.model[13] = pi.position.m_Y; rq.model[14] = pi.position.m_Z;
                     DoorSegmentMatrix(pi, si, rq.model);
                 }
-
                 const bool solid = !sd.hardedged && !sd.transparent;
-
                 float crownKeep = 2.0f;
                 if (g_crownDist > 0.0f && sd.hardedged && !sd.transparent)
                 {
@@ -1546,7 +2065,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                     if (band > 0.5f && instDist > g_crownDist - band)
                         crownKeep = fmaxf(0.0f, (g_crownDist - instDist) / band);
                 }
-
                 const uint32_t solidDepth = (g_dbgSkip & 16384) ? rqDepth : (65535u - rqDepth);
                 rq.key = (solid ? solidDepth : rqDepth) | (solid ? (1u << 26) : 0u) | ((solid && !rq.skinned) ? (1u << 25) : 0u);
                 if (crownKeep < 1.0f) { rq.fade[0] = 0.0f; rq.fade[1] = crownKeep; }
@@ -1570,12 +2088,10 @@ template <class C> static void DrawInstancesPhase(C& c)
                     g_renderQueue.push_back(r2);
                 }
             }
-
             const bool stealthHidden = (pIdx == g_playerPlacedIdx && g_playerStealthInv >= 0.5f);
             if (md.shadow && md.gpuSkin && !md.bonePalette.empty() && rqViewZ < SHADOW_CAST_RANGE_M && rqViewZ > -SHADOW_EXTRUDE_M && !stealthHidden)
             {
                 ShadowCaster sc; sc.md = &md; memcpy(sc.model, rq.model, sizeof(sc.model));
-
                 sc.groundY = pi.position.m_Y;
                 { float gy = 0.0f; Vector3 gn; static uint32_t s_shHint = 0;
                   if (GetTerrainHeightAt(terrainData, pi.position.m_X, pi.position.m_Z, gy, gn, s_shHint)) sc.groundY = gy; }
@@ -1604,7 +2120,7 @@ template <class C> static void DrawInstancesPhase(C& c)
         if (g_waterDrawOn)
             DrawWater(camPos, rqView, g_fogEnd > g_fogStart + 1.0f && g_fogEnd < 5000.0f);
         DrawFogCloud(UiPausesGame() ? 0.0f : deltaSec, camPos, rqView, terrainData);
-        DrawPrecipitation(UiPausesGame() ? 0.0f : deltaSec, camPos, rqView);
+        DrawPrecipitation(UiPausesGame() ? 0.0f : deltaSec, camPos, rqView, uniqueModels, placed, terrainData);
         DrawGodrays(camPos, rqView);
         UpdateDamageStageFx();
         UpdateWorldFx(UiPausesGame() ? 0.0f : deltaSec, camPos);
@@ -1613,7 +2129,6 @@ template <class C> static void DrawInstancesPhase(C& c)
         ipMark(4);
         if (!menuQueue.empty())
         {
-
             const float t = tanf(g_menuUnitFovDeg * 0.5f * 3.14159265f / 180.0f) * 0.1f;
             glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
             glFrustum(-t * (float)SCREEN_W / (float)SCREEN_H, t * (float)SCREEN_W / (float)SCREEN_H, -t, t, 0.1, 4000.0);
@@ -1629,7 +2144,6 @@ template <class C> static void DrawInstancesPhase(C& c)
         for (; g_playerHiltsAppended > 0; --g_playerHiltsAppended) placed.pop_back();
         if (weaponAppended) { placed.pop_back(); g_playerWeaponPlacedIdx = SIZE_MAX; }
         if (soldierAppended) { placed.pop_back(); g_playerPlacedIdx = SIZE_MAX; }
-
         for (size_t w = 0; w < aiWeaponsAppended; ++w) placed.pop_back();
         for (size_t rr = 0; rr < rocketsAppended; ++rr) placed.pop_back();
 
@@ -1661,7 +2175,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                 DrawBeamQuad(b.a, b.b, camPos, LvlTex(b.tex.c_str()), 1.0f, 1.0f, 1.0f, b.width, 0.7f);
             }
         }
-
         for (const AIUnitState& au : g_aiUnits)
         {
             if (au.life != AI_LIFE_ALIVE) continue;
@@ -1707,7 +2220,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                 const float fade = 1.0f - bm.age / fmaxf(0.01f, bm.life);
                 Vector3 dir(bm.b.m_X - bm.a.m_X, bm.b.m_Y - bm.a.m_Y, bm.b.m_Z - bm.a.m_Z);
                 DrawBeamQuad(bm.a, bm.b, camPos, bm.tex, bm.r * fade, bm.g * fade, bm.bl * fade, bm.width);
-
                 if (bm.noFlare) continue;
                 DrawBeamFlare(bm.a, camPos, bm.tex, bm.r * fade, bm.g * fade, bm.bl * fade, bm.width * 4.0f);
                 DrawBeamFlare(bm.b, camPos, bm.tex, bm.r * fade, bm.g * fade, bm.bl * fade, bm.width * 6.0f);
@@ -1723,7 +2235,6 @@ template <class C> static void DrawInstancesPhase(C& c)
             glDisable(GL_LIGHTING);
             for (ActiveTracer& tr : g_activeTracers)
             {
-
                 const float frontDist = fminf(tr.totalDist, tr.vel * tr.elapsed);
                 const float backDist = fmaxf(0.0f, frontDist - tr.len);
                 if (frontDist - backDist < 0.01f) continue;
@@ -1750,7 +2261,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                 const float k = bf.age / bf.life;
                 const float grow = 0.35f + 0.65f * k;
                 const float fade = 1.0f - k;
-
                 if (g_blastGlowDbg)
                     DrawGroundGlow(bf.pos, bf.radius * grow, g_laserTexRed,
                                    bf.r * fade, bf.g * fade, bf.b * fade);
@@ -1766,12 +2276,10 @@ template <class C> static void DrawInstancesPhase(C& c)
             const PlacedInstance& spi = placed[au.placedIndex];
             if (spi.team < 0 || spi.shieldWeaponIdx < 0 || (size_t)spi.shieldWeaponIdx >= g_weaponTable.size()) continue;
             const WeaponStats& sw = g_weaponTable[(size_t)spi.shieldWeaponIdx];
-
             const Vector3 off = QuatRotateVector(spi.rotation, sw.shieldOffset);
             const Vector3 c(spi.position.m_X + off.m_X, spi.position.m_Y + off.m_Y, spi.position.m_Z + off.m_Z);
             DrawShieldBubble(c, sw.shieldRadius, (sw.shieldMax > 0.0f) ? au.shieldPool / sw.shieldMax : 0.0f);
         }
-
         if (soldier.isDroideka && soldier.shieldRaised && !soldier.dying && g_playerVehicle < 0
             && soldier.shieldWeaponIdx >= 0 && (size_t)soldier.shieldWeaponIdx < g_weaponTable.size())
         {
@@ -1789,7 +2297,6 @@ template <class C> static void DrawInstancesPhase(C& c)
             glDisable(GL_LIGHTING);
             glDisable(GL_TEXTURE_2D);
             glDisable(GL_BLEND);
-
             const float DEBUG_DRAW_RANGE = 40.0f;
             const float rangeSq = DEBUG_DRAW_RANGE * DEBUG_DRAW_RANGE;
 
@@ -1804,7 +2311,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                 glColor3f(1.0f, 0.0f, 1.0f);
                 glLineWidth(3.0f);
                 glBegin(GL_LINES);
-
                 const float dbgFeetY = soldier.position.m_Y;
                 const float dbgHeadY = soldier.position.m_Y + 1.8f;
                 for (const CollisionSegment& seg : dmd.collisionSegments)
@@ -1903,7 +2409,6 @@ template <class C> static void DrawInstancesPhase(C& c)
                     snprintf(idText, sizeof(idText), "LOOKING AT: %s (circles=%u segs=%u floor=%u) dist=%.1fm",
                         bestMd->debugName.c_str(), (unsigned)bestMd->collisionCircles.size(),
                         (unsigned)bestMd->collisionSegments.size(), (unsigned)bestMd->floorTris.size(), bestT);
-
                     DrawOverlayText(idText, 8.0f, 30.0f, 3.0f, 1.0f, 1.0f, 0.0f);
                 }
                 else
@@ -1922,7 +2427,6 @@ template <class C> static void DrawInstancesPhase(C& c)
 static bool g_sprintDry = false;
 template <class C> static void UpdatePlayerVehiclePhase(C& c)
 {
-
     auto& camPitch = c.camPitch_;
     auto& camPos = c.camPos_;
     auto& camYaw = c.camYaw_;
@@ -1931,7 +2435,7 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
         static int s_vgOld = -1;
         if (s_vgOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_vgOld = strstr(ab, "vehgyroold") ? 1 : 0; }
         g_vehGyroYaw = g_vehGyroPitch = 0.0f;
-        if (!s_vgOld && !PauseAllFrozen() && g_playerVehicle >= 0) GyroLookDelta(deltaSec, g_vehScope, g_vehGyroYaw, g_vehGyroPitch);
+        if (!s_vgOld && !PauseAllFrozen() && g_playerVehicle >= 0) GyroLookDelta(deltaSec, g_vehScope, g_camZoomFactor, g_vehGyroYaw, g_vehGyroPitch);
     }
     auto& gameplayButtons = c.gameplayButtons_;
     auto& lookX = c.lookX_;
@@ -1945,23 +2449,20 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
     auto& uniqueModels = c.uniqueModels_;
     auto& vehCamHullPos = c.vehCamHullPos_;
     {
-
             VehicleState& v = g_vehicles[(size_t)g_playerVehicle];
             const bool boost = (gameplayButtons & SCE_CTRL_LTRIGGER) != 0;
+            const bool vehPadLive = g_seatPauseOldDbg || !UiPausesGame();
             {
-
                 auto fdit = g_vehicleClassDefs.find(v.cls);
                 static bool crossPrev = false;
                 const bool crossNow = (gameplayButtons & SCE_CTRL_CROSS) != 0;
-                if (fdit != g_vehicleClassDefs.end() && fdit->second.IsFlyer() && g_playerSeat == 0 && crossNow && !crossPrev && !soldier.dying)
+                if (fdit != g_vehicleClassDefs.end() && fdit->second.IsFlyer() && g_playerSeat == 0 && crossNow && !crossPrev && !soldier.dying && vehPadLive)
                     g_flyerTakeoffLand = true;
                 crossPrev = crossNow;
             }
-
             {
                 static bool circlePrev = false, dpadRightPrev = false, dpadLeftPrev = false;
                 const bool circleNow = (gameplayButtons & SCE_CTRL_CIRCLE) != 0;
-
                 static float s_crouchUpT = 0.0f, s_crouchRelT = 0.0f;
                 static bool s_crouchTap = false, s_crouchDbl = false;
                 s_crouchDbl = false;
@@ -1979,14 +2480,12 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                 bool seatNext = false, seatPrev = false;
                 if (g_seatKeyOldDbg)
                 {
-
-                    if (!g_flyTrickOldDbg && g_playerSeat == 0 && circleNow && !circlePrev)
+                    if (vehPadLive && !g_flyTrickOldDbg && g_playerSeat == 0 && circleNow && !circlePrev)
                     {
                         auto sdit = g_vehicleClassDefs.find(v.cls);
                         if (sdit != g_vehicleClassDefs.end() && sdit->second.IsFlyer() && v.flyState == 2)
                         {
                             g_flyerTrickPress = true;
-
                             g_flyerTrickDbl = g_dodge2OldDbg && s_crouchDbl;
                             const bool flyerInTrick = (v.flyTrickRem != 0.0f || v.flyFlipTarget != 0.0f || v.flyRollCur != 0.0f);
                             checkpointf("FLYERTRICK \"%s\": Circle %s in flight - %s (T1d EntityFlyer::Update)",
@@ -1999,17 +2498,15 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                 }
                 else
                 {
-
-                    seatNext = dNext;
-                    seatPrev = dPrev;
-                    if (!g_flyTrickOldDbg && circleNow && !circlePrev && g_playerSeat == 0)
+                    seatNext = dNext && vehPadLive;
+                    seatPrev = dPrev && vehPadLive;
+                    if (vehPadLive && !g_flyTrickOldDbg && circleNow && !circlePrev && g_playerSeat == 0)
                     {
                         auto sdit = g_vehicleClassDefs.find(v.cls);
                         if (sdit != g_vehicleClassDefs.end() && sdit->second.IsFlyer() && v.flyState == 2)
                         {
                             g_flyerTrickPress = true;
                             g_flyerTrickDbl = g_dodge2OldDbg && s_crouchDbl;
-
                             const bool flyerInTrick = (v.flyTrickRem != 0.0f || v.flyFlipTarget != 0.0f || v.flyRollCur != 0.0f);
                             checkpointf("FLYERTRICK \"%s\": Circle %s in flight - %s (T1d EntityFlyer::Update)",
                                         v.cls.c_str(), g_dodge2OldDbg && s_crouchDbl ? "DOUBLE-tapped" : "pressed",
@@ -2018,13 +2515,14 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         }
                     }
                 }
-
                 {
                     static bool s_rawRightPrev = false;
                     const bool rawRight = ((gameplayButtons | g_uiSwallowButtons) & SCE_CTRL_RIGHT) != 0;
                     if (rawRight && !s_rawRightPrev && !seatNext)
                         checkpointf("SEATSWAP D-pad right in \"%s\" seat %d did not switch: %s", v.cls.c_str(), g_playerSeat,
-                                    (gameplayButtons & SCE_CTRL_RIGHT) == 0 ? "swallowed before gameplay (UI/prompt)" : "edge missed (held since before)");
+                                    (gameplayButtons & SCE_CTRL_RIGHT) == 0 ? "swallowed before gameplay (UI/prompt)"
+                                    : !vehPadLive ? "game paused (T1d paused branch does not tick the controller)"
+                                    : "edge missed (held since before)");
                     s_rawRightPrev = rawRight;
                 }
                 if (seatNext || seatPrev)
@@ -2032,7 +2530,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     auto sdit = g_vehicleClassDefs.find(v.cls);
                     const int nSeats = (sdit != g_vehicleClassDefs.end()) ? 1 + (int)std::min(sdit->second.gunSeats.size(), (size_t)MAX_GUN_SEATS) : 1;
                     if (nSeats <= 1) checkpointf("SEATSWAP D-pad in \"%s\": one seat only - nothing to switch to", v.cls.c_str());
-
                     if (nSeats > 1)
                     {
                         const int from = g_playerSeat, to = seatPrev ? (g_playerSeat + nSeats - 1) % nSeats : (g_playerSeat + 1) % nSeats;
@@ -2057,16 +2554,13 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
             const bool playerFlyer = [&] { auto it = g_vehicleClassDefs.find(v.cls); return it != g_vehicleClassDefs.end() && it->second.IsFlyer(); }();
             if (g_playerSeat == 0 && UiPausesGame()) {}
             else if (g_playerSeat == 0 && playerFlyer)
-
                 DriveVehicle((size_t)g_playerVehicle, -lookX, lookY, -moveX, -moveY, boost, deltaSec, terrainData, uniqueModels, placed);
             else if (g_playerSeat == 0)
                 DriveVehicle((size_t)g_playerVehicle, moveX, moveY, lookX, lookY, boost, deltaSec, terrainData, uniqueModels, placed);
             else
             {
-
                 const int g = g_playerSeat - 1;
                 auto gd = g_vehicleClassDefs.find(v.cls);
-
                 static Vector3 s_vcHullSeen; static float s_vcHullSeenAt = -1.0e9f; static int s_vcHullSeenVeh = -1;
                 if (g_vehCamSeatDbg && s_vcHullSeenVeh == g_playerVehicle && fabsf(g_aiClock - s_vcHullSeenAt) < 0.25f)
                 {
@@ -2081,11 +2575,9 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         s_ldT = 0.0f; s_ldMax = 0.0f; s_ldSum = 0.0f; s_ldN = 0;
                     }
                 }
-
                 if (!g_vehCamOldDbg && v.pilot >= 0 && (size_t)v.pilot < g_aiUnits.size())
                 {
                     const AIUnitState& pau = g_aiUnits[(size_t)v.pilot];
-
                     if (pau.vehicle == g_playerVehicle && fabsf(g_aiClock - pau.vehCmdAt) < 0.25f && !UiPausesGame())
                     {
                         DriveVehicle((size_t)g_playerVehicle, pau.vehCmdStrafe, pau.vehCmdThrottle, pau.vehCmdTurn, pau.vehCmdPitch, false, deltaSec, terrainData, uniqueModels, placed);
@@ -2095,24 +2587,21 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                 if (gd != g_vehicleClassDefs.end() && (size_t)g < gd->second.gunSeats.size())
                 {
                     const VehicleClassDef::GunSeat& gs = gd->second.gunSeats[(size_t)g];
-
                     static Vector3 s_vcAimW; static int s_vcAimVeh = -1, s_vcAimSeat = -1; static float s_vcAimAt = -1.0e9f;
                     const Vector4 hq = placed[v.placedIndex].rotation;
                     const Vector4 hqInv(-hq.m_X, -hq.m_Y, -hq.m_Z, hq.m_W);
                     if (!g_vehCamOldDbg && s_vcAimVeh == g_playerVehicle && s_vcAimSeat == g_playerSeat && fabsf(g_aiClock - s_vcAimAt) < 0.25f)
                     {
                         const Vector3 l = QuatRotateVector(hqInv, s_vcAimW);
-                        if (l.m_X * l.m_X + l.m_Z * l.m_Z > 1e-8f) v.gunYaw[g] = atan2f(l.m_X, l.m_Z);
+                        if (l.m_X * l.m_X + l.m_Z * l.m_Z > 1e-8f) v.gunYaw[g] = gs.ClampYawRad(atan2f(l.m_X, l.m_Z));
                         v.gunPitch[g] = asinf(fmaxf(-1.0f, fminf(1.0f, l.m_Y)));
                     }
-
                     const float seatPitchRate = fmaxf(0.5f, gs.pitchRate);
                     const float seatTurnRate = g_lookOldRule ? gs.turnRate : (gs.turnRate - seatPitchRate) * g_lookBuildup + seatPitchRate;
-
                     v.gunYaw[g] += g_vehGyroYaw; v.gunPitch[g] += g_vehGyroPitch;
                     v.gunYaw[g] += lookX * seatTurnRate * deltaSec;
                     if (gs.YawLimited())
-                        v.gunYaw[g] = fmaxf(gs.yawMin * 0.01745329f, fminf(gs.yawMax * 0.01745329f, v.gunYaw[g]));
+                        v.gunYaw[g] = gs.ClampYawRad(v.gunYaw[g]);
                     v.gunPitch[g] += lookY * fmaxf(0.5f, gs.pitchRate) * deltaSec;
                     v.gunPitch[g] = gs.ClampPitchRad(v.gunPitch[g]);
                     {
@@ -2134,12 +2623,10 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
             soldier.yaw = v.yaw;
             soldier.pitch = v.aimPitch;
             g_playerBlastPosValid = false;
-
             g_playerBlastPos = placed[v.placedIndex].position;
             auto dit = g_vehicleClassDefs.find(v.cls);
             if (dit != g_vehicleClassDefs.end())
             {
-
                 const VehicleClassDef& d = dit->second;
                 const int pg = g_playerSeat - 1;
                 const bool gunSeat = (g_playerSeat >= 1 && (size_t)pg < d.gunSeats.size());
@@ -2151,34 +2638,27 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                 g_camZoomFactor = 1.0f;
                 const Vector3 camFwd = GetForward(camYaw, camPitch);
                 const Vector3 camRight = GetRight(camYaw);
-
                 Vector3 pivot(0.0f, 0.0f, 0.0f); bool havePivot = false;
                 if (gunSeat && !gs.turretNode.empty() && placed[v.placedIndex].modelIndex < uniqueModels.size())
                     for (const auto& nd : uniqueModels[placed[v.placedIndex].modelIndex].nodes)
                         if (strcasecmp(nd.first.c_str(), gs.turretNode.c_str()) == 0) { pivot = nd.second; havePivot = true; break; }
-
                 Vector3 tc;
                 if (!gunSeat) tc = d.trackCenter;
                 else if (g_seatEyeOldDbg) tc = havePivot ? Vector3(pivot.m_X, pivot.m_Y + gs.trackCenter.m_Y, pivot.m_Z)
                                                          : gs.trackCenter;
                 else
                 {
-
                     const float sy = v.gunYaw[pg], sp = v.gunPitch[pg];
                     const Vector4 qyT(0.0f, sinf(sy * 0.5f), 0.0f, cosf(sy * 0.5f));
                     const Vector4 qxT(sinf(-sp * 0.5f), 0.0f, 0.0f, cosf(-sp * 0.5f));
                     const Vector3 rel = QuatRotateVector(QuatMultiply(qyT, qxT), gs.trackCenter);
                     tc = Vector3(pivot.m_X + rel.m_X, pivot.m_Y + rel.m_Y, pivot.m_Z + rel.m_Z);
                 }
-
                 const Vector3 to = gunSeat ? gs.trackOffset : d.trackOffset;
-
                 float flyBlend = 0.0f;
                 Vector3 driveOffset = to;
-
                 const bool vcFly = !g_vehCamOldDbg && !gunSeat && d.IsFlyer();
                 const bool vcOwn = vcFly || (gunSeat && !g_vehCamOldDbg && !g_seatEyeOldDbg);
-
                 float hullSpeed = 0.0f;
                 {
                     static Vector3 s_fcPrev; static int s_fcVeh = -2; static float s_fcAt = -1.0f;
@@ -2203,9 +2683,7 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         if (fx.m_X != 0.0f || fx.m_Y != 0.0f || fx.m_Z != 0.0f) driveOffset = fx;
                     }
                 }
-
                 Vector3 c = QuatRotateVector(VehicleYawQuat(v.yaw), tc);
-
                 float flyCamRoll = 0.0f; bool flyCamRolls = false;
                 Vector3 camUpAx(0.0f, 1.0f, 0.0f), camRightAx = camRight;
                 if (!vcFly && !gunSeat && d.IsFlyer() && v.flyBasisOk && v.flyState != 0 && !g_flyCamRollOldDbg)
@@ -2219,7 +2697,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         const float cr = cosf(flyCamRoll), sr = sinf(flyCamRoll);
                         camUpAx = Vector3(up0.m_X * cr + camRight.m_X * sr, up0.m_Y * cr + camRight.m_Y * sr, up0.m_Z * cr + camRight.m_Z * sr);
                         camRightAx = Vector3(camRight.m_X * cr - up0.m_X * sr, camRight.m_Y * cr - up0.m_Y * sr, camRight.m_Z * cr - up0.m_Z * sr);
-
                         Vector3 fl(v.flyF.m_X, 0.0f, v.flyF.m_Z);
                         const float fll = sqrtf(fl.m_X * fl.m_X + fl.m_Z * fl.m_Z);
                         if (fll > 0.05f)
@@ -2256,7 +2733,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                     tc.m_X, tc.m_Y, tc.m_Z);
                     }
                 }
-
                 if (!vcOwn)
                 {
                     const Vector3 from(vp.m_X, vp.m_Y + 1.5f, vp.m_Z);
@@ -2269,14 +2745,12 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         if (FireRayHitTest(from, cd, cl, uniqueModels, placed, hd, hp, v.placedIndex)
                             && hd < cl - 0.05f)
                         {
-
                             const float minBoom = (d.hullRadius > 0.5f ? d.hullRadius : 2.0f) + 0.5f;
                             const float pull = fminf(cl, fmaxf(minBoom, hd - 0.30f));
                             camPos = Vector3(from.m_X + cd.m_X * pull, from.m_Y + cd.m_Y * pull, from.m_Z + cd.m_Z * pull);
                         }
                     }
                 }
-
                 if (!vcOwn)
                 {
                     const VehicleClassDef::CamTension& ct = gunSeat ? gs.camTension : d.camTension;
@@ -2330,7 +2804,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                     sqrtf(ex * ex + ey * ey + ez * ez), ey, ct.move[0], ct.move[1], ct.move[2], ct.move[3], ct.move[4], ct.move[5], ct.aim);
                     }
                 }
-
                 if (!vcFly && !gunSeat && d.IsFlyer() && v.flyBasisOk && v.flyState == 2)
                 {
                     const bool rollActive = (v.flySideX != 0.0f || v.flySideY != 0.0f);
@@ -2382,7 +2855,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     s_tcVeh = g_playerVehicle; s_tcAt = g_aiClock;
                     v.flyTrickCamI = fmaxf(0.0f, v.flyTrickCamI - deltaSec * 0.9f);
                     v.flyTrickCamDI = fmaxf(0.0f, v.flyTrickCamDI - deltaSec * 0.9f);
-
                     {
                         const float ex2 = vp.m_X - camPos.m_X, ey2 = vp.m_Y - camPos.m_Y, ez2 = vp.m_Z - camPos.m_Z;
                         const float tanV = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f);
@@ -2395,7 +2867,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         g_flyCamTele[5] = camYaw * 57.29578f; g_flyCamTele[6] = camPitch * 57.29578f; g_flyCamTele[7] = g_camRoll * 57.29578f;
                     }
                 }
-
                 static VehChaseCam s_vc;
                 if (vcFly)
                 {
@@ -2431,7 +2902,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         const Vector3 ahead = V3Norm(Vec3Sub(Vec3Add(vp, Vec3Scale(bF, 5.0f)), cc.pos));
                         aim = Vec3Add(Vec3Scale(ahead, v.flyTrickCamI), Vec3Scale(bF, 1.0f - v.flyTrickCamI));
                     }
-
                     if (hullSpeed > 0.0001f && !g_vehCamNoSwayDbg) VcAmbientShift(cc, 0.4f, deltaSec);
                     else cc.ambShift = Vector3(0.0f, 0.0f, 0.0f);
                     const Vector3 bodyPos = Vec3Add(vp, Vec3Add(Vec3Add(Vec3Scale(bR, cc.ambShift.m_X), Vec3Scale(bU, cc.ambShift.m_Y)), Vec3Scale(bF, cc.ambShift.m_Z)));
@@ -2456,12 +2926,10 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     VcChaseSetupCamera(cc, qOld, vOld, hadOld, deltaSec, 30.0f, vp, vcRay);
                     camPos = cc.pos;
                     VcToYawPitchRoll(cc.q, camYaw, camPitch, g_camRoll);
-
                     if (!g_retTiltOld) g_camTiltDeg = in.tilt * 57.29578f;
                     g_camRollAt = g_aiClock;
                     if (g_camFlipDbg)
                     {
-
                         static float s_clYaw = 0.0f, s_clPitch = 0.0f; static bool s_clHave = false;
                         float dy = camYaw * 57.29578f, dp = camPitch * 57.29578f, dTot = 0.0f;
                         if (s_clHave)
@@ -2480,9 +2948,7 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                     (int)v.flyState, v.flyFlipCur * 57.29578f);
                     }
                 }
-
                 Vector3 vcSeatAim(0.0f, 0.0f, 0.0f); bool vcSeat = false;
-
                 auto gcEnclose = [&](const Vector3& eye, int& n6, float& minD)
                 {
                     n6 = 0; minD = 1.0e9f;
@@ -2513,7 +2979,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     in.safe = Vec3Add(origin, Vec3Scale(ab.u, 1.5f));
                     in.targetUp = ab.u; in.aim = aF; in.offset = gs.trackOffset;
                     in.tilt = gs.tilt * (3.14159265f / 180.0f);
-
                     in.aimTension = g_gunnerCamOldDbg ? gs.camTension.aim : 3.4e38f;
                     for (int a = 0; a < 6; ++a) in.move[a] = g_gunnerCamOldDbg ? gs.camTension.move[a] : 3.4e38f;
                     auto vcRay = [&](const Vector3& a, const Vector3& b) -> float
@@ -2533,6 +2998,73 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     VcToYawPitchRoll(cc.q, camYaw, camPitch, g_camRoll);
                     g_camRollAt = g_aiClock;
                     vcSeatAim = aF; vcSeat = true;
+                    if (g_rdSpaceVehCamDbg)
+                    {
+                        static float s_rsCamT = 0.0f; s_rsCamT += deltaSec;
+                        if (s_rsCamT >= 0.25f)
+                        {
+                            s_rsCamT = 0.0f;
+                            int en6 = 0; float enMin = 0.0f; gcEnclose(camPos, en6, enMin);
+                            float wMin = 3.0f; const char* wName = "-";
+                            const Vector3 ax[6] = { Vector3(1,0,0), Vector3(-1,0,0), Vector3(0,1,0), Vector3(0,-1,0), Vector3(0,0,1), Vector3(0,0,-1) };
+                            for (int ai2 = 0; ai2 < 6; ++ai2)
+                            {
+                                float hd = 3.0f; Vector3 hpt; size_t hp2 = SIZE_MAX;
+                                if (FireRayHitTest(camPos, ax[ai2], 3.0f, uniqueModels, placed, hd, hpt, v.placedIndex, true, &hp2) && hd < wMin)
+                                { wMin = hd; wName = (hp2 < placed.size()) ? placed[hp2].instName.c_str() : "world"; }
+                            }
+                            const Vector4 qinv2(-hp.rotation.m_X, -hp.rotation.m_Y, -hp.rotation.m_Z, hp.rotation.m_W);
+                            const Vector3 el = QuatRotateVector(qinv2, Vec3Sub(camPos, hp.position));
+                            float axd[6];
+                            for (int ai3 = 0; ai3 < 6; ++ai3)
+                            {
+                                float hd = 30.0f; Vector3 hpt; size_t hp3 = SIZE_MAX;
+                                axd[ai3] = (FireRayHitTest(camPos, ax[ai3], 30.0f, uniqueModels, placed, hd, hpt, SIZE_MAX, true, &hp3) && hp3 == v.placedIndex) ? hd : -1.0f;
+                            }
+                            checkpointf("RDSPACEVEH cam #%d seat %d \"%s\": eye hull-local (%.2f,%.2f,%.2f), own-hull enclosure %d/6 (nearest %.2f m), nearest world %.2f m \"%s\" | axes +x %.2f -x %.2f +y %.2f -y %.2f +z %.2f -z %.2f | seat TrackCenter (%.2f,%.2f,%.2f) TrackOffset (%.2f,%.2f,%.2f) turret node (%s %.2f %.2f %.2f)",
+                                        g_playerVehicle, g_playerSeat, v.cls.c_str(), el.m_X, el.m_Y, el.m_Z, en6, enMin, wMin, wName,
+                                        axd[0], axd[1], axd[2], axd[3], axd[4], axd[5],
+                                        gs.trackCenter.m_X, gs.trackCenter.m_Y, gs.trackCenter.m_Z,
+                                        gs.trackOffset.m_X, gs.trackOffset.m_Y, gs.trackOffset.m_Z,
+                                        gs.turretNode.empty() ? "-" : gs.turretNode.c_str(), pivot.m_X, pivot.m_Y, pivot.m_Z);
+                            {
+                                int worstN = -1; float worstMin = 0.0f, worstYaw = 0.0f, worstPitch = 0.0f;
+                                const Vector3 safeRel = Vec3Scale(ab.u, 1.5f);
+                                for (int yi = -12; yi <= 12; ++yi)
+                                    for (int pi = 0; pi < 3; ++pi)
+                                    {
+                                        const float sy2 = yi * 15.0f * 0.0174533f;
+                                        const float sp2 = (pi == 0 ? -45.0f : pi == 1 ? 0.0f : 10.0f) * 0.0174533f;
+                                        const Vector3 aF2 = V3Norm(QuatRotateVector(hp.rotation, Vector3(cosf(sp2) * sinf(sy2), sinf(sp2), cosf(sp2) * cosf(sy2))));
+                                        const VcBasis ab2 = VcDirection(aF2, QuatRotateVector(hp.rotation, Vector3(0.0f, 1.0f, 0.0f)));
+                                        const Vector3 ctr2 = Vec3Add(origin, Vec3Add(Vec3Add(Vec3Scale(ab2.r, gs.trackCenter.m_X), Vec3Scale(ab2.u, gs.trackCenter.m_Y)), Vec3Scale(ab2.b, gs.trackCenter.m_Z)));
+                                        const VcBasis t2 = VcDirection(Vector3(-ab2.b.m_X, -ab2.b.m_Y, -ab2.b.m_Z), ab2.u);
+                                        const float ct2 = cosf(gs.tilt * 0.0174533f), st2 = sinf(gs.tilt * 0.0174533f);
+                                        VcBasis cam2 = t2;
+                                        { const Vector3 f2(-t2.b.m_X, -t2.b.m_Y, -t2.b.m_Z);
+                                          const Vector3 ff = Vec3Sub(Vec3Scale(f2, ct2), Vec3Scale(t2.u, st2));
+                                          cam2.b = Vector3(-ff.m_X, -ff.m_Y, -ff.m_Z);
+                                          cam2.u = Vec3Add(Vec3Scale(t2.u, ct2), Vec3Scale(f2, st2)); }
+                                        const Vector3 eye2 = Vec3Add(ctr2, Vec3Add(Vec3Add(Vec3Scale(cam2.r, gs.trackOffset.m_X), Vec3Scale(cam2.u, gs.trackOffset.m_Y)), Vec3Scale(cam2.b, gs.trackOffset.m_Z)));
+                                        int n26 = 0; float min26 = 1.0e9f;
+                                        for (int ax2 = -1; ax2 <= 1; ++ax2)
+                                            for (int ay2 = -1; ay2 <= 1; ++ay2)
+                                                for (int az2 = -1; az2 <= 1; ++az2)
+                                                {
+                                                    if (!ax2 && !ay2 && !az2) continue;
+                                                    const Vector3 d2((float)ax2, (float)ay2, (float)az2);
+                                                    const float dl2 = sqrtf(Vec3Dot(d2, d2));
+                                                    float hd = 30.0f; Vector3 hpt; size_t hp4 = SIZE_MAX;
+                                                    if (FireRayHitTest(eye2, Vec3Scale(d2, 1.0f / dl2), 30.0f, uniqueModels, placed, hd, hpt, SIZE_MAX, true, &hp4) && hp4 == v.placedIndex)
+                                                    { ++n26; min26 = fminf(min26, hd); }
+                                                }
+                                        if (n26 > worstN) { worstN = n26; worstMin = min26; worstYaw = sy2 * 57.29578f; worstPitch = sp2 * 57.29578f; }
+                                    }
+                                checkpointf("RDSPACEVEH cam sweep: worst own-hull enclosure %d/26 (nearest %.2f m) at yaw %+.0f pitch %+.0f deg | safe pt %.2f m from the turret node",
+                                            worstN, worstMin, worstYaw, worstPitch, sqrtf(Vec3Dot(safeRel, safeRel)));
+                            }
+                        }
+                    }
                     if (g_vehCamSeatDbg)
                     {
                         static float s_vsT = 0.0f; s_vsT += deltaSec;
@@ -2545,7 +3077,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                             const Vector3 hu = QuatRotateVector(hp.rotation, Vector3(0.0f, 1.0f, 0.0f)), hn = QuatRotateVector(hp.rotation, Vector3(0.0f, 0.0f, 1.0f));
                             float hd2 = 80.0f; Vector3 hpt; size_t hitPlaced = SIZE_MAX;
                             const bool own = FireRayHitTest(camPos, aF, 80.0f, uniqueModels, placed, hd2, hpt, SIZE_MAX, true, &hitPlaced) && hitPlaced == v.placedIndex;
-
                             const Vector3 bd = Vec3Sub(in.center, in.safe);
                             const float bl = sqrtf(Vec3Dot(bd, bd));
                             float bh = bl; Vector3 bhp; size_t blk = SIZE_MAX;
@@ -2588,7 +3119,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                     own ? "BLOCKED by the own hull" : "clear of the own hull", sy * 57.29578f, sp * 57.29578f, g_camRoll * 57.29578f, n6, minD);
                     }
                 }
-
                 if (!gunSeat && d.IsFlyer())
                 {
                     const Vector3 f0 = GetForward(camYaw, camPitch), r0 = GetRight(camYaw);
@@ -2616,7 +3146,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     if (s_pkT >= 0.1f) { g_flyCamTele[11] = s_pk; s_pk = 0.0f; s_pkT = 0.0f; }
                     if (zf < 0.05f) g_flyCamTele[1] = g_flyCamTele[8] = g_flyCamTele[9] = 99999.0f;
                 }
-
                 if (g_flyCamDbg && !gunSeat)
                 {
                     static float s_fcT = 0.0f; s_fcT += deltaSec;
@@ -2652,7 +3181,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                     (oz < 0.05f || bz < 0.05f) ? " BEHIND CAMERA" : "");
                     }
                 }
-
                 if (g_laatSeatsDbg)
                 {
                     static float s_lsT = 0.0f; s_lsT += deltaSec;
@@ -2662,7 +3190,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                         const PlacedInstance& hp = placed[v.placedIndex];
                         const Vector4 qinv(-hp.rotation.m_X, -hp.rotation.m_Y, -hp.rotation.m_Z, hp.rotation.m_W);
                         const Vector3 el = QuatRotateVector(qinv, Vec3Sub(camPos, hp.position));
-
                         Vector3 tcOld;
                         if (!gunSeat) tcOld = d.trackCenter;
                         else if (havePivot) tcOld = Vector3(pivot.m_X, pivot.m_Y + gs.trackCenter.m_Y, pivot.m_Z);
@@ -2681,7 +3208,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                 { ++blocked; nearest = fminf(nearest, hd2); }
                             }
                         }
-
                         int insideAxes = 0, crossings = 0;
                         size_t nSegs = 0, nTris = 0;
                         if (hp.modelIndex < uniqueModels.size())
@@ -2689,7 +3215,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                             const ModelData& md = uniqueModels[hp.modelIndex];
                             static const float ax[6][3] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} };
                             for (const SegmentData& sd : md.segments) { ++nSegs; nTris += (sd.glMode == GL_TRIANGLE_STRIP) ? (sd.iCount > 2 ? sd.iCount - 2 : 0) : sd.iCount / 3; }
-
                             float vx0 = 1e9f, vx1 = -1e9f, vy0 = 1e9f, vy1 = -1e9f, vz0 = 1e9f, vz1 = -1e9f;
                             for (const SegmentData& sd : md.segments)
                             {
@@ -2723,7 +3248,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                         const Vector3& tA = sd.verts[sd.indices[i0]];
                                         const Vector3& tB = sd.verts[sd.indices[i1]];
                                         const Vector3& tC = sd.verts[sd.indices[i2]];
-
                                         const float e1x = tB.m_X - tA.m_X, e1y = tB.m_Y - tA.m_Y, e1z = tB.m_Z - tA.m_Z;
                                         const float e2x = tC.m_X - tA.m_X, e2y = tC.m_Y - tA.m_Y, e2z = tC.m_Z - tA.m_Z;
                                         const float px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
@@ -2756,7 +3280,6 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                                     g_vehFovH, (gunSeat ? v.gunYaw[pg] : 0.0f) * 57.29578f, (gunSeat ? v.gunPitch[pg] : 0.0f) * 57.29578f);
                     }
                 }
-
                 {
                     static int s_zVeh = -1, s_zSeat = -1; static bool s_zOn = false, s_zMax = false; static float s_zS = 1.0f;
                     static float s_zAt = -1.0f; const bool zGap = fabsf(g_aiClock - s_zAt) > 0.25f; s_zAt = g_aiClock;
@@ -2778,9 +3301,7 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     s_zS += ((s_zOn ? (s_zMax ? zMax : zMin) : 1.0f) - s_zS) * ke;
                     g_camZoomFactor = s_zS;
                     float fovThird = d.thirdPersonFov > 1.0f ? d.thirdPersonFov : 65.0f;
-
                     if (gunSeat && gs.thirdPersonFov > 1.0f) fovThird = gs.thirdPersonFov;
-
                     if (!gunSeat && d.IsFlyer() && d.fovEffect3rd > 1.0f && !g_flyCamOldDbg)
                         fovThird = fovThird * (1.0f - flyBlend) + d.fovEffect3rd * flyBlend;
                     const float fovFirst = d.firstPersonFov > 1.0f ? d.firstPersonFov : kSoldierFirstPersonFovHDeg;
@@ -2809,11 +3330,9 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                 static uint32_t vehCamHint = 0;
                 if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, camPos.m_X, vp.m_Y + 2.0f, camPos.m_Z, vehCamHint, groundY, groundN))
                     if (camPos.m_Y < groundY + 0.30f) camPos.m_Y = groundY + 0.30f;
-
                 if (!g_motionBlurOldDbg)
                     MotionBlurVehicleTrigger(d.IsFlyer(), d.label == "hover", hullSpeed, d.walkMaxSpeed, d.boostSpeed,
                                              d.forwardSpeed, d.blurEffect, d.blurStart);
-
                 if (gunSeat)
                 {
                     const Vector3 aimDir = vcSeat ? vcSeatAim : GetForward(v.yaw + v.gunYaw[pg], v.gunPitch[pg]);
@@ -2827,28 +3346,24 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                             ? Vector3(camPos.m_X + aimDir.m_X * pBarrel, camPos.m_Y + aimDir.m_Y * pBarrel, camPos.m_Z + aimDir.m_Z * pBarrel)
                             : camPos;
                         FireVehicleSection((size_t)g_playerVehicle, gs.weapon, v.gunCooldown[pg], v.gunBarrel[pg], org, LockedAimDir(v, slot, camPos, aimDir, placed), uniqueModels, placed, soldier.team, -1.0f,
-                                           &v.heat[slot], &v.overheated[slot], 0, -1, trigG);
+                                           &v.heat[slot], &v.overheated[slot], 0, -1, trigG, &terrainData);
                     }
                 }
                 else
                 {
                 const Vector3 aimDir = GetForward(v.yaw + v.aimYawOff, v.aimPitch);
-
                 const WeaponStats* w0 = VehicleSlotWeapon(v, 0);
                 const WeaponStats* w1 = VehicleSlotWeapon(v, 1);
                 auto canLock = [](const WeaponStats* w) { return w && w->lockOnRange > 0.0f && w->targetVehicle; };
                 const int lockSlot = canLock(w1) ? 1 : (canLock(w0) ? 0 : -1);
                 if (g_lockOnOldDbg)
                 {
-
                     if (lockSlot >= 0) UpdatePlayerVehicleLock(v, lockSlot, camPos, aimDir, deltaSec, placed);
                     else { v.lockTarget = -1; v.lockTimer = 0.0f; }
                 }
-
                 bool tmgrOn = false;
                 {
                     auto tdit = g_vehicleClassDefs.find(v.cls);
-
                     const bool isFlyer = tdit != g_vehicleClassDefs.end() && tdit->second.IsFlyer();
                     tmgrOn = !g_targetMgrOldDbg && g_playerSeat == 0 && tdit != g_vehicleClassDefs.end() && (isFlyer || !g_lockKeyOld);
                     UpdateTargetMgr(tmgrOn ? g_playerVehicle : -1, soldier.team, camPos, aimDir,
@@ -2867,32 +3382,27 @@ template <class C> static void UpdatePlayerVehiclePhase(C& c)
                     UpdatePlayerVehicleLockRetail(v, lockSlot, camPos, aimDir, deltaSec, placed, firingBtn, uniqueModels);
                 }
                 else { v.lockTarget = -1; v.lockTimer = 0.0f; }
-
                 int lockVeh = -1;
                 if (!g_lockOnOldDbg && lockSlot >= 0 && v.lockTarget >= 0)
                 {
                     const WeaponStats* lw = VehicleSlotWeapon(v, lockSlot);
                     if (lw != nullptr && v.lockTimer >= lw->lockTime) lockVeh = v.lockTarget;
                 }
-
                 const bool trig0 = (gameplayButtons & SCE_CTRL_RTRIGGER) != 0;
                 const bool trig1 = (gameplayButtons & VehFire2Btn()) != 0 || VehFire2Touch();
                 if (trig0 || v.fireRt[0].pending > 0)
-                    FireVehicleWeapon((size_t)g_playerVehicle, 0, camPos, g_lockOnOldDbg ? LockedAimDir(v, 0, camPos, aimDir, placed) : aimDir, deltaSec, uniqueModels, placed, soldier.team, -1.0f, lockSlot == 0 ? lockVeh : -1, trig0);
+                    FireVehicleWeapon((size_t)g_playerVehicle, 0, camPos, g_lockOnOldDbg ? LockedAimDir(v, 0, camPos, aimDir, placed) : aimDir, deltaSec, uniqueModels, placed, soldier.team, -1.0f, lockSlot == 0 ? lockVeh : -1, trig0, &terrainData);
                 if (trig1 || v.fireRt[1].pending > 0)
-                    FireVehicleWeapon((size_t)g_playerVehicle, 1, camPos, g_lockOnOldDbg ? LockedAimDir(v, 1, camPos, aimDir, placed) : aimDir, deltaSec, uniqueModels, placed, soldier.team, -1.0f, lockSlot == 1 ? lockVeh : -1, trig1);
+                    FireVehicleWeapon((size_t)g_playerVehicle, 1, camPos, g_lockOnOldDbg ? LockedAimDir(v, 1, camPos, aimDir, placed) : aimDir, deltaSec, uniqueModels, placed, soldier.team, -1.0f, lockSlot == 1 ? lockVeh : -1, trig1, &terrainData);
                 }
             }
             tickOfficerEffects(UiPausesGame() ? 0.0f : deltaSec);
-
             {
-
                 auto vcd = g_vehicleClassDefs.find(v.cls);
                 const bool seatFlyer = vcd != g_vehicleClassDefs.end() && vcd->second.IsFlyer();
                 const float seatVX = seatFlyer ? v.flyVel.m_X : v.driveVelX;
                 const float seatVZ = seatFlyer ? v.flyVel.m_Z : v.driveVelZ;
                 const bool  seatIdle = (seatVX * seatVX + seatVZ * seatVZ) < 1.0f;
-
                 const bool stance4 = soldier.thrown || soldier.rolling || soldier.jetting;
                 const float rate = (g_playerHeroEnergyBar > 0.0f)
                     ? (seatIdle ? (g_playerHeroEnergyRestoreIdle > 0.0f ? g_playerHeroEnergyRestoreIdle : 25.0f)
@@ -2999,7 +3509,6 @@ static void CtfCarrierRuleTick(PlayerSoldierState& soldier, SceCtrlData& pad, fl
                             g_weaponTable[(size_t)s_slot].name.c_str(), s_slot, soldier.weaponSlot);
         }
         if (s_slot < 0) { if (s_t >= 0.5f) s_mode = 0; return; }
-
         if (s_step == 0 && s_t >= 0.30f) { s_step = 1; pad.buttons |= SCE_CTRL_RIGHT; }
         else if (s_step == 1 && s_t >= 0.45f) { s_step = 2; pad.buttons |= SCE_CTRL_RTRIGGER;
             checkpointf("CTFCARRIER cloak: Fire pressed at t %.2f while carrying (stealth weapon %d, arm %.2f, on %d) - %s",
@@ -3049,10 +3558,104 @@ static void CtfCarrierRuleTick(PlayerSoldierState& soldier, SceCtrlData& pad, fl
 }
 
 static float s_playerJumpStickFwd = 0.0f, s_playerJumpStickSide = 0.0f;
+static float s_playerJumpVelFwd = 0.0f, s_playerJumpVelSide = 0.0f, s_playerJumpVelUp = 0.0f;
+static bool s_playerJumpLogged = false;
+
+static bool AttachRibcageBone(const ModelData& md, BoneWorldTransform& out)
+{
+    static const uint32_t crc = CRC::CalcLowerCRC("bone_ribcage");
+    for (const ModelData::WantBone& wb : md.wantBones) if (wb.crc == crc) { if (!wb.valid) return false; out = wb.xf; return true; }
+    ModelData::WantBone wb; wb.crc = crc; md.wantBones.push_back(wb);
+    return false;
+}
+static bool g_jetpackBasisOff = false;
+
+static bool JetWingsOld() { static int s = -1; if (s < 0) s = AutotestHas("wingsold") ? 1 : 0; return s != 0; }
+static bool JetWingsDbg() { static int s = -1; if (s < 0) s = AutotestHas("geoanim") ? 1 : 0; return s != 0; }
+static bool RollReloadOld() { static int s = -1; if (s < 0) s = AutotestHas("rollrelold") ? 1 : 0; return s != 0; }
+static size_t AppendJetWings(std::vector<PlacedInstance>& placed, const std::vector<ModelData>& uniqueModels,
+                             size_t pIdx, const std::string& unitClass, const Vector3& pos, const Vector4& rot,
+                             size_t modelIndex, int team, bool airborne, const Vector3& camPos, float deltaSec,
+                             bool curPoseHover, int pose)
+{
+    auto wit = g_classJetWings.find(unitClass);
+    if (wit == g_classJetWings.end() || wit->second.frames.empty()) return 0;
+    const JetWingEffect& we = wit->second;
+    static std::map<size_t, float> s_clock;
+    static std::map<size_t, uint32_t> s_seen;
+    const bool on = airborne && !JetWingsOld();
+    if (!on) { s_clock.erase(pIdx); }
+    else if (modelIndex < uniqueModels.size())
+    {
+        const ModelData& bodyMd = uniqueModels[modelIndex];
+        const float dx = pos.m_X - camPos.m_X, dy = pos.m_Y - camPos.m_Y, dz = pos.m_Z - camPos.m_Z;
+        const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+        BoneWorldTransform rb;
+        if (!(we.maxLod < 1e9f && d > we.maxLod) && AttachRibcageBone(bodyMd, rb))
+        {
+            float& clk = s_clock[pIdx]; clk += deltaSec;
+            const float burst = we.burst > 0.001f ? we.burst : 0.1f;
+            const float phase = fmodf(clk, burst);
+            int pick = -1;
+            float bestAge = 1e9f;
+            for (size_t i = 0; i < we.frames.size(); ++i)
+            {
+                float age = fmodf(clk - we.frames[i].start, burst);
+                if (age < 0.0f) age += burst;
+                if (age > burst - 1e-4f) age = 0.0f;
+                if (age < fmaxf(we.frames[i].life, deltaSec) && age < bestAge) { bestAge = age; pick = (int)i; }
+            }
+            if (pick >= 0 && we.frames[(size_t)pick].modelIndex != (size_t)-1 && we.frames[(size_t)pick].modelIndex < uniqueModels.size())
+            {
+                PlacedInstance wPi;
+                wPi.modelIndex = we.frames[(size_t)pick].modelIndex;
+                wPi.cullRadius = bodyMd.boundRadius;
+                const Vector3 off = QuatRotateVector(rot, rb.position);
+                wPi.position = Vector3(pos.m_X + off.m_X, pos.m_Y + off.m_Y, pos.m_Z + off.m_Z);
+                wPi.rotation = QuatMultiply(rot, rb.rotation);
+                wPi.team = team;
+                placed.push_back(wPi);
+                s_seen[pIdx] |= (1u << pick);
+                if (JetWingsDbg())
+                {
+                    static float s_t = 0.0f; s_t += deltaSec;
+                    if (s_t >= 1.0f)
+                    {
+                        s_t = 0.0f;
+                        uint32_t m = 0; auto sit = s_seen.find(pIdx); if (sit != s_seen.end()) m = sit->second;
+                        checkpointf("GEOANIM u%u \"%s\" airborne %d pose %d | body clip %08x bank \"%s\" frames %u lastSkinned %u | wings frame %d/%u \"%s\" model %u (phase %.3f of %.3f, drawn mask 0x%x) d %.1f m maxLod %.0f | ribcage (%.2f,%.2f,%.2f)",
+                                    (unsigned)pIdx, unitClass.c_str(), (int)airborne, pose,
+                                    (unsigned)bodyMd.animCRC, bodyMd.animBank ? bodyMd.animBank->GetName().Buffer() : "?",
+                                    bodyMd.animFrameCount, (unsigned)bodyMd.lastSkinnedFrame,
+                                    pick, (unsigned)we.frames.size(), we.frames[(size_t)pick].model.c_str(), (unsigned)we.frames[(size_t)pick].modelIndex,
+                                    phase, burst, m, d, we.maxLod, rb.position.m_X, rb.position.m_Y, rb.position.m_Z);
+                    }
+                }
+                return 1;
+            }
+        }
+    }
+    if (JetWingsDbg())
+    {
+        static float s_t0 = 0.0f; s_t0 += deltaSec;
+        if (s_t0 >= 1.0f)
+        {
+            s_t0 = 0.0f;
+            const ModelData* bm = (modelIndex < uniqueModels.size()) ? &uniqueModels[modelIndex] : nullptr;
+            float rip[3] = { 0.0f, 0.0f, 0.0f }; BoneWorldTransform rb;
+            if (bm && AttachRibcageBone(*bm, rb)) { rip[0] = rb.position.m_X; rip[1] = rb.position.m_Y; rip[2] = rb.position.m_Z; }
+            checkpointf("GEOANIM u%u \"%s\" airborne %d pose %d hoverPose %d | body clip %08x bank \"%s\" frames %u lastSkinned %u | wings NONE (frames %u, old %d) ribcage (%.2f,%.2f,%.2f)",
+                        (unsigned)pIdx, unitClass.c_str(), (int)airborne, pose, (int)curPoseHover,
+                        bm ? (unsigned)bm->animCRC : 0u, (bm && bm->animBank) ? bm->animBank->GetName().Buffer() : "?",
+                        bm ? bm->animFrameCount : 0u, bm ? (unsigned)bm->lastSkinnedFrame : 0u,
+                        (unsigned)we.frames.size(), (int)JetWingsOld(), rip[0], rip[1], rip[2]);
+        }
+    }
+    return 0;
+}
 
 template <class C> static void UpdatePlayerOnFootPhase(C& c)
 {
-
     auto& ANIM_FPS = c.ANIM_FPS_;
     auto& PITCH_LIMIT = c.PITCH_LIMIT_;
     auto& PlayerRepairShot = c.PlayerRepairShot_;
@@ -3099,11 +3702,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
     auto& usSoldColl = c.usSoldColl_;
     auto& usSoldFire = c.usSoldFire_;
     {
-
             soldier.position.m_X += g_playerVehiclePush.m_X;
             soldier.position.m_Z += g_playerVehiclePush.m_Z;
             g_playerVehiclePush = Vector3(0.0f, 0.0f, 0.0f);
-
             CtfCarrierRuleTick(soldier, pad, deltaSec);
             const bool sprintHeld = (pad.buttons & SCE_CTRL_LTRIGGER) != 0 && !(g_pc.st >= 0 && g_pc.lockSprint);
             const bool jumpDownNow = (((gameplayButtons & SCE_CTRL_CROSS) != 0) || g_autoJumpHold) && !(g_pc.st >= 0 && g_pc.lockJump);
@@ -3118,18 +3719,15 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             const float thrustMag = sqrtf(moveX * moveX + moveY * moveY);
             if (crouchPressed && !soldier.rolling && soldier.grounded && !soldier.thrown && !soldier.isDroideka)
             {
-
                 const float thrustAngleDeg = atan2f(-moveX, moveY) * (180.0f / 3.14159265f);
                 const bool inRollArc = (thrustAngleDeg >= -140.0f && thrustAngleDeg <= 140.0f);
                 if (thrustMag > 0.9f && inRollArc && soldier.energy >= g_soldierEnergyCostRoll)
                 {
                     soldier.rolling = true;
-
                     soldier.layer1Active = false;
                     soldier.layer1IsThrow = false;
                     soldier.moveUpperActive = false;
                     soldier.zoomed = false; soldier.zoomFactor = 1.0f;
-
                     soldier.rollInputLock = 0.5f;
                     float rollClipSec = 0.5f;
                     if (g_soldierAnimBank1 != nullptr)
@@ -3141,10 +3739,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     soldier.rollTimer = rollClipSec;
                     soldier.energy -= g_soldierEnergyCostRoll;
                     soldier.crouching = false;
-
                     const Vector3 rf = GetForward(soldier.yaw, 0.0f);
                     const Vector3 rr = GetRight(soldier.yaw);
-
                     {
                         static uint32_t rollStartDiag = 0;
                         if (rollStartDiag < 200)
@@ -3168,7 +3764,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             if (soldier.rolling)
             {
-
                 static float s_plRollSec = 0.0f;
                 static bool  s_plWasRolling = false;
                 static float s_plRollClip = -1.0f;
@@ -3192,7 +3787,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     checkpointf("ROLLSTUCK player: rolling %.2fs (clip %.2f) timer %.3f lock %.3f currentAnim %08X",
                         s_plRollSec, s_plRollClip, soldier.rollTimer, soldier.rollInputLock, (unsigned)soldier.currentAnim);
                 }
-
                 if (!UiPausesGame())
                 {
                     soldier.rollTimer -= deltaSec;
@@ -3201,7 +3795,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (soldier.rollTimer <= 0.0f)
                 {
                     soldier.rolling = false;
-
                     static int s_reOld = -1;
                     if (s_reOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_reOld = strstr(ab, "rollexitold") ? 1 : 0; }
                     if (!s_reOld)
@@ -3213,7 +3806,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         soldier.velStrafe = wx * r.m_X + wz * r.m_Z;
                     }
                 }
-
                 static uint32_t rollDiagLines = 0;
                 static int      rollDiagLastPaused = -1;
                 if (rollDiagLines < 400)
@@ -3235,7 +3827,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     }
                 }
             }
-
             {
                 static float s_plLatch = 0.0f;
                 static uint32_t s_plLatchLines = 0;
@@ -3251,12 +3842,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 else s_plLatch = 0.0f;
             }
-
             if (soldier.crouching && (soldier.sprinting || !soldier.grounded)) soldier.crouching = false;
-
             const bool offhandBusy = soldier.offhandThrowPending
                 || (soldier.layer1Active && soldier.layer1IsThrow);
-
             {
                 static bool squadWasDown = false;
                 const bool squadDown = (pad.buttons & SCE_CTRL_UP) != 0;
@@ -3283,15 +3871,12 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             {
                 static bool sqWasDown = false;
-
                 const bool sqDown = (pad.buttons & SCE_CTRL_RIGHT) != 0;
                 if (sqDown && !sqWasDown)
                 {
-
                     checkpointf("M246 DPAD-RIGHT pressed: uiOwnsInput=%d dying=%d slot=%d",
                         (int)uiOwnsInput, (int)soldier.dying, soldier.weaponSlot);
                     if (g_pc.lockAll)
-
                         checkpoint("HEROES weapon switch REFUSED: the combo state locks all input");
                     else if (!uiOwnsInput && !soldier.dying && !offhandBusy)
                     {
@@ -3300,7 +3885,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         {
                             const UnitLoadout& lo = lit->second;
                             const int n = (int)lo.slotWeapon.size();
-
                             if (soldier.weaponSlot >= 0 && (size_t)soldier.weaponSlot < soldier.slotClip.size())
                                 soldier.slotClip[(size_t)soldier.weaponSlot] = soldier.ammoInClip;
                             bool equipped = false;
@@ -3309,11 +3893,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 const int cand = (soldier.weaponSlot + step) % n;
                                 const int candW = lo.slotWeapon[(size_t)cand];
                                 if (candW < 0) continue;
-
                                 if (IsOffhandSlot(lo, (size_t)cand)) continue;
-
                                 if (IsAwardSlot(lo, (size_t)cand) && !g_awardUnlocked[soldier.loadoutClass]) continue;
-
                                 if ((size_t)candW < g_weaponTable.size()
                                     && g_weaponTable[(size_t)candW].isShieldWeapon) continue;
                                 EquipWeaponSlot(soldier, cand);
@@ -3339,7 +3920,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 const bool dpadLeftDown = (pad.buttons & SCE_CTRL_LEFT) != 0;
                 if (dpadLeftDown && !dpadLeftWasDown)
                 {
-
                     if (!uiOwnsInput && !soldier.dying && !offhandBusy)
                     {
                         auto lit = g_unitClassLoadout.find(soldier.loadoutClass);
@@ -3371,7 +3951,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
 
             bool justThrew = false;
-
             bool throwIsOverhand = false;
             {
                 static bool touchWasDown = false;
@@ -3388,7 +3967,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (g_autoTouchOffhand) { offhandTouch = true; g_autoTouchOffhand = false; }
                 if (g_autoHoldOffhand) offhandTouch = true;
                 g_playerOffhandHeld = offhandTouch;
-
                 if (offhandTouch && !touchWasDown)
                 {
                     checkpointf("M200 touch: reports=%u first=(%d,%d) offhandQuadrant=%d loadout=\"%s\" slot=%d",
@@ -3399,10 +3977,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 if (offhandTouch && !touchWasDown)
                     g_throwTouchUs = sceKernelGetProcessTimeWide();
-
                 const bool primaryFiring = (pad.buttons & SCE_CTRL_RTRIGGER) != 0
                     || soldier.salvoRemaining > 0 || soldier.fireCooldown > 0.0f;
-
                 if (soldier.isDroideka && soldier.shieldWeaponIdx >= 0 && (size_t)soldier.shieldWeaponIdx < g_weaponTable.size()
                     && offhandTouch && !touchWasDown && !uiOwnsInput && !soldier.dying)
                 {
@@ -3416,17 +3992,14 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     checkpointf("M465 player shield %s (pool %.0f/%.0f, loco %d)", soldier.shieldRaised ? "RAISED" : "lowered",
                                 soldier.shieldPool, sw.shieldMax, soldier.dekaLoco);
                 }
-
                 static bool s_offhandRetry = false;
                 if (!offhandTouch) s_offhandRetry = false;
                 const bool offhandEdge = offhandTouch && (!touchWasDown || s_offhandRetry);
-
                 if (g_playerChoke.active && offhandEdge && !ChokeLatchOldToken())
                 {
                     g_playerChoke.latched = false;
                     checkpointf("HEROFORCE choke: STOP tap - release after %.2f s (latched touch hold)", g_playerChoke.elapsed);
                 }
-
                 else if (g_playerHeldEmit.active && g_playerHeldEmitLatched && offhandEdge && !EmitLatchOldToken())
                 {
                     g_playerHeldEmitLatched = false;
@@ -3435,7 +4008,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 else if (g_pc.lockAll && offhandEdge && !uiOwnsInput && !soldier.dying)
                 {
-
                     if (!s_offhandRetry) checkpoint("HEROES offhand REFUSED: the combo state locks all input");
                     s_offhandRetry = OffhandSlotIsHoldPower(soldier.loadoutClass, soldier.offhandSlot) && !HoldRetryOldToken();
                 }
@@ -3458,7 +4030,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (wi >= 0 && (size_t)wi < g_weaponTable.size())
                     {
                         const WeaponStats& ow = g_weaponTable[(size_t)wi];
-
                         if (ow.isDetonatorType && soldier.plantedDetpackId != 0)
                         {
                             bool found = false;
@@ -3479,7 +4050,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                         else if (ow.isBuffWeapon || ow.isDebuffWeapon)
                         {
-
                             const bool cooling = soldier.offhandCooldown > 0.0f || soldier.buffReload > 0.0f;
                             if (cooling)
                                 checkpointf("M292 buff/debuff touch REFUSED: offhandCooldown=%.3fs reload=%.1fs", soldier.offhandCooldown, soldier.buffReload);
@@ -3523,7 +4093,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                         tgt.poisonRate = ow.debuffDamageRate;
                                     }
                                 }
-
                                 if (ow.buffApplyToOwnerToo)
                                 {
                                     if (ow.isHealthBuff) { soldier.regenTimer = fmaxf(soldier.regenTimer, ow.buffDebuffDuration); soldier.regenRate = ow.buffHealthRate; }
@@ -3533,10 +4102,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 }
                                 if (ow.fireSoundClip >= 0)
                                     PlaySoundClip(ow.fireSoundClip, 1.0f, SOUND_OWNER_PLAYER);
-
                                 soldier.offhandCooldown = ow.shotDelay;
                                 soldier.buffReload = ow.reloadTime;
-
                                 if (!ow.buffOwnerFx.empty()) SpawnEffect(ow.buffOwnerFx, soldier.position, 32);
                                 checkpointf("MILESTONE 292: real %s pulse (radius=%.1f) affected %d/%d real target(s) + owner=%d",
                                     ow.isBuffWeapon ? "defense buff" : "poison debuff",
@@ -3551,7 +4118,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             g_playerHeldEmit.weapon = wi;
                             g_playerHeldEmit.delay = ow.initialSalvoDelay;
                             g_playerHeldEmit.energyAtStart = soldier.energy;
-
                             g_playerHeldEmitLatched = !EmitLatchOldToken() && ow.energyCost > 0.0f;
                             justThrew = true;
                             soldier.alertTimer = 3.0f;
@@ -3563,14 +4129,12 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         else if (ow.isAreaEffect && ow.aeHold && !ForceOldToken()
                                  && (ow.energyCost > soldier.energy || soldier.offhandCooldown > 0.0f))
                         {
-
                             checkpointf("HEROFORCE choke REFUSED: energy %.0f < EnergyDrain %.0f or cooldown %.2f s",
                                         soldier.energy, ow.energyCost, soldier.offhandCooldown);
                         }
                         else if (ow.isAreaEffect && ow.aeHold && !ForceOldToken()
                                  && ow.energyCost <= soldier.energy && soldier.offhandCooldown <= 0.0f)
                         {
-
                             soldier.energy -= ow.energyCost;
                             g_playerChoke = ForceChokeChannel();
                             g_playerChoke.active = true;
@@ -3580,7 +4144,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             g_playerChoke.energyAtStart = soldier.energy + ow.energyCost;
                             justThrew = true;
                             soldier.alertTimer = 3.0f;
-
                             if (ow.fireSoundClip >= 0) PlaySoundClip(ow.fireSoundClip, 1.0f, SOUND_OWNER_PLAYER_THROW);
                             checkpointf("HEROFORCE choke: channel CAST (\"%s\", EnergyDrain %.0f spent, %.2f s salvo delay, "
                                         "%.0f dmg/s, %.0f energy/s, %.0f m / %.0f deg, max %d target)",
@@ -3608,7 +4171,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             soldier.offhandWindup = ow.initialSalvoDelay;
                             soldier.offhandThrowPending = true;
                             justThrew = true;
-
                             throwIsOverhand = (ow.ordClassLabel == "grenade" || ow.ordClassLabel == "sticky");
                             soldier.alertTimer = 3.0f;
                         }
@@ -3623,7 +4185,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
             if (soldier.offhandCooldown > 0.0f) soldier.offhandCooldown -= deltaSec;
             if (soldier.buffReload > 0.0f) soldier.buffReload -= deltaSec;
-
             tickOfficerEffects(UiPausesGame() ? 0.0f : deltaSec);
             if (soldier.offhandThrowPending)
             {
@@ -3647,7 +4208,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (wi >= 0 && (size_t)wi < g_weaponTable.size())
                         {
                             const WeaponStats& ow = g_weaponTable[(size_t)wi];
-
                             if (si < soldier.slotClip.size() && soldier.slotClip[si] > 0)
                                 soldier.slotClip[si]--;
                             if (si < soldier.slotClip.size() && soldier.slotClip[si] <= 0
@@ -3679,7 +4239,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             }
                             Vector3 throwOrigin = soldier.position;
                             throwOrigin.m_Y += 1.6f;
-
                             if (ow.isDispenserToss)
                             {
                                 throwOrigin.m_X += throwDir.m_X * (PLAYER_COLLISION_RADIUS + 0.3f);
@@ -3689,10 +4248,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             if (ow.weaponClassLabel == "meleethrow")
                             {
                                 g_saberThrow = SaberThrow(); g_saberThrow.active = true;
-
                                 g_saberThrow.origin = g_playerBlade.on ? g_playerBlade.a
                                                                        : Vector3(soldier.position.m_X, soldier.position.m_Y + 1.2f, soldier.position.m_Z);
-                                g_saberThrow.dir = throwDir; g_saberThrow.pos = g_saberThrow.origin;
+                                g_saberThrow.dir = throwDir; g_saberThrow.pos = g_saberThrow.origin; g_saberThrow.prevPos = g_saberThrow.origin;
                                 if (!SaberOldToken() && soldierModelIndex < uniqueModels.size())
                                 {
                                     const ModelData& sb = uniqueModels[soldierModelIndex];
@@ -3711,7 +4269,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                         g_saberThrow.axis = al > 1e-4f ? Vector3(ax.m_X / al, ax.m_Y / al, ax.m_Z / al) : Vector3(0.0f, 1.0f, 0.0f);
                                     }
                                 }
-
                                 if (!SaberOldToken())
                                 {
                                     const float range = 30.0f * 1.333f;
@@ -3760,9 +4317,7 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             newOrdId = SpawnRealOrdnance(throwOrigin, throwDir, wi,
                                                true, SIZE_MAX,
                                                0.0f);
-
                             if (ow.isDetonatorType) soldier.plantedDetpackId = newOrdId;
-
                             PlayRealThrowSound();
                             soldier.offhandCooldown = ow.shotDelay;
                             checkpointf("M211 THROW released: \"%s\" clip=%d reserve=%d "
@@ -3785,7 +4340,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             if (g_playerHeldEmit.active)
             {
-
                 const bool down = g_playerOffhandHeld || (g_playerHeldEmitLatched && !EmitLatchOldToken());
                 const WeaponStats* hw = (g_playerHeldEmit.weapon >= 0 && (size_t)g_playerHeldEmit.weapon < g_weaponTable.size())
                                       ? &g_weaponTable[(size_t)g_playerHeldEmit.weapon] : nullptr;
@@ -3813,12 +4367,10 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             const size_t beamsBefore = g_beams.size();
                             const int hits = FireEmitterShot(eo, ed, *hw, soldier.team, SIZE_MAX, uniqueModels, placed, &ft);
                             if (hits > 0 && ft >= 1 && IsHostile(soldier.team, ft)) PlayerHitMarker(ft, false);
-
                             if (soldier.energy - hw->energyCost < 0.0f) g_playerEnergyOverheat = true;
                             soldier.energy -= hw->energyCost;
                             g_playerHeldEmit.shotT += fmaxf(0.02f, hw->shotDelay);
                             ++g_playerHeldEmit.shots; g_playerHeldEmit.hits += hits;
-
                             if (g_lightningTapDbg)
                                 checkpointf("LIGHTNING2 shot %d at %.2f s: %d hit(s), lightning \"%s\", beam segments %u -> %u, energy %.0f (-%.0f)",
                                             g_playerHeldEmit.shots, g_playerHeldEmit.elapsed, hits, hw->emLightning.c_str(),
@@ -3829,7 +4381,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             if (g_playerChoke.active)
             {
-
                 static float s_chokeUp = 0.0f;
                 const bool tapOld = MeleeTokenSet("choketapold");
                 s_chokeUp = g_playerOffhandHeld ? 0.0f : s_chokeUp + deltaSec;
@@ -3837,7 +4388,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 const bool levelDown = g_playerOffhandHeld;
                 const bool latchMode = !ChokeLatchOldToken();
                 const bool latchedDown = g_playerChoke.latched && latchMode;
-
                 const bool triggerDown = tapOld ? levelDown : (windUp || latchedDown || levelDown || (!latchMode && s_chokeUp < 0.15f));
                 if (!triggerDown || soldier.dying || uiOwnsInput || soldier.energy <= 0.0f)
                 {
@@ -3863,7 +4413,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                                      uniqueModels, placed, deltaSec, &ft);
                     if (hits < 0)
                     {
-
                         checkpointf("HEROFORCE choke: channel END after %.2f s (no target - T1d FireDone) - %.0f damage dealt",
                                     g_playerChoke.elapsed, g_playerChoke.dmgTotal);
                         g_playerChoke.active = false;
@@ -3889,19 +4438,16 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 soldier.sprinting = false;
                 soldier.crouching = false;
                 soldier.rolling = false;
-
                 soldier.reloading = false;
                 soldier.reloadTimer = 0.0f;
                 soldier.layer1Active = false;
                 soldier.zoomed = false;
                 soldier.zoomFactor = 1.0f;
             }
-
             const float sprintStickSq = moveX * moveX + moveY * moveY;
             const bool sprintStickStart = sprintStickSq >= 0.81f && moveY >= 0.0f && fabsf(moveX) < moveY * 0.577f;
             const bool sprintStickKeep  = sprintStickSq >= 0.81f && moveY >= 0.0f && fabsf(moveX) < moveY * 1.732f;
             const float minSprint = (g_playerHeroEnergyBar > 0.0f && g_playerHeroEnergyMinSprint > 0.0f) ? g_playerHeroEnergyMinSprint : g_soldierEnergyMinSprint;
-
             static int s_sdOld = -1;
             if (s_sdOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_sdOld = strstr(ab, "sprintdryold") ? 1 : 0; }
             if (!sprintHeld) g_sprintDry = false;
@@ -3910,7 +4456,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             {
                 soldier.sprinting = true;
             }
-
             const bool fireEndsSprint = fireHeldNow && g_playerWeaponValid && !g_playerWeapon.isMelee && !g_sprintFireOldDbg;
             if (!sprintHeld || !sprintStickKeep || soldier.energy <= 0.0f || soldier.zoomed || fireEndsSprint)
             {
@@ -3924,7 +4469,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             const ControlSpeedRow& csRow = PlayerControlSpeedRow(stateName);
             if (g_playerChoke.active && g_playerChoke.weapon >= 0 && (size_t)g_playerChoke.weapon < g_weaponTable.size())
             {
-
                 soldier.energy -= g_weaponTable[(size_t)g_playerChoke.weapon].aeEnergyRate * deltaSec;
             }
             else if (soldier.isDroideka)
@@ -3941,12 +4485,10 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             {
                 const float drain = (g_playerHeroEnergyBar > 0.0f && g_playerHeroEnergyDrainSprint > 0.0f) ? g_playerHeroEnergyDrainSprint : g_soldierEnergyDrainSprint;
                 soldier.energy -= drain * deltaSec;
-
                 const float minSprintNow = (g_playerHeroEnergyBar > 0.0f && g_playerHeroEnergyMinSprint > 0.0f)
                     ? g_playerHeroEnergyMinSprint : g_soldierEnergyMinSprint;
                 if (!g_staminaOldDbg && soldier.energy < minSprintNow)
                 {
-
                     if (soldier.sprinting && !g_sprintDry) { g_sprintDry = true; checkpoint("SPRINTDRY energy out - sprint off until the button is pressed again"); }
                     soldier.sprinting = false;
                 }
@@ -3960,13 +4502,10 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     : (idle ? g_soldierEnergyRestoreIdle : g_soldierEnergyRestore);
                 soldier.energy += rest * GcEnergyRestoreScale(soldier.team) * deltaSec;
             }
-
             soldier.energy = fmaxf(0.0f, fminf(g_lightningPinFull ? PlayerEnergyBarFor(soldier.isDroideka) : soldier.energy,
                                                PlayerEnergyBarFor(soldier.isDroideka)));
-
             if (GcTeamBonus(soldier.team, GCB_BACTA) && soldier.health > 0.0f && !soldier.dying && !UiPausesGame())
                 ApplyPlayerHeal(soldier, PlayerMaxHealthFor(soldier.isDroideka) * 0.01f * deltaSec);
-
             bool stealthCarryingFlag = false;
             if (g_playerSoldierState == &soldier && CtfPlayerCarriesFlag()) stealthCarryingFlag = !CtfCarrierCloakOldToken();
             if (soldier.stealthWeapon >= 0 && (size_t)soldier.stealthWeapon < g_weaponTable.size() && !soldier.dying && !stealthCarryingFlag)
@@ -4029,7 +4568,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             const bool tooSteepToSprint = (soldier.sprinting && groundSlopeCos < SPRINT_SLOPE_LIMIT_COS);
             if (tooSteepToWalk || tooSteepToSprint)
             {
-
                 const Vector3 wishFwd = GetForward(soldier.yaw, 0.0f);
                 const Vector3 wishRgt = GetRight(soldier.yaw);
                 const float wishX = wishRgt.m_X * moveX + wishFwd.m_X * moveY;
@@ -4056,20 +4594,16 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else
             {
-
                 float stickX = moveX, stickY = moveY;
                 {
                     const float m = sqrtf(stickX * stickX + stickY * stickY);
                     if (m > 1.0f) { stickX /= m; stickY /= m; }
                 }
-
                 targetForward = (stickY >= 0.0f)
                     ? stickY * PlayerMaxSpeed() * csRow.thrust * slopeMoveScale
                     : stickY * (soldier.crouching ? PlayerMaxSpeed() : PlayerMaxStrafeSpeed()) * csRow.thrust * slopeMoveScale;
-
                 targetStrafe = stickX * PlayerMaxStrafeSpeed() * csRow.strafe * slopeMoveScale;
             }
-
             if (soldier.sprinting && !soldier.rolling)
             {
                 const float STEER_LIMIT = 15.0f * 3.14159265f / 180.0f, STEER_RATE = 30.0f * 3.14159265f / 180.0f;
@@ -4117,7 +4651,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 if (soldier.dekaLoco != locoWas)
                     checkpointf("M465 player droideka loco %d -> %d", locoWas, soldier.dekaLoco);
-
                 const bool dekaCarryBlock = CtfPlayerCarriesFlag() && !CtfCarrierBoostOldToken();
                 if (soldier.dekaLoco == 2 && sprintHeld && stickMag > 0.1f && !dekaCarryBlock)
                     soldier.dekaBoost = soldier.dekaBoost ? soldier.energy > 0.0f : soldier.energy > REAL_DROIDEKA_ENERGY_MIN_SPRINT;
@@ -4144,7 +4677,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     dekaAccel = REAL_DROIDEKA_BALL_ACCEL;
                 }
                 else { targetForward = targetStrafe = 0.0f; dekaAccel = REAL_DROIDEKA_BALL_ACCEL; }
-
                 if (soldier.shieldWeaponIdx >= 0 && (size_t)soldier.shieldWeaponIdx < g_weaponTable.size() && !UiPausesGame())
                 {
                     const WeaponStats& sw = g_weaponTable[(size_t)soldier.shieldWeaponIdx];
@@ -4168,7 +4700,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             else
             {
                 maxDelta = g_soldierAcceleration * deltaSec;
-
                 const float runSpeed = PlayerMaxSpeed() * PlayerControlSpeedRow("stand").thrust;
                 if (!soldier.isDroideka && soldier.velForward > runSpeed + 0.01f && targetForward < soldier.velForward)
                 {
@@ -4179,7 +4710,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             float df = targetForward - soldier.velForward;
             if (df > maxDelta) df = maxDelta; else if (df < -maxDelta) df = -maxDelta;
             soldier.velForward += df;
-
             const float strafeMaxDelta = soldier.isDroideka ? dekaAccel * deltaSec : g_soldierAcceleration * deltaSec;
             float ds = targetStrafe - soldier.velStrafe;
             if (ds > strafeMaxDelta) ds = strafeMaxDelta; else if (ds < -strafeMaxDelta) ds = -strafeMaxDelta;
@@ -4190,7 +4720,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 && g_playerWeapon.zoomTurnDivisorMin > 0.001f)
                 turnDivisor = (soldier.zoomAtMax && g_playerWeapon.zoomTurnDivisorMax > 0.001f) ? g_playerWeapon.zoomTurnDivisorMax
                                                                                               : g_playerWeapon.zoomTurnDivisorMin;
-
             float yawTurnSpeed = PlayerYawOmega(PlayerMaxTurnSpeed(), g_soldierMaxPitchSpeed) * csRow.turn;
             if (soldier.isDroideka)
             {
@@ -4200,19 +4729,16 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                                          : stopped ? REAL_DROIDEKA_BALL_STOPPED_TURN : REAL_DROIDEKA_BALL_TURN)
                              : 0.0f;
             }
-
             float gyroYaw = 0.0f, gyroPitch = 0.0f;
-
             if (!PauseAllFrozen())
             {
                 if (g_pauseAllGyroDbg != 0.0f)
                 { gyroYaw = g_pauseAllGyroDbg * deltaSec; gyroPitch = 0.0f; }
-                else GyroLookDelta(deltaSec, soldier.zoomed, gyroYaw, gyroPitch);
+                else GyroLookDelta(deltaSec, soldier.zoomed, g_camZoomFactor, gyroYaw, gyroPitch);
                 soldier.yaw += lookX * yawTurnSpeed * deltaSec
                                / turnDivisor * assistFrictionX
                              + gyroYaw;
             }
-
             {
                 const float prevPitch = soldier.pitch;
                 const float delta = lookY * (g_lookOldRule ? PlayerMaxTurnSpeed() : g_soldierMaxPitchSpeed) * deltaSec;
@@ -4223,7 +4749,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         prevPitch, prevPitch + delta);
                 }
             }
-
             const float pitchRate = g_lookOldRule ? PlayerMaxTurnSpeed() : g_soldierMaxPitchSpeed;
             if (!PauseAllFrozen())
                 soldier.pitch += lookY * pitchRate * deltaSec
@@ -4247,7 +4772,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (soldier.reloadTimer <= 0.0f)
                 {
                     soldier.reloading = false;
-
                     {
                         const int clipSize = (int)PlayerClipSize();
                         const int slot = soldier.weaponSlot;
@@ -4259,9 +4783,7 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                         else
                         {
-
                             const int deficit = clipSize - soldier.ammoInClip;
-
                             static int s_aoOld = -1;
                             if (s_aoOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_aoOld = strstr(ab, "ammooutold") ? 1 : 0; }
                             if (!s_aoOld && haveSlot && reserve <= 0)
@@ -4270,7 +4792,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             }
                             else if (!haveSlot || reserve <= 0)
                             {
-
                                 soldier.ammoInClip = clipSize;
                             }
                             else
@@ -4283,12 +4804,10 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (slot >= 0 && (size_t)slot < soldier.slotClip.size())
                             soldier.slotClip[(size_t)slot] = soldier.ammoInClip;
                     }
-
                     if (soldier.layer1IsReload) { soldier.layer1Active = false; soldier.layer1IsReload = false; }
                 }
             }
             if (soldier.fireCooldown > 0.0f && !UiPausesGame()) soldier.fireCooldown -= deltaSec;
-
             if (g_reticuleHitTimer > 0.0f) g_reticuleHitTimer -= deltaSec;
             if (g_reticuleCritTimer > 0.0f) g_reticuleCritTimer -= deltaSec;
 
@@ -4305,7 +4824,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             const bool triggerEdge = fireHeldNow && !soldier.fireWasHeld;
             bool triggerAccepted = wTriggerSingle ? triggerEdge : fireHeldNow;
             soldier.fireWasHeld = fireHeldNow;
-
             if (g_playerWeaponValid && g_playerWeapon.isMelee && g_playerWeapon.jedi.idle >= 0 && !soldier.dying && g_playerVehicle < 0 && !uiOwnsInput)
             {
                 PlayerComboIn ci;
@@ -4316,22 +4834,27 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 ci.down[combo::B_JUMP] = (b & SCE_CTRL_CROSS) != 0;
                 ci.down[combo::B_CROUCH] = (b & SCE_CTRL_CIRCLE) != 0;
                 ci.down[combo::B_SPRINT] = (b & SCE_CTRL_LTRIGGER) != 0;
-
                 ci.down[combo::B_RELOAD] = g_playerOffhandHeld;
                 ci.posture = soldier.rolling ? combo::P_ROLL : !soldier.grounded ? combo::P_JUMP : soldier.sprinting ? combo::P_SPRINT
                            : soldier.crouching ? combo::P_CROUCH : combo::P_STAND;
+                if (PlayerSoldierStateOldToken()) ci.soldierState = soldier.rolling ? 5 : !soldier.grounded ? 4 : soldier.sprinting ? 3 : soldier.crouching ? 1 : 0;
+                else
+                {
+                    UpdateRetailPlayerSoldierState(soldier.soldierState, soldier.soldierStateT, soldier.fallTimerArmed,
+                                                   soldier.grounded, soldier.velY, soldier.rolling, soldier.sprinting, soldier.crouching, deltaSec);
+                    ci.soldierState = soldier.soldierState;
+                    ci.posture = (soldier.soldierState >= 0 && soldier.soldierState < 7) ? (1u << soldier.soldierState) : 0u;
+                }
                 ci.thrust = fminf(1.0f, sqrtf(moveX * moveX + moveY * moveY));
                 ci.thrustAngDeg = atan2f(-moveX, moveY) * (180.0f / 3.14159265f);
                 ci.energyNow = soldier.energy; ci.vertSpeed = soldier.velY; ci.dt = deltaSec;
                 {
-
                     const float h = fminf(1.0f, sqrtf(moveX * moveX + moveY * moveY)) * PlayerMaxSpeed();
                     const float a = ci.thrustAngDeg * 0.017453293f;
                     ci.velZ = h * cosf(a); ci.velX = h * sinf(a);
                 }
                 ci.pos = soldier.position; ci.bodyYaw = soldier.bodyYaw; ci.team = soldier.team;
                 PlayerComboTick(g_playerWeapon, ci, ComboCharacterFor(g_playerLoadoutClass), placed, uniqueModels, soldierModelIndex);
-
                 soldier.energy -= g_pc.energySpend;
                 {
                     PlacedInstance me; me.position = soldier.position; me.rotation = ModelQuatFromFacingYaw(soldier.renderBodyYaw);
@@ -4355,7 +4878,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (k >= 1.0f)
                         {
                             th.active = false;
-
                             soldier.layer1Active = false;
                             if (g_playerWeaponValid && (size_t)g_pc.st < g_playerWeapon.jedi.states.size())
                             {
@@ -4365,17 +4887,23 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             checkpoint("HEROES saber caught");
                         }
                     }
+                    std::string throwWpn = "?";
+                    {
+                        auto lit = g_unitClassLoadout.find(g_playerLoadoutClass);
+                        if (lit != g_unitClassLoadout.end())
+                            for (const std::string& sn : lit->second.slotName)
+                                if (sn.find("sabre_throw") != std::string::npos) throwWpn = sn;
+                    }
                     for (size_t oi = 0; oi < g_aiUnits.size() && th.hitN < 16; ++oi)
                     {
                         const AIUnitState& o = g_aiUnits[oi];
                         if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size()) continue;
                         const PlacedInstance& op = placed[o.placedIndex];
-                        if (op.team < 0 || op.inVehicle || !IsHostile(soldier.team, op.team)) continue;
+                        if (op.team < 0 || (op.inVehicle && (SeatDeathOldToken() || !op.riderExposed)) || !IsHostile(soldier.team, op.team)) continue;
                         bool seen = false; for (int k = 0; k < th.hitN; ++k) if (th.hits[k] == (int)oi) seen = true;
                         if (seen) continue;
                         if (th.hasRot && g_playerWeaponValid)
                         {
-
                             Vector3 ea[4], ed4[4]; float el[4], ew[4]; const char* et[4];
                             const int ne = SaberThrowEdges(th, g_playerWeapon, uniqueModels, ea, ed4, el, et, ew, 4);
                             const Vector3 lo(op.position.m_X, op.position.m_Y + 0.4f, op.position.m_Z), hi(op.position.m_X, op.position.m_Y + 1.45f, op.position.m_Z);
@@ -4399,19 +4927,50 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (dx * dx + dz * dz > (0.75f + 0.4f) * (0.75f + 0.4f) || dy < -0.3f || dy > 2.2f) continue;
                         }
                         th.hits[th.hitN++] = (int)oi;
-                        std::string throwWpn = "?";
-                        {
-                            auto lit = g_unitClassLoadout.find(g_playerLoadoutClass);
-                            if (lit != g_unitClassLoadout.end())
-                                for (const std::string& sn : lit->second.slotName)
-                                    if (sn.find("sabre_throw") != std::string::npos) throwWpn = sn;
-                        }
                         checkpointf("HEROES saber throw hit AI %u for 400 (weapon \"%s\") target \"%s\" hp %.0f/%.0f", (unsigned)oi,
                                     throwWpn.c_str(), op.unitClass.c_str(), o.health, o.maxHealth);
                         PlaySaberSound("imp_weap_lightsabre_hit");
                         PlayerHitMarker(op.team, false);
                         g_damageByPlayer = true; ApplyDamageToAIUnit(oi, 400.0f, placed); g_damageByPlayer = false;
                     }
+                    if (!SaberWorldOldToken())
+                    {
+                        const Vector3 sd(th.pos.m_X - th.prevPos.m_X, th.pos.m_Y - th.prevPos.m_Y, th.pos.m_Z - th.prevPos.m_Z);
+                        const float sdl = sqrtf(sd.m_X * sd.m_X + sd.m_Y * sd.m_Y + sd.m_Z * sd.m_Z);
+                        if (sdl > 0.01f)
+                        {
+                            const WeaponStats* tw = &g_playerWeapon;
+                            for (const WeaponStats& ww : g_weaponTable) if (strcasecmp(ww.name.c_str(), throwWpn.c_str()) == 0) { tw = &ww; break; }
+                            float hd = sdl; Vector3 hpt; size_t hpIdx = SIZE_MAX;
+                            if (FireRayHitTest(th.prevPos, Vector3(sd.m_X / sdl, sd.m_Y / sdl, sd.m_Z / sdl), sdl,
+                                               uniqueModels, placed, hd, hpt, SIZE_MAX, true, &hpIdx)
+                                && hpIdx != SIZE_MAX && hpIdx < placed.size())
+                            {
+                                const PlacedInstance& wpi = placed[hpIdx];
+                                bool seen = false;
+                                int id = 0;
+                                if (wpi.isVehicle)
+                                {
+                                    int vi = -1;
+                                    for (size_t i = 0; i < g_vehicles.size(); ++i)
+                                        if (g_vehicles[i].placedIndex == hpIdx && g_vehicles[i].alive) { vi = (int)i; break; }
+                                    if (vi >= 0) { id = -(2000 + vi); for (int k = 0; k < th.hitN; ++k) if (th.hits[k] == id) seen = true; }
+                                    else id = 0;
+                                }
+                                else
+                                {
+                                    const int di = DestructibleIndexForPlaced(hpIdx);
+                                    if (di >= 0) { id = -(4000 + di); for (int k = 0; k < th.hitN; ++k) if (th.hits[k] == id) seen = true; }
+                                }
+                                if (id != 0 && !seen && th.hitN < 16)
+                                {
+                                    th.hits[th.hitN++] = id;
+                                    SaberWorldTargetHit(hpIdx, soldier.team, *tw, 400.0f, wpi, placed, true);
+                                }
+                            }
+                        }
+                    }
+                    th.prevPos = th.pos;
                     g_playerBlade.on = false;
                     g_playerBladeCount = 0;
                 }
@@ -4419,13 +4978,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else if (!uiOwnsInput)
             {
-
                 if (g_pc.st >= 0) g_pc = PlayerComboRun();
                 g_playerBlade.on = false;
                 g_playerBladeCount = 0;
                 g_saberThrow.active = false;
             }
-
             if (soldier.salvoRemaining <= 0) g_playerChargedShot = false;
             if (g_playerWeaponValid && g_playerWeapon.maxPressedTime > 0.0f && !g_playerWeapon.ordIsThrown)
             {
@@ -4451,7 +5008,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             {
                 soldier.weaponHeat -= PlayerWeapon().heatRecoverRate * deltaSec;
                 if (soldier.weaponHeat < 0.0f) soldier.weaponHeat = 0.0f;
-
                 if (soldier.overheated && soldier.weaponHeat < PlayerWeapon().heatThreshold)
                     soldier.overheated = false;
             }
@@ -4463,11 +5019,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             {
                 soldier.salvoRemaining = (wSalvoCount >= 1) ? wSalvoCount : 1;
                 soldier.salvoTimer = wInitialDelay;
-
                 if (g_playerWeaponValid && g_playerWeapon.ordIsThrown)
                 {
                     justThrew = true;
-
                     throwIsOverhand = (g_playerWeapon.ordClassLabel == "grenade" || g_playerWeapon.ordClassLabel == "sticky");
                     soldier.alertTimer = 3.0f;
                 }
@@ -4489,11 +5043,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (!unlimitedAmmo)
                     {
                         soldier.ammoInClip--;
-
                         if (soldier.weaponSlot >= 0 && (size_t)soldier.weaponSlot < soldier.slotClip.size())
                             soldier.slotClip[(size_t)soldier.weaponSlot] = soldier.ammoInClip;
                     }
-
                     if (PlayerWeapon().heatPerShot > 0.0f)
                     {
                         soldier.weaponHeat += PlayerWeapon().heatPerShot
@@ -4510,7 +5062,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (soldier.salvoRemaining <= 0)
                     {
                         soldier.fireCooldown = PlayerWeapon().shotDelay;
-
                         if (!unlimitedAmmo && soldier.ammoInClip <= 0)
                         {
                             startPlayerReload();
@@ -4521,7 +5072,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         soldier.fireCooldown = 0.0f;
                     justFired = true;
                     soldier.alertTimer = 3.0f;
-
                     if (g_playerWeaponValid)
                     {
                         const bool pgPlayed = PlaySoundClip(g_playerWeapon.fireSoundClip, 1.0f, SOUND_OWNER_PLAYER, RandomWeaponFirePitchRate());
@@ -4547,12 +5097,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (soldier.weaponSpread > pw.spreadLimit) soldier.weaponSpread = pw.spreadLimit;
 
                     const uint64_t soldFireT0 = sceKernelGetProcessTimeWide();
-
                     const float aimFovY = CurrentThirdPersonFovDeg() * 3.14159265f / 180.0f;
-
                     const Vector3 aimRayDir = GetForward(soldier.yaw, soldier.pitch);
                     float aimHitDist; Vector3 aimHitPoint;
-
                     const float aimSkip = fmaxf(0.0f, (soldier.position.m_X - camPos.m_X) * aimRayDir.m_X + (soldier.position.m_Y + 1.5f - camPos.m_Y) * aimRayDir.m_Y
                                                     + (soldier.position.m_Z - camPos.m_Z) * aimRayDir.m_Z);
                     const Vector3 aimRayOrg(camPos.m_X + aimRayDir.m_X * aimSkip, camPos.m_Y + aimRayDir.m_Y * aimSkip, camPos.m_Z + aimRayDir.m_Z * aimSkip);
@@ -4560,7 +5107,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     const bool aimHitWorld = FireRayHitTest(aimRayOrg, aimRayDir, PlayerShotReach(),
                         uniqueModels, placed, aimHitDist, aimHitPoint, SIZE_MAX, true, &aimHitPlaced);
                     if (aimHitWorld) aimHitDist += aimSkip;
-
                     static uint32_t s_aimTerrHint = 0;
                     float convergeDist = aimHitWorld ? aimHitDist : PlayerShotReach();
                     {
@@ -4574,11 +5120,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
                     Vector3 fireOrigin = soldier.position;
                     fireOrigin.m_Y += 1.6f;
-
                     if (soldierModelIndex < uniqueModels.size()
                         && uniqueModels[soldierModelIndex].hpWeaponsValid)
                     {
-
                         fireOrigin = WeaponFireWorldPos(soldier.position,
                             ModelQuatFromFacingYaw(soldier.renderBodyYaw),
                             uniqueModels[soldierModelIndex],
@@ -4586,7 +5130,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     }
                     else if (hpWeaponsFound)
                     {
-
                         const Vector4 muzzleBodyRot = ModelQuatFromFacingYaw(soldier.renderBodyYaw);
                         const Vector3 muzzleLocal = QuatRotateVector(muzzleBodyRot, hpWeaponsTransform.position);
                         fireOrigin = Vector3(
@@ -4636,7 +5179,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                     }
                     LogShotNearCommandPost(fireOrigin, fireDir, hit, hitDist, hitPoint);
-
                     if (g_turretHpDbg)
                     {
                         static int s_thp2N = 0;
@@ -4666,18 +5208,19 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
                     const int playerSalvo = (g_playerWeaponValid && PlayerWeapon().shotsPerSalvo > 1)
                         ? PlayerWeapon().shotsPerSalvo : 1;
-
                     if (g_playerWeaponValid && g_playerWeapon.isRepairType)
                     {
+                        JetRocketPlayerFire("repair", g_playerWeaponIndex, hitDist, -1);
                         PlayerRepairShot(fireOrigin, fireDir);
                     }
                     else if (g_playerWeaponValid && g_playerWeapon.guidedMissile && !GuidedOldToken())
                     {
+                        JetRocketPlayerFire("guided", g_playerWeaponIndex, hitDist, -1);
                         LaunchGuidedRocket(g_playerWeaponIndex, fireOrigin, fireDir, soldier.team, uniqueModels, placed);
                     }
                     else if (g_playerWeaponValid && g_playerWeapon.isInvisibility)
                     {
-
+                        JetRocketPlayerFire("invisibility", g_playerWeaponIndex, hitDist, -1);
                         const bool active = (soldier.stealthWeapon >= 0 || soldier.stealthArm > 0.0f);
                         if (active && g_playerWeapon.invTrigger != 2)
                         {
@@ -4688,7 +5231,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             soldier.energy -= g_playerWeapon.invInitDrain;
                             if (g_playerWeapon.invTrigger == 0)
                             {
-
                                 soldier.energy -= g_playerWeapon.invDrain;
                                 soldier.stealthWeapon = g_playerWeaponIndex;
                                 soldier.stealthOn = false;
@@ -4701,7 +5243,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 soldier.stealthWeapon = g_playerWeaponIndex;
                                 soldier.stealthOn = false;
                                 soldier.stealthPersist = 0.0f;
-
                                 soldier.stealthArm = 0.6f;
                             }
                         }
@@ -4709,6 +5250,7 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     }
                     else if (g_playerWeaponValid && g_playerWeapon.ordIsEmitter)
                     {
+                        JetRocketPlayerFire("emitter", g_playerWeaponIndex, hitDist, -1);
                         int hitTeam = -1;
                         if (FireEmitterShot(fireOrigin, fireDir, g_playerWeapon, soldier.team, SIZE_MAX, uniqueModels, placed, &hitTeam) > 0)
                             PlayerHitMarker(hitTeam, false);
@@ -4728,13 +5270,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 throwDir = Vector3(fireDir.m_X / hLen * nh, ny, fireDir.m_Z / hLen * nh);
                             }
                         }
+                        JetRocketPlayerFire("thrown", g_playerWeaponIndex, hitDist, -1);
                         SpawnRealOrdnance(fireOrigin, throwDir, g_playerWeaponIndex,
                                            true, SIZE_MAX,  0.0f);
-
                         PlayRealThrowSound();
-
                         {
-
                         }
 
                     }
@@ -4743,7 +5283,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     {
                     if (pellet > 0)
                     {
-
                         float ry = AiSpreadTri() * totalYawSpreadRad, rp = AiSpreadTri() * totalPitchSpreadRad;
                         if (pPatN) { ry += pw.patYaw[(size_t)(soldier.patIdx % pPatN)] * DEG2RAD; rp += pw.patPitch[(size_t)(soldier.patIdx % pPatN)] * DEG2RAD; soldier.patIdx = (soldier.patIdx + 1) % pPatN; }
                         fireDir = GetForward(baseFireYaw + ry, baseFirePitch + rp);
@@ -4775,7 +5314,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     {
                         hitAI = false;
                     }
-
                     size_t hitOrdIndex = (size_t)-1;
                     float ordHitDist = PlayerShotReach();
                     bool hitOrd = FireRayHitOrdnance(fireOrigin, fireDir, PlayerShotReach(), uniqueModels, hitOrdIndex, ordHitDist);
@@ -4797,7 +5335,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         HiddenBoltImpact(g_playerWeapon, Vector3(fireOrigin.m_X + fireDir.m_X * hitDist, fireOrigin.m_Y + fireDir.m_Y * hitDist, fireOrigin.m_Z + fireDir.m_Z * hitDist));
                     else if (g_playerWeaponValid && g_playerWeapon.secTracer)
                     {
-
                         static uint32_t s_playerTracerShots = 0;
                         if (hit && !g_playerWeapon.ordImpactEffect.empty()) SpawnEffect(g_playerWeapon.ordImpactEffect, hitPoint, 16);
                         if (s_playerTracerShots++ % (uint32_t)std::max(1, g_playerWeapon.secTracerPeriod) == 0)
@@ -4826,15 +5363,12 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                             g_playerWeaponValid ? g_playerWeapon.ordImpactEffect : std::string());
                         g_activeTracers.back().playerAnchor = true;
                         if (g_playerWeaponValid && !g_playerWeapon.hasExplosion) SetNewestTracerShape(g_playerWeapon);
-
                         if (!g_activeTracers.empty()) g_activeTracers.back().hitVeh = (hit && hitPlaced != SIZE_MAX) ? VehicleIndexForPlaced(hitPlaced) : -1;
-
                         if (!g_activeTracers.empty())
                             g_activeTracers.back().hitSurf = hitOrd ? 5 : (hitAI ? 4
                                 : (g_activeTracers.back().hitVeh >= 0 ? 3 : (!hit ? 0 : (hitPlaced == SIZE_MAX ? 1 : 2))));
                     }
                     if (g_playerWeaponValid && g_playerWeapon.flashRadius > 0.0f) { g_playerFlashEnd = g_flashClock + g_playerWeapon.flashLength; g_playerFlashDir = fireDir; }
-
                     {
                         static int s_psLog = 0;
                         if (s_psLog < 60)
@@ -4851,9 +5385,14 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (g_playerWeaponValid && g_playerWeapon.secIsFatRay && pellet == 0)
                         FireFatRayWave(fireOrigin, fireDir, g_playerWeapon, g_playerWeaponIndex, soldier.team, SIZE_MAX, hitDist, placed);
 
-                    if (hitAI)
+                    if (JetMarkerOldToken() && hitAI)
                     {
-
+                        if (JetRocketTrace())
+                            checkpointf("JETROCKET marker t=%.3f team=%d critical=%d source=\"%s\" stage=fire-ray",
+                                        MissionClockSec(),
+                                        (hitAIUnit < g_aiUnits.size() && g_aiUnits[hitAIUnit].placedIndex < placed.size())
+                                            ? placed[g_aiUnits[hitAIUnit].placedIndex].team : 0,
+                                        (int)aiHeadshot, g_playerWeaponValid ? g_playerWeapon.name.c_str() : "-");
                         if (hitAIUnit < g_aiUnits.size())
                         {
                             const size_t hitPlacedIdx = g_aiUnits[hitAIUnit].placedIndex;
@@ -4880,12 +5419,10 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
                     if (g_playerWeaponValid && (g_playerWeapon.hasExplosion || g_playerWeapon.ordIsThrown))
                     {
-
                         Vector3 throwDir = fireDir;
                         if (g_playerWeapon.ordIsThrown && g_playerWeapon.shotElevate > 0.0001f)
                         {
                             const float el = g_playerWeapon.shotElevate;
-
                             const float hLen = sqrtf(fireDir.m_X * fireDir.m_X + fireDir.m_Z * fireDir.m_Z);
                             if (hLen > 0.0001f)
                             {
@@ -4895,14 +5432,15 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 throwDir = Vector3(fireDir.m_X / hLen * nh, ny, fireDir.m_Z / hLen * nh);
                             }
                         }
+                        JetRocketPlayerFire("projectile", g_playerWeaponIndex, hitDist, -1);
                         SpawnRealOrdnance(fireOrigin, throwDir, g_playerWeaponIndex,
                                            true, SIZE_MAX,
                                            0.0f);
                         continue;
                     }
+                    JetRocketPlayerFire("hitscan", g_playerWeaponIndex, hitDist, -1);
                     if (hit)
                     {
-
                         const BonusDamageScope bonusScopePl(g_playerTeamForScripts);
                         const float boltVel = (g_playerWeaponValid && g_playerWeapon.boltVelocity > 0.1f)
                                             ? g_playerWeapon.boltVelocity : 300.0f;
@@ -4913,46 +5451,58 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         int hitSysTeamPlayer = 0;
                         if (hitAI)
                         {
-
                             float finalDamage = ApplyHitLocation(realDamage, aiHeadshot, true);
                             checkpointf("Fire: HIT real AI unit #%u at dist=%.1f real damage=%.1f%s",
                                 (unsigned)hitAIUnit, hitDist, finalDamage, aiHeadshot ? " (HEADSHOT x3)" : "");
                             g_damageByAi = -1; g_damageHeadshot = aiHeadshot && HitLocationMult(true, true) > 1.0f;
+                            const float jrHp0 = (hitAIUnit < g_aiUnits.size()) ? g_aiUnits[hitAIUnit].health : 0.0f;
+                            bool jrDamaged = false;
                             if (!AiDeflects(hitAIUnit, soldier.position, placed, soldier.position))
                             {
                                 const char* const savedSrc = g_damageSource;
                                 g_damageSource = PlayerWeapon().name.c_str();
                                 ApplyDamageToAIUnit(hitAIUnit, finalDamage, placed);
                                 g_damageSource = savedSrc;
+                                jrDamaged = true;
                             }
+                            if (jrDamaged && !JetMarkerOldToken())
+                            {
+                                const size_t jrPlaced = (hitAIUnit < g_aiUnits.size()) ? g_aiUnits[hitAIUnit].placedIndex : SIZE_MAX;
+                                if (jrPlaced < placed.size()) SetReticuleHitColorForTeam(placed[jrPlaced].team);
+                                if (aiHeadshot) g_reticuleCritTimer = 0.600000f;
+                                else            g_reticuleHitTimer  = 0.330000f;
+                                if (JetRocketTrace())
+                                    checkpointf("JETROCKET marker t=%.3f team=%d critical=%d source=\"%s\" stage=damage",
+                                                MissionClockSec(), (jrPlaced < placed.size()) ? placed[jrPlaced].team : 0,
+                                                (int)aiHeadshot, PlayerWeapon().name.c_str());
+                            }
+                            if (JetRocketTrace())
+                                checkpointf("JETROCKET damage t=%.3f weapon=\"%s\" ai %u hp %.0f -> %.0f (dmg %.0f)",
+                                            MissionClockSec(), PlayerWeapon().name.c_str(), (unsigned)hitAIUnit, jrHp0,
+                                            (hitAIUnit < g_aiUnits.size()) ? g_aiUnits[hitAIUnit].health : 0.0f, finalDamage);
                             g_damageByAi = -2; g_damageHeadshot = false;
                         }
                         else if (!hitOrd && (g_sysHitByPlayer = true, ApplyCriticalSystemDamage(hitPlaced, realDamage * PlayerWeapon().ordBuildingScale,
                                                                        soldier.team, "player fire", &hitPoint, &hitSysTeamPlayer) ? (g_sysHitByPlayer = false, true) : (g_sysHitByPlayer = false)))
                         {
-
                             PlayerHitMarker(hitSysTeamPlayer, false);
                         }
                         else if (!hitOrd && ApplyPlacedShieldDamage(hitPlaced, realDamage * PlayerWeapon().ordBuildingScale,
                                                                     soldier.team, "player fire"))
                         {
-
                             PlayerHitMarker(ShieldCarrierTeamForPlaced(hitPlaced, hitPlaced < placed.size() ? placed[hitPlaced].team : 0), false);
                         }
                         else if (!hitOrd && ApplyPlacedDestructibleDamage(hitPlaced, realDamage * PlayerWeapon().ordBuildingScale,
                                                                          soldier.team, "player fire", &hitSysTeamPlayer))
                         {
-
                             PlayerHitMarker(hitSysTeamPlayer, false);
                         }
                         else if (!hitOrd && VehicleIndexForPlaced(hitPlaced) >= 0)
                         {
-
                             const int hv = VehicleIndexForPlaced(hitPlaced);
                             if (g_vehicles[(size_t)hv].team != soldier.team)
                             {
                                 PlayerHitMarker(g_vehicles[(size_t)hv].team, false);
-
                                 const bool thpLog = g_turretHpDbg && g_vehicles[(size_t)hv].isTurret;
                                 float thpHp0 = 0.0f, thpMax = 0.0f;
                                 if (thpLog)
@@ -4988,15 +5538,12 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 hitDist, realDamage, PlayerWeapon().maxDamage, PlayerWeapon().finalDamage);
                         }
                     }
-
                     }
                     usSoldFire += sceKernelGetProcessTimeWide() - soldFireT0;
                 }
                 else
                 {
-
                     soldier.salvoRemaining = 0;
-
                     if (!PlayerWeaponIsUnlimited())
                     {
                         startPlayerReload();
@@ -5004,7 +5551,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     }
                 }
             }
-
             else if (triggerAccepted && !fireBlocked && !unlimitedAmmo && soldier.ammoInClip <= 0
                      && !soldier.reloading && soldier.fireCooldown <= 0.0f)
             {
@@ -5018,26 +5564,26 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             soldierIntent.gravity = GRAVITY;
             if (jumpPressed && soldier.grounded && !soldier.thrown)
             {
-
                 {
                     const Vector3 jf = GetForward(soldier.yaw, 0.0f), jr = GetRight(soldier.yaw);
-
                     const float fwdPart = soldier.velForward > 0.0f ? soldier.velForward * (soldier.isDroideka ? 1.25f : g_soldierJumpForwardSpeedFactor)
                                                                     : soldier.velForward * (soldier.isDroideka ? 1.0f : g_soldierJumpStrafeSpeedFactor);
                     const float sidePart = soldier.velStrafe * (soldier.isDroideka ? 1.0f : g_soldierJumpStrafeSpeedFactor);
                     soldier.jumpVelX = jf.m_X * fwdPart + jr.m_X * sidePart;
                     soldier.jumpVelZ = jf.m_Z * fwdPart + jr.m_Z * sidePart;
                     soldier.jumpLocked = true;
-
                     s_playerJumpStickFwd = moveY;
                     s_playerJumpStickSide = -moveX;
+                    s_playerJumpVelFwd = fwdPart;
+                    s_playerJumpVelSide = sidePart;
+                    s_playerJumpLogged = false;
                 }
                 soldierIntent.jump = true;
                 soldierIntent.jumpImpulse = sqrtf((soldier.isDroideka ? 1.27f : PlayerJumpHeight()) * 2.0f * GRAVITY);
+                s_playerJumpVelUp = soldierIntent.jumpImpulse;
                 soldier.energy -= g_soldierEnergyCostJump;
                 if (soldier.energy < 0.0f) soldier.energy = 0.0f;
             }
-
             if (soldier.thrown && soldier.thrownPhase == 1 && !UiPausesGame()) soldier.thrownTimer += deltaSec;
             if (soldier.thrown && soldier.thrownPhase >= 2 && !soldier.dying && !UiPausesGame())
             {
@@ -5046,11 +5592,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 else if (soldier.thrownPhase == 3 && soldier.thrownTimer >= ThrownGetupSec(soldier.thrownFront))
                 {
                     soldier.thrown = false; soldier.thrownPhase = 0; soldier.thrownTimer = 0.0f;
-
                     if (!PlayerWeaponIsUnlimited() && soldier.ammoInClip <= 0) startPlayerReload();
                 }
             }
-
             bool jetIgnitedNow = false;
             {
                 auto jlit = g_unitClassLoadout.find(soldier.loadoutClass);
@@ -5072,10 +5616,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         soldier.jumpVelZ = jf.m_Z * soldier.velForward + jr.m_Z * soldier.velStrafe;
                         soldier.jumpLocked = true;
                     }
-
                     if (jlo->jetPush <= 0.0f)
                     {
-
                         const float jj = jlo->jetJump * GRAVITY / 20.0f;
                         const float elev = fminf(1.4f, fmaxf(0.785f, soldier.pitch + 0.785f));
                         const Vector3 jf = GetForward(soldier.yaw, 0.0f);
@@ -5090,7 +5632,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         checkpointf("CTFCARRIER jet: ignition ACCEPTED while carrying - OLD RULE (carjumpold)");
                     if (jlo == nullptr || !jlo->jetSndOn.empty() || JetSndOldToken()) PlayPlayerJetSound(JET_SOUND_ON);
                 }
-
                 else if (soldier.jetting && (jumpPressed || soldier.jetFuel <= 0.0f))
                     soldier.jetting = false;
                 static bool s_wasJetting = false;
@@ -5101,18 +5642,64 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (!jlo->jetEffect.empty() && !soldier.dying)
                     {
                         const Vector3 bf = GetForward(soldier.bodyYaw, 0.0f);
-                        JetFxKeep(0x03FFFFFFu, Vector3(soldier.position.m_X - bf.m_X * 0.25f, soldier.position.m_Y + 1.3f, soldier.position.m_Z - bf.m_Z * 0.25f), jlo->jetEffect.c_str());
+                        Vector3 fx = Vector3(soldier.position.m_X - bf.m_X * 0.25f, soldier.position.m_Y + 1.3f, soldier.position.m_Z - bf.m_Z * 0.25f);
+                        bool boned = false;
+                        float jb[9] = { 1,0,0, 0,1,0, 0,0,1 };
+                        bool jbHave = false;
+                        if (!SaberTokenRead("thrustold") && soldierModelIndex < uniqueModels.size())
+                        {
+                            BoneWorldTransform rb;
+                            if (AttachRibcageBone(uniqueModels[soldierModelIndex], rb))
+                            {
+                                static const bool s_thrustBasisOld = SaberTokenRead("thrustbasisold");
+                                const Vector4 bodyQ = ModelQuatFromFacingYaw(s_thrustBasisOld ? soldier.bodyYaw : soldier.renderBodyYaw);
+                                const Vector3 o = QuatRotateVector(bodyQ, rb.position);
+                                fx = Vector3(soldier.position.m_X + o.m_X, soldier.position.m_Y + o.m_Y, soldier.position.m_Z + o.m_Z);
+                                boned = true;
+                                if (!s_thrustBasisOld && !g_jetpackBasisOff)
+                                {
+                                    const Vector4 packQ = QuatMultiply(bodyQ, rb.rotation);
+                                    float m[16]; QuatToMatrix(packQ, m);
+                                    jb[0] = m[0]; jb[1] = m[1]; jb[2] = m[2];
+                                    jb[3] = m[4]; jb[4] = m[5]; jb[5] = m[6];
+                                    jb[6] = m[8]; jb[7] = m[9]; jb[8] = m[10];
+                                    jbHave = true;
+                                }
+                            }
+                        }
+                        if (SaberTokenRead("attachdbg"))
+                        {
+                            static float s_tx = 0.0f; s_tx += deltaSec;
+                            if (s_tx >= 1.0f)
+                            {
+                                s_tx = 0.0f;
+                                const Vector3 ex = jbHave ? Vector3(-jb[0], -jb[1], -jb[2]) : Vector3(-1.0f, 0.0f, 0.0f);
+                                const float exDown = 57.2958f * acosf(fmaxf(-1.0f, fminf(1.0f, -ex.m_Y)));
+                                const float ox = -0.24f, oy = -0.21f, oz = 0.15f;
+                                const Vector3 eo = jbHave ? Vector3(jb[0] * ox + jb[3] * oy + jb[6] * oz,
+                                                                    jb[1] * ox + jb[4] * oy + jb[7] * oz,
+                                                                    jb[2] * ox + jb[5] * oy + jb[8] * oz)
+                                                          : Vector3(ox, oy, oz);
+                                const float offDist = sqrtf((eo.m_X - ox) * (eo.m_X - ox) + (eo.m_Y - oy) * (eo.m_Y - oy) + (eo.m_Z - oz) * (eo.m_Z - oz));
+                                checkpointf("ATTACH thrust: body %u bone path %d basis %d at (%.2f,%.2f,%.2f) vs soldier (%.2f,%.2f,%.2f) | dheight %+.2f m back %+.2f m | old point (%.2f,%.2f,%.2f) | exhaust dir (%.2f,%.2f,%.2f) %.1f deg from down | emitter offset (%.2f,%.2f,%.2f) %.2f m from the world-axis one",
+                                            (unsigned)soldierModelIndex, (int)boned, (int)jbHave, fx.m_X, fx.m_Y, fx.m_Z,
+                                            soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                            fx.m_Y - soldier.position.m_Y,
+                                            -((fx.m_X - soldier.position.m_X) * bf.m_X + (fx.m_Z - soldier.position.m_Z) * bf.m_Z),
+                                            soldier.position.m_X - bf.m_X * 0.25f, soldier.position.m_Y + 1.3f, soldier.position.m_Z - bf.m_Z * 0.25f,
+                                            ex.m_X, ex.m_Y, ex.m_Z, exDown, eo.m_X, eo.m_Y, eo.m_Z, offDist);
+                            }
+                        }
+                        JetFxKeep(0x03FFFFFFu, fx, jlo->jetEffect.c_str(), jbHave ? jb : nullptr);
                     }
                     if (UiPausesGame()) StopPlayerJetEngine();
                     else if (!jlo->jetSndEngine.empty() || JetSndOldToken()) PlayPlayerJetSound(JET_SOUND_ENGINE);
-
                     if (!jlo->jetHover || JetHoverOldRule())
                         soldierIntent.jetLift = jlo->jetPush;
                     if (!paused) soldier.jetFuel = fmaxf(0.0f, soldier.jetFuel - jlo->jetFuelCost * deltaSec);
                 }
                 else if (jlo != nullptr && !paused)
                     soldier.jetFuel = fminf(1.0f, soldier.jetFuel + jlo->jetFuelRecharge * deltaSec);
-
                 if (jlo != nullptr && !soldier.dying && !soldier.grounded && !soldier.jetting && jumpPressed && !soldierIntent.jump
                     && soldier.jetFuel >= jlo->jetFuelMin && CtfPlayerCarriesFlag() && !CtfCarrierJetOldToken())
                     checkpointf("CTFCARRIER jet: ignition REFUSED - the player carries a flag (T1d EntitySoldier::JetJump 0x004eddb0)");
@@ -5128,7 +5715,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         (int)soldier.grounded, (int)soldier.jetting, soldier.velY, soldier.position.m_Y,
                         soldier.jetFuel, soldier.health, (int)soldier.jumpLocked, soldier.lastImpactSpeed);
                 }
-
                 static float s_jetBurnLog = 0.0f;
                 if (soldier.jetting)
                 {
@@ -5146,7 +5732,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 else s_jetBurnLog = 0.0f;
             }
             {
-
                 auto flit = g_unitClassLoadout.find(soldier.loadoutClass);
                 const UnitLoadout* flo = (flit != g_unitClassLoadout.end() && flit->second.hasForceJump) ? &flit->second : nullptr;
                 if (flo != nullptr && !soldier.dying && !soldier.grounded && !soldier.rolling && !soldier.thrown
@@ -5171,29 +5756,23 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 ? Vector3(soldier.rollDirX, 0.0f, soldier.rollDirZ)
                 : GetForward(soldier.yaw, 0.0f);
             const Vector3 moveRgt = GetRight(soldier.yaw);
-
             {
-
                 float landScale = 1.0f;
                 if (soldier.landSlowTimer > 0.0f)
                 {
                     if (!UiPausesGame()) soldier.landSlowTimer -= deltaSec;
                     if (soldier.landSlowTimer < 0.0f) soldier.landSlowTimer = 0.0f;
-
                     const float t01 = (soldier.landSlowTotal > 0.001f)
                                     ? (1.0f - soldier.landSlowTimer / soldier.landSlowTotal) : 1.0f;
                     const float floorScale = soldier.landHard ? 0.35f : 0.7f;
                     landScale = floorScale + (1.0f - floorScale) * t01;
                 }
-
                 const float pauseScale = UiPausesGame() ? 0.0f : 1.0f;
-
                 if (soldier.jumpLocked)
                 {
                     if (soldier.grounded && !soldierIntent.jump)
                     {
                         soldier.jumpLocked = false;
-
                         float carried = sqrtf(soldier.jumpVelX * soldier.jumpVelX + soldier.jumpVelZ * soldier.jumpVelZ);
                         const float landCap = PlayerMaxSpeed();
                         if (carried > landCap && carried > 0.0001f)
@@ -5208,10 +5787,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     else if (!UiPausesGame())
                     {
                         const ControlSpeedRow& jrow = GetControlSpeedRow("jump");
-
                         const UnitLoadout* jlo2 = nullptr;
                         if (soldier.jetting) { auto jl = g_unitClassLoadout.find(soldier.loadoutClass); if (jl != g_unitClassLoadout.end()) jlo2 = &jl->second; }
-
                         if (jlo2 && jlo2->jetHover && !jetIgnitedNow && !JetHoverOldRule())
                         {
                             const float decay = expf(-2.0f * deltaSec);
@@ -5247,7 +5824,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                         else if (jlo2 && jlo2->jetPush <= 0.0f)
                         {
-
                             const float sx = moveRgt.m_X * moveX + moveFwd.m_X * moveY, sz = moveRgt.m_Z * moveX + moveFwd.m_Z * moveY;
                             const float sl = sqrtf(sx * sx + sz * sz);
                             if (sl > 0.05f)
@@ -5262,7 +5838,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                         else
                         {
-
                         const float sF = jlo2 ? PlayerMaxSpeed() * jlo2->jetThrust : PlayerMaxSpeed();
                         const float sS = jlo2 ? PlayerMaxSpeed() * jlo2->jetStrafe : PlayerMaxSpeed();
                         const float wantX = moveRgt.m_X * moveX * sS + moveFwd.m_X * moveY * sF;
@@ -5280,7 +5855,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     : (moveFwd.m_Z * soldier.velForward + moveRgt.m_Z * soldier.velStrafe) * deltaSec * landScale * pauseScale;
                 const float MAX_SUBSTEP = 0.2f;
                 const float travel = sqrtf(stepDX * stepDX + stepDZ * stepDZ);
-
                 int subSteps = (int)ceilf(travel / MAX_SUBSTEP);
                 if (subSteps < 1) subSteps = 1;
                 if (subSteps > 8) subSteps = 8;
@@ -5292,13 +5866,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 g_rscPlayerTravel = travel;
                 for (int ss = 0; ss < subSteps; ++ss)
                 {
-
                     const Vector3 subStart = soldier.position;
                     soldier.position.m_X += stepDX * invSteps;
                     soldier.position.m_Z += stepDZ * invSteps;
                     if (g_retailSoldierCollision)
                     {
-
                         EnsureRetailWorld(uniqueModels, placed, terrainData);
                         rsc::Body b;
                         b.pos = rsc::V3(soldier.position.m_X, subStart.m_Y, soldier.position.m_Z);
@@ -5306,8 +5878,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (soldier.grounded && soldier.groundNormal.m_Y > 0.05f)
                             b.pos.y += -(soldier.groundNormal.m_X * sdx + soldier.groundNormal.m_Z * sdz) / soldier.groundNormal.m_Y;
                         b.vel = rsc::V3(sdx, 0.0f, sdz);
+                        b.airRise = soldier.jetting || !soldier.grounded;
                         const Vector3 f = GetForward(soldier.yaw, 0.0f);
-                        rsc::ResolveContacts(g_rscWorld, b, f.m_X, f.m_Z, ClassCollisionRootScale(soldier.loadoutClass), nullptr, nullptr, 4, soldier.crouching);
+                        rsc::ResolveContacts(g_rscWorld, b, f.m_X, f.m_Z, ClassCollisionRootScale(soldier.loadoutClass), nullptr, nullptr, 4, soldier.crouching, g_playerVehicle);
                         if (b.grounded) { g_rscPlayerStepGround = true; g_rscPlayerStepN = b.groundN; }
                         soldier.position = Vector3(b.pos.x, b.pos.y, b.pos.z);
                         const float keepY = soldier.position.m_Y;
@@ -5322,7 +5895,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     ResolveSoldierCollisionZero(soldier.position, subStart, uniqueModels, placed);
                     g_pmt.resolverLift += soldier.position.m_Y - preResY;
                     g_pmt.antiLock += g_resolveAntiLock;
-
                     soldier.position.m_Y = preResY;
                     if (g_resolveHits > 0 && g_pmt.resolverHits == 0) g_pmt.firstN = g_resolveFirstN;
                     g_pmt.resolverHits += g_resolveHits;
@@ -5330,7 +5902,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
                     {
                         const float TERRAIN_WALL_RISE = 1.0f;
-
                         auto terrainWall = [&](float wx, float wz) -> bool {
                             float ty = 0.0f; Vector3 tn; uint32_t th = soldierTerrainHint;
                             if (!GetTerrainHeightAt(terrainData, wx, wz, ty, tn, th)
@@ -5356,7 +5927,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 {
                     const float gdx = soldier.position.m_X - hStartX, gdz = soldier.position.m_Z - hStartZ;
                     g_pmt.gotTravel = sqrtf(gdx * gdx + gdz * gdz);
-
                     if (soldier.jumpLocked && travel > 0.001f && g_pmt.gotTravel < travel * 0.9f)
                     {
                         float bx = stepDX - gdx, bz = stepDZ - gdz;
@@ -5373,7 +5943,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 usCollision += collElapsed;
                 usSoldColl += collElapsed;
             }
-
             g_playerBlastPos = soldier.position;
             g_playerBlastPosValid = !soldier.dying && !UiSpawnFlowActive();
             g_playerTeam = soldier.team;
@@ -5388,12 +5957,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             if (g_playerBlastPushPending.m_X != 0.0f || g_playerBlastPushPending.m_Y != 0.0f
                 || g_playerBlastPushPending.m_Z != 0.0f)
             {
-
                 soldier.flingVelX += g_playerBlastPushPending.m_X;
                 soldier.flingVelZ += g_playerBlastPushPending.m_Z;
-
                 soldierIntent.pushImpulse = g_playerBlastPushPending;
-
                 if (PushThrows(g_playerBlastPushPending.m_X, g_playerBlastPushPending.m_Y, g_playerBlastPushPending.m_Z) && !soldier.isDroideka)
                 {
                     const Vector3 pf = GetForward(soldier.yaw, 0.0f);
@@ -5430,18 +5996,14 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 g_knockMax = fmaxf(g_knockT < 0.01f ? 0.0f : g_knockMax, sqrtf(kx * kx + kz * kz));
                 if (g_knockT >= 2.0f) { g_knockOn = false; checkpointf("KNOCKTRACE player moved %.2f m in 2 s (max up %.2f)", g_knockMax, g_knockUp); g_knockMax = 0.0f; }
             }
-
             if (soldier.thrown && soldier.thrownPhase == 1 && soldier.grounded && !soldier.dying && !TumbleRollOldToken()
                 && ((soldier.thrownTimer > 0.5f && soldier.flingVelX * soldier.flingVelX + soldier.flingVelZ * soldier.flingVelZ < 16.0f) || soldier.thrownTimer >= 0.75f))
             { soldier.thrownPhase = 2; soldier.thrownTimer = 0.0f; }
-
             if (!UiPausesGame() && (soldier.flingVelX != 0.0f || soldier.flingVelZ != 0.0f))
             {
                 soldier.position.m_X += soldier.flingVelX * deltaSec;
                 soldier.position.m_Z += soldier.flingVelZ * deltaSec;
-
                 ResolveSoldierCollision(soldier.position, soldier.position.m_Y + 0.3f, soldier.position.m_Y + 1.8f, uniqueModels, placed);
-
                 const float k = fmaxf(0.0f, 1.0f - deltaSec * (soldier.grounded ? ((soldier.thrown && !TumbleRollOldToken()) ? 2.5f : 5.0f) : 2.0f));
                 soldier.flingVelX *= k; soldier.flingVelZ *= k;
                 if (soldier.flingVelX * soldier.flingVelX + soldier.flingVelZ * soldier.flingVelZ < 0.01f) soldier.flingVelX = soldier.flingVelZ = 0.0f;
@@ -5453,7 +6015,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     uniqueModels, placed, terrainData, soldierTerrainHint);
                 if (vr.fallDamage > 0.0f)
                 {
-
                     float fallScale = 1.0f;
                     auto csIt = g_unitClassLoadout.find(soldier.loadoutClass);
                     if (csIt != g_unitClassLoadout.end()) fallScale = csIt->second.collisionScale;
@@ -5462,14 +6023,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                      soldier.loadoutClass.c_str(), vr.fallDamage, soldier.lastImpactSpeed);
                 }
                 if (vr.recoveredFromVoid) g_aiDiagLostBelowWorld++;
-
                 if (g_vehAvoidDbg && g_playerVehicle < 0 && !soldier.dying) VehAvoidPlayerSample(soldier.position, soldier.loadoutClass, soldier.crouching, deltaSec, placed);
-
                 {
                     static float s_pmtClock = 0.0f; static uint32_t s_pmtLines = 0;
                     s_pmtClock += deltaSec;
                     const bool moving = g_pmt.reqTravel > 0.001f || !soldier.grounded;
-
                     static const bool kPlayerMoveTrace = getenv("SWBF2_PMTRACE") != nullptr;
                     if (kPlayerMoveTrace && moving && !soldier.dying && s_pmtClock >= 0.1f && s_pmtLines < 6000)
                     {
@@ -5494,7 +6052,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             const bool isMoving = (fabsf(moveX) > 0.02f || fabsf(moveY) > 0.02f);
 
             const bool aimLocked = (fireHeldNow || soldier.alertTimer > 0.0f) && !soldier.rolling;
-
             if (soldier.haveMoveDir && soldier.baseIsMoving)
             {
                 const float a = fabsf(soldier.moveRelAngle);
@@ -5515,7 +6072,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (firingLegTurn >  LEG_TURN_LIMIT) firingLegTurn =  LEG_TURN_LIMIT;
                 if (firingLegTurn < -LEG_TURN_LIMIT) firingLegTurn = -LEG_TURN_LIMIT;
             }
-
             if (soldier.isDroideka)
             {
                 const float spd2 = soldier.velForward * soldier.velForward + soldier.velStrafe * soldier.velStrafe;
@@ -5527,7 +6083,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 else if (soldier.dekaLoco == 0)
                 {
-
                     float want = soldier.yaw;
                     const float sm = sqrtf(moveX * moveX + moveY * moveY);
                     if (!fireHeldNow && sm > 0.2f)
@@ -5571,7 +6126,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 soldier.turnTimer = 0.0f;
                 soldier.inStrafeMode = false;
             }
-
             else if (aimLocked && isMoving)
             {
                 soldier.bodyYaw = soldier.yaw + firingLegTurn;
@@ -5580,7 +6134,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else if (isMoving)
             {
-
                 const float turnFactor = csRow.turn;
                 const float localX = moveX * turnFactor;
                 const float localZ = moveY;
@@ -5611,7 +6164,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else
             {
-
                 const float TURN_TIME = 0.2f;
                 if (soldier.turnTimer > 0.0f)
                 {
@@ -5623,7 +6175,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 else
                 {
                     float diff = AngleDiff(soldier.bodyYaw, soldier.yaw);
-
                     const float TURN_START_NEG = -40.0f * 3.14159265f / 180.0f;
                     const float TURN_START_POS = (aimLocked ? 55.0f : 60.0f) * 3.14159265f / 180.0f;
                     if (diff < TURN_START_NEG || diff > TURN_START_POS)
@@ -5638,7 +6189,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
             {
                 float diff = AngleDiff(soldier.renderBodyYaw, soldier.bodyYaw);
-
                 const float MAX_VISUAL_TURN_RATE = soldier.grounded ? 3.14159265f / 0.2f : 3.14159265f / 0.6f;
                 float maxStep = MAX_VISUAL_TURN_RATE * deltaSec;
                 if (diff > maxStep) diff = maxStep;
@@ -5648,7 +6198,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
             const float inputMag = sqrtf(moveX * moveX + moveY * moveY);
             float walk = (inputMag > 1.0f) ? 1.0f : inputMag;
-
             if (moveY < 0.0f) walk = -walk;
 
             soldier.baseIsMoving = (fabsf(walk) > 0.2f) || soldier.sprinting;
@@ -5674,7 +6223,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (dbgAcc >= 1.0f && soldier.baseIsMoving)
                 {
                     dbgAcc = 0.0f;
-
                     const float bodyRel = AngleDiff(soldier.yaw, soldier.bodyYaw) * 57.2957795f;
                     if (kDiagVerbose) checkpointf("M187 strafe: firing=%d walk=%+.2f moving=%d bodyYawOffset=%+.1fdeg pitch=%+.2f layer1=%d scope=%d",
                          (int)fireHeldNow, walk, (int)soldier.baseIsMoving, bodyRel,
@@ -5699,7 +6247,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
             if (soldier.thrown && soldier.thrownPhase >= 1 && !(soldier.dying && soldier.grounded))
             {
-
                 selCat = ACAT_ACTION;
                 selName = ThrownAnimName(soldier.dying ? 1 : soldier.thrownPhase, soldier.thrownFront, soldier.thrownDir, false,
                                          soldier.thrownPhase <= 1 ? soldier.thrownTimer : 0.0f);
@@ -5707,35 +6254,29 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else if (soldier.dying)
             {
-
                 wantAnim = soldier.deathAnim;
                 wantBank = g_soldierAnimBank0;
-
                 selCat = ACAT_ACTION;
                 selName = soldier.deathAnimName;
             }
             else if (soldier.rolling)
             {
-
                 wantAnim = ANIM_DIVE_FORWARD;
                 wantBank = g_soldierAnimBank1;
                 selCat = ACAT_ACTION; selName = "diveforward";
             }
             else if (soldier.thrown && !soldier.grounded)
             {
-
                 selCat = ACAT_ACTION; selName = "thrown_flail";
                 wantBank = g_soldierAnimBank1;
             }
             else if (!soldier.grounded)
             {
-
                 if (soldier.airState != 1 && soldier.airState != 2)
                 {
                     soldier.airState = (soldier.velY > 0.0f) ? 1 : 2;
                     soldier.airClock = 0.0f;
                 }
-
                 const char* jumpClip = "jump";
                 if (!JumpDirOldToken())
                 {
@@ -5745,14 +6286,16 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (jl.valid) jumpClip = jw;
                 }
                 {
-                    static bool s_jumpLogged = false;
-                    if (soldier.airState == 1 && !s_jumpLogged)
+                    if (soldier.airState == 1 && !s_playerJumpLogged)
                     {
-                        s_jumpLogged = true;
-                        checkpointf("JEDIFLIP take-off clip \"%s\" stick f/s %.2f/%.2f old \"jump\"",
-                                    jumpClip, s_playerJumpStickFwd, s_playerJumpStickSide);
+                        s_playerJumpLogged = true;
+                        const char* vclip = VelocityJumpClipName(s_playerJumpVelFwd, -s_playerJumpVelSide);
+                        checkpointf("JEDIFLIP take-off clip \"%s\"%s velrule \"%s\" stick f/s %.2f/%.2f vel up/fwd/side %.2f/%.2f/%.2f ground %.2f m/s",
+                                    jumpClip, (strcmp(jumpClip, DirectionalJumpClipName(s_playerJumpStickFwd, s_playerJumpStickSide)) != 0) ? " (unresolved)" : "",
+                                    vclip, s_playerJumpStickFwd, s_playerJumpStickSide,
+                                    s_playerJumpVelUp, s_playerJumpVelFwd, s_playerJumpVelSide,
+                                    sqrtf(s_playerJumpVelFwd * s_playerJumpVelFwd + s_playerJumpVelSide * s_playerJumpVelSide));
                     }
-                    else if (soldier.airState != 1) s_jumpLogged = false;
                 }
                 if (soldier.airState == 1)
                 {
@@ -5774,7 +6317,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else if (soldier.airState == 3)
             {
-
                 selCat = ACAT_ACTION; selName = soldier.landHard ? "landhard" : "landsoft";
                 const ResolvedAnim& lr = ResolveSoldierAnimCached(
                     ACAT_ACTION, playerAnimChar.c_str(), playerAnimWt,
@@ -5785,7 +6327,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else if (soldier.crouching)
             {
-
                 if (walk > 0.15f)       { wantAnim = ANIM_CROUCH_WALK_FWD; selName = "walkforward"; }
                 else if (walk < -0.15f) { wantAnim = ANIM_CROUCH_WALK_BWD; selName = "walkbackward"; }
                 else                    { wantAnim = ANIM_CROUCH_IDLE;     selName = "idle_emote"; }
@@ -5800,7 +6341,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else if (fabsf(walk) > 0.2f)
             {
-
                 const float sectorRel = soldier.moveRelAngle;
                 const float absSector = fabsf(sectorRel);
                 const float mag = fabsf(walk);
@@ -5817,13 +6357,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 else if (soldier.backpedal)
                 {
                     (void)DEG135;
-
                     selName  = "runbackward";
                     wantAnim = ANIM_RUN_BWD;
                 }
                 else
                 {
-
                     selName  = (mag > 0.75f) ? "runforward" : "walkforward";
                     wantAnim = (mag > 0.75f) ? ANIM_RUN_FWD : ANIM_WALK_FWD;
                 }
@@ -5865,13 +6403,10 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     }
                 }
             }
-
             {
-
                 AnimPosture selPosture = soldier.crouching ? AP_CROUCH : AP_STAND;
                 if (soldier.alertTimer > 0.0f)
                     selPosture = soldier.crouching ? AP_CROUCHALERT : AP_STANDALERT;
-
                 std::string comboAnimName;
                 ResolvedAnim comboUpperAnim;
                 const combo::State* cst = (g_playerWeaponValid && g_pc.st >= 0
@@ -5879,7 +6414,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (g_pc.st >= 0 && !g_pc.anim.empty() && !soldier.dying)
                 {
                     MeleeSplitAnim(g_pc.anim, selPosture, comboAnimName);
-
                     if (cst != nullptr && !cst->animUpper.empty())
                     {
                         AnimPosture up = selPosture; std::string un;
@@ -5900,7 +6434,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     const bool comboMoving = !g_pc.move && (fabsf(soldier.velForward) > 0.3f || fabsf(soldier.velStrafe) > 0.3f);
                     if (comboMoving && !comboUpperAnim.valid)
                     {
-
                         const LayeredAnim& cla = ResolveSoldierAnimForCharacter(ACAT_WEAPON, playerAnimChar.c_str(), playerAnimWt,
                             selPosture, comboAnimName.c_str());
                         if (cla.valid) comboUpperAnim = cla.upper.valid ? cla.upper : cla.base;
@@ -5934,7 +6467,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 const std::string playerCharType = playerAnimChar;
                 const LayeredAnim& la = ResolveSoldierAnimForCharacter(
                     selCat, playerCharType.empty() ? nullptr : playerCharType.c_str(), selWeaponType, selPosture, selName);
-
                 {
                     static std::set<uint64_t> seenStates;
                     uint64_t k = (uint64_t)CRC::CalcLowerCRC(selName) * 131u
@@ -5945,7 +6477,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         const char* sc = !la.valid ? "-"
                                        : (la.base.scope == AS_UPPER ? "upper"
                                        : (la.base.scope == AS_LOWER ? "lower" : "full"));
-
                         checkpointf("M163 state %-8s %-11s %-22s -> %s base=%s upper=%d frames=%u blend=%.2f",
                              kAnimWeaponName[selWeaponType], kAnimPostureName[selPosture], selName,
                              (la.valid && la.base.valid) ? "OK " : "MISS", sc,
@@ -5956,6 +6487,14 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 {
                     wantAnim = la.base.crc;
                     wantBank = la.base.bank;
+                    if (ArmPoseDbg() || g_playerGunDbg)
+                    {
+                        g_pgBankName = la.base.bank ? la.base.bank->GetName().Buffer() : "?";
+                        g_pgStateName = (selName != nullptr) ? selName : "-";
+                        g_pgCat = (int)selCat; g_pgPosture = (int)selPosture; g_pgWt = selWeaponType;
+                        g_pgScope = (int)la.base.scope; g_pgCrc = (unsigned)la.base.crc;
+                        g_pgFrames = la.base.frames; g_pgBlend = la.base.blendTime;
+                    }
                     soldier.baseBlendTime = la.base.blendTime;
                     soldier.baseLoop = la.base.loop;
                     soldier.baseLoopValid = true;
@@ -5968,14 +6507,12 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     soldier.baseBlendTime = 0.0f;
                     soldier.baseLoopValid = false;
                 }
-
                 g_comboClipCrc = 0;
                 if (cst != nullptr && !g_pc.anim.empty() && !soldier.dying)
                 {
                     if (comboUpperAnim.valid) g_comboClipCrc = comboUpperAnim.crc;
                     else if (la.valid && la.base.valid && selName != nullptr && comboAnimName == selName) g_comboClipCrc = la.base.crc;
                 }
-
                 if (cst != nullptr && !g_pc.anim.empty() && !comboUpperAnim.valid)
                 {
                     soldier.baseBlendTime = cst->blendIn;
@@ -5983,7 +6520,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     soldier.baseLoopValid = true;
                 }
                 {
-
                     static int s_lastComboSt = -2;
                     if (g_pc.st != s_lastComboSt)
                     {
@@ -5996,11 +6532,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 if (g_pc.restartPending)
                 {
-
                     soldier.animClockSec = 0.0f;
                     soldier.moveUpperChannel.anim = 0;
                 }
-
                 if (comboUpperAnim.valid)
                 {
                     soldier.moveUpperResolved = comboUpperAnim;
@@ -6012,7 +6546,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             if (soldier.alertTimer < 0.0f) soldier.alertTimer = 0.0f;
 
             {
-
                 const CRCChecksum wantUpper = soldier.moveUpperActive ? soldier.moveUpperResolved.crc : 0;
                 if (wantUpper != 0)
                 {
@@ -6020,11 +6553,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     {
                         soldier.moveUpperChannel.anim = wantUpper;
                         soldier.moveUpperChannel.bank = soldier.moveUpperResolved.bank;
-
                         const bool takingOverFromBase = (g_comboClipCrc != 0 && wantUpper == g_comboClipCrc
                                                          && soldier.currentAnim == wantUpper && !ComboAnimClockOldToken());
                         soldier.moveUpperChannel.clockSec = takingOverFromBase ? soldier.animClockSec + deltaSec : 0.0f;
-
                         soldier.moveUpperChannel.blend = takingOverFromBase ? 1.0f : 0.0f;
                         soldier.moveUpperChannel.rawSample = (g_comboClipCrc != 0 && wantUpper == g_comboClipCrc
                                                              && !ComboRawSampleOldToken());
@@ -6035,7 +6566,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
                 else
                 {
-
                     soldier.moveUpperChannel.targetBlend = 0.0f;
                 }
             }
@@ -6043,17 +6573,14 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             if (soldier.isDroideka && g_droidekaAnimBank != nullptr)
             {
                 const float spd = sqrtf(soldier.velForward * soldier.velForward + soldier.velStrafe * soldier.velStrafe);
-
                 (void)spd;
                 const bool moving = (fabsf(moveX) > 0.1f || fabsf(moveY) > 0.1f) && soldier.dekaLoco == 0 && !soldier.dying;
-
                 {
                     static const CRCChecksum kStep[6] = { ANIM_DROIDEKA_IDLE, ANIM_DROIDEKA_IDLE_TO_L, ANIM_DROIDEKA_WALK,
                                                           ANIM_DROIDEKA_WALK_R_L, ANIM_DROIDEKA_L_TO_IDLE, ANIM_DROIDEKA_R_TO_IDLE };
                     int& st = soldier.dekaStep;
                     uint32_t nf = 0, nb = 0;
                     const bool onClip = (st > 0 && soldier.currentAnim == kStep[st]);
-
                     const bool ended = onClip && g_droidekaAnimBank->GetAnimationMetadata(kStep[st], nf, nb) && nf > 0
                                        && soldier.animClockSec >= ((float)nf - 1.0f) / ANIM_FPS;
                     const int stBefore = st;
@@ -6077,7 +6604,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                         sqrtf(moveX * moveX + moveY * moveY), soldier.animClockSec);
                     }
                     soldier.baseBlendTime = (st >= 2) ? 0.05f : 0.15f;
-
                     const CRCChecksum turnClip = soldier.dekaTurn == 1 ? ANIM_DROIDEKA_TURNLEFT : ANIM_DROIDEKA_TURNRIGHT;
                     const bool turnEnded = soldier.dekaTurn != 0 && soldier.currentAnim == turnClip
                                            && g_droidekaAnimBank->GetAnimationMetadata(turnClip, nf, nb) && nf > 0
@@ -6085,7 +6611,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     const int heldTurn = (lookX > 0.2f) ? 1 : (lookX < -0.2f) ? 2 : 0;
                     if (turnEnded && st == 0 && soldier.dekaLoco == 0 && !soldier.dying && heldTurn == soldier.dekaTurn)
                         g_pc.restartPending = true;
-
                     else if (st != 0 || soldier.dekaLoco != 0 || soldier.dying || turnEnded) soldier.dekaTurn = 0;
                     else if (soldier.dekaTurn == 0 && soldier.currentAnim != ANIM_DROIDEKA_TURNLEFT && soldier.currentAnim != ANIM_DROIDEKA_TURNRIGHT)
                         soldier.dekaTurn = (lookX > 0.2f) ? 1 : (lookX < -0.2f) ? 2 : 0;
@@ -6116,7 +6641,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             if (wantAnim != soldier.currentAnim || g_pc.restartPending)
             {
                 soldier.currentAnim = wantAnim;
-
                 soldier.animClockSec = (g_comboClipCrc != 0 && wantAnim == g_comboClipCrc
                                         && soldier.moveUpperChannel.active && soldier.moveUpperChannel.anim == wantAnim
                                         && !ComboAnimClockOldToken())
@@ -6127,7 +6651,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             }
             else
             {
-
                 if (!UiPausesGame())
                 {
                     const float ballSpd = sqrtf(soldier.velForward * soldier.velForward + soldier.velStrafe * soldier.velStrafe);
@@ -6137,17 +6660,14 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     if (!ballStill) soldier.animClockSec += deltaSec;
                 }
             }
-
             if (soldier.isDroideka && !UiPausesGame() && (soldier.dekaLoco == 1 || soldier.dekaLoco == 3))
             {
                 const float clipSec = (soldier.dekaLoco == 1) ? REAL_DROIDEKA_FOLD_TIME : REAL_DROIDEKA_UNFOLD_TIME;
                 const float odfSec  = (soldier.dekaLoco == 1) ? DROIDEKA_ROLL_TIME : DROIDEKA_UNROLL_TIME;
                 soldier.animClockSec += deltaSec * (clipSec / odfSec - 1.0f);
             }
-
             else if (soldier.isDroideka && !UiPausesGame() && soldier.dekaLoco == 0 && DekaTableClipRate(soldier.currentAnim) != 1.0f)
                 soldier.animClockSec += deltaSec * (DekaTableClipRate(soldier.currentAnim) - 1.0f);
-
             else if (!soldier.isDroideka && !UiPausesGame() && selCat == ACAT_MOVEMENT && !soldier.sprinting && !soldier.dying && wantBank != nullptr)
             {
                 static int s_lrOld = -1;
@@ -6206,11 +6726,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                 }
             }
-
             const float animBlendTime = (soldier.baseBlendTime > 0.001f)
                                       ? soldier.baseBlendTime
                                       : GetAnimBlendTime(soldier.currentAnim);
-
             if (!UiPausesGame()) soldier.animBlendWeight += deltaSec / animBlendTime;
             if (soldier.animBlendWeight > 1.0f) soldier.animBlendWeight = 1.0f;
             if (g_animTraceOn)
@@ -6227,14 +6745,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
             if ((justFired || justThrew) && !soldier.isDroideka)
             {
-
                 const char* const kThrowAnim = throwIsOverhand ? "shoot_secondary2" : "shoot_secondary";
                 const int fireWt = justThrew
                     ? AnimWeaponTypeCarried(soldier)
                     : (g_playerWeaponValid ? AnimWeaponTypeForWeapon(g_playerWeapon) : AWT_RIFLE);
-
                 const std::string fireCharType = AnimCharacterTypeForClass(g_playerLoadoutClass);
-
                 const WeaponStats* offW = nullptr;
                 {
                     auto lit3 = g_unitClassLoadout.find(g_playerLoadoutClass);
@@ -6248,7 +6763,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 const bool offhandIsSaberThrow = (offW != nullptr && offW->weaponClassLabel == "meleethrow");
                 const bool saberToss = justThrew && g_playerWeaponValid && g_playerWeapon.isMelee
                                     && offhandIsSaberThrow && !g_playerWeapon.jedi.throwAnim.empty();
-
                 ResolvedAnim ra = ResolveWeaponAnimForCharacter(
                     ACAT_WEAPON, fireCharType.empty() ? nullptr : fireCharType.c_str(), fireWt,
                     soldier.crouching ? AP_CROUCH : AP_STAND,
@@ -6269,7 +6783,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                     }
                 }
-
                 bool offhandForceAnim = false;
                 if (justThrew && !saberToss && g_playerWeaponValid && offW != nullptr && !offhandIsSaberThrow
                     && !g_playerWeapon.jedi.offhand.empty())
@@ -6310,21 +6823,17 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     soldier.layer1Bank = g_soldierAnimBank0;
                     soldier.layer1Scope = AS_UPPER;
                 }
-
                 if (!soldier.grounded && !justThrew) soldier.layer1Scope = AS_UPPER;
                 const bool sameClipAgain = soldier.layer1Active && soldier.layer1Anim == soldier.layer1AnimPrevFired;
                 soldier.layer1AnimPrevFired = soldier.layer1Anim;
                 soldier.layer1ClockSec = 0.0f;
                 if (!sameClipAgain) soldier.layer1BlendWeight = 0.0f;
-
                 soldier.layer1Active = !(g_playerWeaponValid && g_playerWeapon.shotDelay < 0.1f && !justThrew && !soldier.isDroideka
                                          && !g_playerWeapon.isMelee);
                 soldier.layer1IsThrow = justThrew;
                 soldier.layer1IsReload = false;
-
                 if (justThrew)
                 {
-
                     checkpointf("M207 THROW overlay: wt=%d clip=%s frames=%u scope=%d "
                                 "| M209 tap->anim %.1f ms",
                                 fireWt, ra.valid ? kThrowAnim : "FALLBACK-ANIM_SHOOT",
@@ -6333,10 +6842,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                                          - g_throwTouchUs) / 1000.0f : -1.0f);
                 }
             }
-
-            else if (soldier.reloading && !(soldier.layer1Active && soldier.layer1IsReload) && !soldier.isDroideka)
+            else if (soldier.reloading && !(soldier.layer1Active && soldier.layer1IsReload) && !soldier.isDroideka
+                     && (RollReloadOld() || !soldier.rolling))
             {
-
                 const int rlWt = AnimWeaponTypeFromBankName(
                     g_playerWeaponValid ? g_playerWeapon.animBank : std::string("rifle"));
                 const std::string reloadCharType = AnimCharacterTypeForClass(g_playerLoadoutClass);
@@ -6350,7 +6858,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     soldier.layer1Scope = ra.scope;
                     soldier.layer1BlendTime = ra.blendTime;
                     {
-
                         static std::set<std::string> s_seenReload;
                         const std::string key = (g_playerWeaponValid ? g_playerWeapon.name : std::string("?")) + (soldier.crouching ? "#c" : "#s");
                         if (s_seenReload.insert(key).second)
@@ -6375,14 +6882,12 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
             if (soldier.layer1Active)
             {
                 if (!UiPausesGame()) soldier.layer1ClockSec += deltaSec;
-
                 float l1BlendTime = (soldier.layer1BlendTime > 0.001f)
                                   ? soldier.layer1BlendTime
                                   : GetAnimBlendTime(soldier.layer1Anim);
                 if (!UiPausesGame()) soldier.layer1BlendWeight += deltaSec / l1BlendTime;
                 if (soldier.layer1BlendWeight > 1.0f) soldier.layer1BlendWeight = 1.0f;
             }
-
             {
                 static float s_sinceShotSec = 0.0f, s_releaseFade = 1.0f;
                 if (justFired) { s_sinceShotSec = 0.0f; s_releaseFade = 1.0f; }
@@ -6404,7 +6909,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 uint32_t numFrames = 0, numBones = 0;
                 if (wantBank->GetAnimationMetadata(soldier.currentAnim, numFrames, numBones) && numFrames > 0)
                 {
-
                     float clipDurationSec = AnimClipSec(numFrames);
                     float playSec = ((soldier.baseLoopValid ? soldier.baseLoop : PlayerAnimLoops(soldier.currentAnim)))
                         ? fmodf(soldier.animClockSec, clipDurationSec)
@@ -6445,6 +6949,121 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         soldierBlendedBones, soldier.animBlendWeight,
                         soldierMd.rootScale != 1.0f ? soldierMd.rootScale : 0.0f, true);
 
+                    {
+                        const combo::State* es = (g_playerWeaponValid && g_pc.st >= 0
+                                                  && (size_t)g_pc.st < g_playerWeapon.jedi.states.size())
+                                               ? &g_playerWeapon.jedi.states[(size_t)g_pc.st] : nullptr;
+                        const bool baseIsComboClip = (g_comboClipCrc != 0 && soldier.currentAnim == g_comboClipCrc);
+                        static std::map<std::pair<const void*, uint32_t>, std::pair<float, float>> s_clipVel;
+                        static int s_velSt = -2; static bool s_lowerRejected = false;
+                        if (es != nullptr && g_pc.st != s_velSt) { s_velSt = g_pc.st; s_lowerRejected = false; }
+                        if (es != nullptr && baseIsComboClip && !es->animatedMove && es->animUpper.empty() && !s_lowerRejected)
+                        {
+                            const auto vkey = std::make_pair((const void*)wantBank, (uint32_t)soldier.currentAnim);
+                            auto vit = s_clipVel.find(vkey);
+                            if (vit == s_clipVel.end())
+                            {
+                                float vx = 0.0f, vz = 0.0f;
+                                uint32_t vf = 0, vb = 0;
+                                if (wantBank->GetAnimationMetadata(soldier.currentAnim, vf, vb) && vf > 1)
+                                {
+                                    const float half = (float)(vf - 1) * 0.5f;
+                                    const AnimatedBonePose a = SampleBonePose(*wantBank, soldier.currentAnim, CRC::CalcLowerCRC("dummyroot"), 0.0f);
+                                    const AnimatedBonePose b = SampleBonePose(*wantBank, soldier.currentAnim, CRC::CalcLowerCRC("dummyroot"), half);
+                                    if (a.valid && b.valid && half > 0.0f)
+                                    {
+                                        vz = (b.position.m_Z - a.position.m_Z) / (half / 30.0f);
+                                        vx = (b.position.m_X - a.position.m_X) / (half / 30.0f);
+                                    }
+                                }
+                                vit = s_clipVel.emplace(vkey, std::make_pair(vx, vz)).first;
+                            }
+                            const float dZ = soldier.velForward - vit->second.second;
+                            const float dX = soldier.velStrafe - vit->second.first;
+                            if (dX * dX + dZ * dZ > 0.09f) s_lowerRejected = true;
+                        }
+                        const bool strip = es != nullptr && !es->animatedMove && es->animUpper.empty() && baseIsComboClip
+                                           && s_lowerRejected && !soldier.dying && !EmpSlideOldToken();
+                        static int s_empRoot = -2;
+                        static const List<Bone>* s_empBody = nullptr;
+                        if (s_empBody != &soldierMd.bindBones) { s_empBody = &soldierMd.bindBones; s_empRoot = -2; }
+                        if (s_empRoot == -2 && es != nullptr && baseIsComboClip)
+                        {
+                            s_empRoot = -1;
+                            for (size_t i = 0; i < soldierMd.bindBones.Size(); ++i)
+                                if (soldierMd.bindBones[i].m_BoneName.Buffer() != nullptr
+                                    && strcasecmp(soldierMd.bindBones[i].m_BoneName.Buffer(), "bone_root") == 0) { s_empRoot = (int)i; break; }
+                        }
+                        static Vector3 s_empTarget(0.0f, 0.0f, 0.0f);
+                        static std::map<std::pair<std::string, int>, std::pair<Vector3, Vector4>> s_idleRoot;
+                        const std::pair<std::string, int> ikey(playerAnimChar, playerAnimWt * 2 + (soldier.crouching ? 1 : 0));
+                        auto iit = s_idleRoot.find(ikey);
+                        if (iit == s_idleRoot.end())
+                        {
+                            Vector3 ir(0.0f, 0.0f, 0.0f); Vector4 iq(0.0f, 0.0f, 0.0f, 1.0f);
+                            const LayeredAnim& il = ResolveSoldierAnimForCharacter(ACAT_MOVEMENT,
+                                playerAnimChar.empty() ? nullptr : playerAnimChar.c_str(), playerAnimWt,
+                                soldier.crouching ? AP_CROUCH : AP_STAND, "idle_emote");
+                            if (il.valid && il.base.valid && il.base.bank != nullptr)
+                            {
+                                const AnimatedBonePose ip = SampleBonePose(*il.base.bank, il.base.crc, BoneRootCrc(), 0.0f);
+                                if (ip.valid) { ir = ip.position; iq = ip.rotation; }
+                                if (EmpSlideDebugToken())
+                                    checkpointf("EMPSLIDE idle clip %08x frames %u (\"%s\"): bone_root (%.3f, %.3f, %.3f) q (%.3f, %.3f, %.3f, %.3f)",
+                                                (unsigned)il.base.crc, il.base.frames, playerAnimChar.c_str(),
+                                                ir.m_X, ir.m_Y, ir.m_Z, iq.m_X, iq.m_Y, iq.m_Z, iq.m_W);
+                            }
+                            iit = s_idleRoot.emplace(ikey, std::make_pair(ir, iq)).first;
+                        }
+                        if (strip && s_empRoot >= 0 && (size_t)s_empRoot < soldierBlendedBones.Size())
+                        {
+                            s_empTarget = iit->second.first;
+                            soldierBlendedBones[(size_t)s_empRoot].m_Position = iit->second.first;
+                        }
+                        static int s_lastSt = -2; static std::string s_lastAnim; static Vector3 s_first, s_last, s_rawFirst, s_rawLast; static uint32_t s_frames = 0;
+                        if (EmpSlideDebugToken()
+                            && (strip || (s_empRoot >= 0 && es != nullptr && baseIsComboClip)
+                                || (s_lastSt >= 0 && s_lastSt != g_pc.st)))
+                        {
+                            Vector3 applied(0.0f, 0.0f, 0.0f), raw(0.0f, 0.0f, 0.0f);
+                            if (s_empRoot >= 0 && (size_t)s_empRoot < soldierBlendedBones.Size())
+                                applied = soldierBlendedBones[(size_t)s_empRoot].m_Position;
+                            const AnimatedBonePose rp = SampleBonePose(*wantBank, soldier.currentAnim, BoneRootCrc(), (float)targetFrame);
+                            if (rp.valid) raw = rp.position;
+                            float rotDeg = -1.0f;
+                            if (rp.valid)
+                            {
+                                const Vector4& iq = iit->second.second;
+                                float dq = fabsf(rp.rotation.m_X * iq.m_X + rp.rotation.m_Y * iq.m_Y
+                                               + rp.rotation.m_Z * iq.m_Z + rp.rotation.m_W * iq.m_W);
+                                if (dq > 1.0f) dq = 1.0f;
+                                rotDeg = 2.0f * acosf(dq) * 57.29578f;
+                            }
+                            if (g_pc.st != s_lastSt)
+                            {
+                                if (s_lastSt >= 0 && s_frames > 0)
+                                {
+                                    const Vector3 ad(s_last.m_X - s_first.m_X, s_last.m_Y - s_first.m_Y, s_last.m_Z - s_first.m_Z);
+                                    const Vector3 rd(s_rawLast.m_X - s_rawFirst.m_X, s_rawLast.m_Y - s_rawFirst.m_Y, s_rawLast.m_Z - s_rawFirst.m_Z);
+                                    checkpointf("EMPSLIDE state %d (%s) summary: applied bone_root travel (%.3f, %.3f, %.3f) = %.3f m raw (%.3f, %.3f, %.3f) = %.3f m over %u frames",
+                                                s_lastSt, s_lastAnim.c_str(), ad.m_X, ad.m_Y, ad.m_Z,
+                                                sqrtf(ad.m_X*ad.m_X + ad.m_Y*ad.m_Y + ad.m_Z*ad.m_Z),
+                                                rd.m_X, rd.m_Y, rd.m_Z,
+                                                sqrtf(rd.m_X*rd.m_X + rd.m_Y*rd.m_Y + rd.m_Z*rd.m_Z), (unsigned)s_frames);
+                                }
+                                s_lastSt = g_pc.st; s_lastAnim = g_pc.anim; s_frames = 0; s_first = applied; s_rawFirst = raw;
+                            }
+                            if (s_frames == 0) { s_first = applied; s_rawFirst = raw; }
+                            s_last = applied; s_rawLast = raw; ++s_frames;
+                            if ((s_frames % 6) == 1)
+                                checkpointf("EMPSLIDE f %u st %d (%s) clip \"%s\" strip %d rejected %d ground (%.2f, %.2f) root-rot off idle %.1f deg: applied bone_root (%.3f, %.3f, %.3f) raw (%.3f, %.3f, %.3f) target (%.3f, %.3f, %.3f)",
+                                            (unsigned)s_frames, g_pc.st, g_pc.anim.c_str(), es != nullptr ? es->name.c_str() : "-",
+                                            (int)strip, (int)s_lowerRejected, soldier.velStrafe, soldier.velForward, rotDeg,
+                                            applied.m_X, applied.m_Y, applied.m_Z, raw.m_X, raw.m_Y, raw.m_Z,
+                                            s_empTarget.m_X, s_empTarget.m_Y, s_empTarget.m_Z);
+                        }
+                    }
+
                     List<Bone> finalBones = soldierBlendedBones;
 
                     if (soldier.moveUpperChannel.active || soldier.moveUpperChannel.blend > 0.0f)
@@ -6468,11 +7087,9 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (layer1BankNow->GetAnimationMetadata(soldier.layer1Anim, l1Frames, l1Bones) && l1Frames > 0)
                         {
                             float l1Duration = AnimClipSec(l1Frames);
-
                             const bool holdThrowPose = g_saberThrow.active && g_playerWeaponValid && g_playerWeapon.isMelee;
                             if (soldier.layer1ClockSec >= l1Duration && !holdThrowPose)
                             {
-
                                 soldier.layer1Active = false;
                             }
                             else
@@ -6483,7 +7100,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                     soldier.layer1Anim,
                                     l1PlaySec * ANIM_FPS, soldierLayer1BlendedBones, soldier.layer1BlendWeight,
                                     soldierMd.rootScale != 1.0f ? soldierMd.rootScale : 0.0f, true);
-
                                 const bool wantLower = (soldier.layer1Scope == AS_FULL)
                                                      && !soldier.baseIsMoving && soldier.turnAnimSec <= 0.0f;
                                 {
@@ -6513,24 +7129,20 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                     }
 
                     {
-
                         static int spineBoneIdx = -2, neckBoneIdx = -2;
                         static size_t aimBonesForModel = (size_t)-1;
                         if (spineBoneIdx == -2 || aimBonesForModel != soldierModelIndex)
                         {
                             aimBonesForModel = soldierModelIndex;
                             spineBoneIdx = neckBoneIdx = -1;
-
                             const List<Bone>& aimNames = soldierMd.bindBones;
                             for (size_t bi = 0; bi < aimNames.Size(); ++bi)
                             {
-
                                 const char* bn = aimNames[bi].m_BoneName.Buffer();
                                 if (bn == nullptr) continue;
                                 if (spineBoneIdx < 0 && strcmp(bn, "bone_a_spine") == 0) spineBoneIdx = (int)bi;
                                 if (neckBoneIdx < 0 && strcmp(bn, "bone_neck") == 0) neckBoneIdx = (int)bi;
                             }
-
                             if (spineBoneIdx < 0)
                             {
                                 for (size_t bi = 0; bi < aimNames.Size(); ++bi)
@@ -6559,7 +7171,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         if (aimIdx >= 0 && aimIdx < (int)finalBones.Size())
                         {
                             const float NECK_PITCH_LIMIT = 0.6f;
-
                             float aimPitch = -soldier.pitch;
                             if (!aimWithTorso)
                             {
@@ -6580,11 +7191,8 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                                 Vector4 aimQ = pitchQ;
                                 if (aimWithTorso)
                                 {
-
                                     const float TORSO_TWIST_LIMIT = 0.96f;
-
                                     float twist = AngleDiff(soldier.renderBodyYaw, soldier.yaw);
-
                                     {
                                         static float twAcc = 0.0f;
                                         twAcc += deltaSec;
@@ -6631,7 +7239,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
                     if (g_heroAnimTraceOn)
                     {
-
                         const std::vector<BoneWorldTransform> haWorld = ComputeBoneWorldTransforms(finalBones);
                         auto worldYawOf = [&](const char* name, float* outYaw) -> bool {
                             for (size_t bi = 0; bi < haWorld.size() && bi < finalBones.Size(); ++bi)
@@ -6697,13 +7304,68 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
                     ReskinModelFromBones(soldierMd, finalBones, HP_WEAPONS_BONE_CRC, &hpWeaponsTransform, &hpWeaponsFound,
                                          L_HAND_BONE_CRC, &soldierMd.lHand, &soldierMd.lHandValid);
-
                     if (hpWeaponsFound)
                     {
                         soldierMd.hpWeapons = hpWeaponsTransform;
                         soldierMd.hpWeaponsValid = true;
                     }
-
+                    if (ArmPoseDbg() || g_playerGunDbg)
+                    {
+                        static float s_apT = 0.0f; s_apT += deltaSec;
+                        if (s_apT >= 1.0f)
+                        {
+                            s_apT = 0.0f;
+                            int moved = 0, total = 0; float worst = 0.0f; const char* worstBone = "-";
+                            for (size_t bi = 0; bi < finalBones.Size() && bi < soldierMd.bindBones.Size(); ++bi)
+                            {
+                                const Vector4& a = finalBones[bi].m_Rotation;
+                                const Vector4& bq = soldierMd.bindBones[bi].m_Rotation;
+                                float dot = fabsf(a.m_X * bq.m_X + a.m_Y * bq.m_Y + a.m_Z * bq.m_Z + a.m_W * bq.m_W);
+                                if (dot > 1.0f) dot = 1.0f;
+                                const float d = 2.0f * acosf(dot) * 57.2957795f;
+                                ++total;
+                                if (d > 2.0f) ++moved;
+                                if (d > worst) { worst = d; const char* nb = soldierMd.bindBones[bi].m_BoneName.Buffer(); worstBone = nb != nullptr ? nb : "-"; }
+                            }
+                            const char* wname = (g_playerWeaponValid) ? g_playerWeapon.name.c_str() : "-";
+                            const size_t wm = g_playerWeaponValid ? g_playerWeapon.modelIndex : (size_t)-1;
+                            checkpointf("ARMPOSE player cls=\"%s\" clip=%08x clk=%.2f bw=%.2f bones %d/%d moved, worst %.1f \"%s\" | hpw %d (%.3f %.3f %.3f) | wep \"%s\" model %d iconOnly %d hpFire %d | gpu %d pal %u | anim bank \"%s\" crc %08x state \"%s\" cat %d posture %d wt %d scope %d frames %u blend %.2f",
+                                        g_playerLoadoutClass.c_str(), (unsigned)soldier.currentAnim, soldier.animClockSec,
+                                        soldier.animBlendWeight, moved, total, worst, worstBone,
+                                        (int)soldierMd.hpWeaponsValid, soldierMd.hpWeapons.position.m_X,
+                                        soldierMd.hpWeapons.position.m_Y, soldierMd.hpWeapons.position.m_Z,
+                                        wname, (int)wm, g_playerWeaponValid ? (int)g_playerWeapon.modelIsIconOnly : -1,
+                                        (wm < uniqueModels.size()) ? (int)uniqueModels[wm].hpFireValid : -1,
+                                        (int)soldierMd.gpuSkin, (unsigned)soldierMd.bonePalette.size(),
+                                        g_pgBankName.c_str(), g_pgCrc, g_pgStateName.c_str(), g_pgCat, g_pgPosture,
+                                        g_pgWt, g_pgScope, g_pgFrames, g_pgBlend);
+                            if (g_playerGunDbg)
+                            {
+                                const std::vector<BoneWorldTransform> hw = ComputeBoneWorldTransforms(finalBones);
+                                int hpI = -1, rhI = -1, lhI = -1;
+                                for (size_t bi = 0; bi < finalBones.Size(); ++bi)
+                                {
+                                    const char* bn = finalBones[bi].m_BoneName.Buffer(); if (bn == nullptr) continue;
+                                    if (hpI < 0 && !strcasecmp(bn, "hp_weapons")) hpI = (int)bi;
+                                    if (rhI < 0 && !strcasecmp(bn, "bone_r_hand")) rhI = (int)bi;
+                                    if (lhI < 0 && !strcasecmp(bn, "bone_l_hand")) lhI = (int)bi;
+                                }
+                                auto p3 = [&](int i) { return (i >= 0 && (size_t)i < hw.size()) ? hw[(size_t)i].position : Vector3(-999, -999, -999); };
+                                auto par = [&](int i) { return (i >= 0) ? finalBones[(size_t)i].m_Parent.Buffer() : "-"; };
+                                const Vector3 hp = p3(hpI), rh = p3(rhI), lh = p3(lhI);
+                                const Vector4 rhQ = (rhI >= 0 && (size_t)rhI < hw.size()) ? hw[(size_t)rhI].rotation : Vector4(0, 0, 0, 1);
+                                const Vector3 rhF = QuatRotateVector(rhQ, Vector3(0.0f, 0.0f, 1.0f));
+                                const Vector3 rhU = QuatRotateVector(rhQ, Vector3(0.0f, 1.0f, 0.0f));
+                                checkpointf("PLAYERGUN bones hp_weapons idx %d parent \"%s\" (%.3f %.3f %.3f) | bone_r_hand idx %d parent \"%s\" (%.3f %.3f %.3f) d %.3f | bone_l_hand idx %d (%.3f %.3f %.3f) d %.3f | r_hand rot (%.3f %.3f %.3f %.3f) fwd (%.2f %.2f %.2f) up (%.2f %.2f %.2f)",
+                                            hpI, par(hpI), hp.m_X, hp.m_Y, hp.m_Z,
+                                            rhI, par(rhI), rh.m_X, rh.m_Y, rh.m_Z,
+                                            sqrtf((hp.m_X - rh.m_X) * (hp.m_X - rh.m_X) + (hp.m_Y - rh.m_Y) * (hp.m_Y - rh.m_Y) + (hp.m_Z - rh.m_Z) * (hp.m_Z - rh.m_Z)),
+                                            lhI, lh.m_X, lh.m_Y, lh.m_Z,
+                                            sqrtf((hp.m_X - lh.m_X) * (hp.m_X - lh.m_X) + (hp.m_Y - lh.m_Y) * (hp.m_Y - lh.m_Y) + (hp.m_Z - lh.m_Z) * (hp.m_Z - lh.m_Z)),
+                                            rhQ.m_X, rhQ.m_Y, rhQ.m_Z, rhQ.m_W, rhF.m_X, rhF.m_Y, rhF.m_Z, rhU.m_X, rhU.m_Y, rhU.m_Z);
+                            }
+                        }
+                    }
                     if (g_playerWeaponValid && g_playerWeapon.saberLength > 0.0f && !g_saberThrow.active
                         && soldierModelIndex < uniqueModels.size())
                     {
@@ -6736,7 +7398,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         }
                         if (g_playerBlade.on)
                         {
-
                             static float s_sabDiag = 0.0f; s_sabDiag += deltaSec;
                             if (s_sabDiag > 1.0f)
                             {
@@ -6763,7 +7424,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 if (soldier.sprinting)      sec = CAMSEC_SPRINT;
                 else if (soldier.crouching) sec = soldier.zoomed ? CAMSEC_CROUCHZOOM : CAMSEC_CROUCH;
                 else                        sec = soldier.zoomed ? CAMSEC_STANDZOOM  : CAMSEC_STAND;
-
                 static const SoldierCamSection kDekaCam[] = {
                     { "STAND",     1.8f, 0.0f, 0.5f, 4.5f, 5.0f, 0.00f },
                     { "STANDZOOM", 1.8f, 0.0f, 0.5f, 4.5f, 1.0f, 0.00f },
@@ -6808,7 +7468,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 camSecTilt    += (cs.tiltDeg      - camSecTilt)    * k;
                 }
                 g_camTiltDeg = camSecTilt;
-
                 {
                     const float ke = 1.0f - expf(-25.0f * deltaSec);
                     static float s_S = 1.0f;
@@ -6820,13 +7479,11 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
             camYaw = soldier.yaw;
             camPitch = soldier.pitch - camSecTilt * (3.14159265f / 180.0f);
-
             const Vector3 camFwd = GetForward(camYaw, camPitch);
             const Vector3 camRight = GetRight(camYaw);
             camPos.m_X = soldier.position.m_X - camFwd.m_X * camSecBack + camRight.m_X * camSecLateral;
             camPos.m_Y = soldier.position.m_Y + camSecCenterY + camSecHeight - camFwd.m_Y * camSecBack;
             camPos.m_Z = soldier.position.m_Z - camFwd.m_Z * camSecBack + camRight.m_Z * camSecLateral;
-
             g_scopeView = soldier.zoomed && !soldier.dying && g_playerWeaponValid && g_playerWeapon.zoomFirstPerson && !soldier.isDroideka;
             if (g_scopeView)
             {
@@ -6840,6 +7497,7 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 camSecTilt = 0.0f; g_camTiltDeg = 0.0f;
             }
 
+            
             {
                 static float s_camFrac = 1.0f;
                 const Vector3 org(soldier.position.m_X, soldier.position.m_Y + 1.5f, soldier.position.m_Z);
@@ -6861,7 +7519,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                         float hd = 0.0f; Vector3 hp;
                         if (FireRayHitTest(org, Vector3(dx, dy, dz), dl, uniqueModels, placed, hd, hp, SIZE_MAX, true) && hd < dl) f = fminf(f, hd / dl);
                         static uint32_t s_camHint = 0;
-
                         float gy0 = 0.0f; Vector3 gn0;
                         const bool orgAbove = !GetTerrainHeightAt(terrainData, org.m_X, org.m_Z, gy0, gn0, s_camHint) || org.m_Y >= gy0;
                         for (float t = 0.5f; t < dl * f; t += 0.5f)
@@ -6888,7 +7545,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
                 }
             }
             if (g_testCamOn) { camPos = g_testCamEye; camYaw = g_testCamYaw; camPitch = g_testCamPitch; }
-
             if (!g_motionBlurOldDbg)
             {
                 const auto mbl = g_unitClassLoadout.find(soldier.loadoutClass);
@@ -6913,7 +7569,6 @@ template <class C> static void UpdatePlayerOnFootPhase(C& c)
 
 template <class C> static void PeriodicReportPhase(C& c)
 {
-
     auto& animResetCountWindow = c.animResetCountWindow_;
     auto& culledWindow = c.culledWindow_;
     auto& drawnWindow = c.drawnWindow_;
@@ -6955,7 +7610,6 @@ template <class C> static void PeriodicReportPhase(C& c)
     auto& usTerrain = c.usTerrain_;
     {
             const uint64_t spkPeriodicT0 = sceKernelGetProcessTimeWide();
-
             std::vector<std::string> periodicMsgs;
 
             float windowSec = (float)(nowTime - fpsWindowStart) / 1000000.0f;
@@ -6996,7 +7650,6 @@ template <class C> static void PeriodicReportPhase(C& c)
                 (usOverlay / 1000.0f) / divFrames, (usSwap / 1000.0f) / divFrames, (unsigned)instanceDrawCallsWindow);
             periodicMsgs.push_back(phaseMsg);
             {
-
                 char om[320];
                 snprintf(om, sizeof(om), "M533 opaque: %.0f/%.0f static draws/f (%.0f%%), alpha-cut %.0f (%.0f%%), fade-dither %.0f/f | skinned opaque %.0f/%.0f (%.0f%%) | world fbo %u/%u frames | viewport 1/%d",
                     (float)g_opaqueDraws / divFrames, (float)g_drawStatN[0] / divFrames,
@@ -7034,7 +7687,6 @@ template <class C> static void PeriodicReportPhase(C& c)
                 g_drawStatUs[0] = g_drawStatUs[1] = g_drawStatUs[2] = 0; g_drawStatN[0] = g_drawStatN[1] = g_drawStatN[2] = 0;
             }
             {
-
                 const uint64_t timedSum = usClear + usSky + usTerrain + usAnim + usCPTick
                     + usCollision + g_aiCollisionUs + usInstances + usOverlay + usSwap
                     + usSoldier + usAIUpdate + usAICombat;
@@ -7143,13 +7795,11 @@ template <class C> static void PeriodicReportPhase(C& c)
                         (unsigned)g_navHubs.size(), (unsigned)g_navBarriers.size(),
                         (unsigned)g_hintNodes.size(), (int)g_missionOver, (unsigned)g_aiSpotUnreachable, (unsigned)g_aiJumps, (unsigned)g_aiHubBans);
                     checkpoint(aiMsg);
-
                     checkpointf("M498 bubble: player scale=%.2f budget=%.2f size=%.2fm speed=%.1f | AI shots at player=%u avgOffset=%.2fm | skillF enemy=%.3f ally=%.3f",
                         g_playerBubble.scale, g_playerBubble.budget, g_playerBubble.size, g_playerBubble.speed,
                         (unsigned)g_bubbleDiagShots, g_bubbleDiagShots ? g_bubbleDiagOffSum / (float)g_bubbleDiagShots : 0.0f,
                         BubbleSkillF(true), BubbleSkillF(false));
                     g_bubbleDiagShots = 0; g_bubbleDiagOffSum = 0.0f;
-
                     std::string cps = "M480 posts:";
                     for (const CommandPostState& c : g_commandPosts) cps += " " + c.name + "=" + std::to_string(c.team);
                     static std::map<size_t, Vector3> s_lastPos;
@@ -7168,14 +7818,16 @@ template <class C> static void PeriodicReportPhase(C& c)
                                 ++nFrozen;
                                 if (nFrozen <= 16)
                                 {
-
                                     uint32_t gh = 0; float gy = up.position.m_Y; Vector3 gn;
                                     const bool gok = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, up.position.m_X, up.position.m_Y + 0.5f, up.position.m_Z, gh, gy, gn, au.placedIndex);
-                                    char b[240]; snprintf(b, sizeof(b), " u%u(%.1f,%.1f,%.1f t%d cp%d x%d act%.0f sup%d clm%d crowd%.0f tgt%d hint%d nav%u lp%d resp%.0f agl%.2f j%d why%d)",
+                                    char b[380]; snprintf(b, sizeof(b), " u%u(%.1f,%.1f,%.1f t%d cp%d x%d act%.0f sup%d clm%d crowd%.0f tgt%d hint%d nav%u lp%d resp%.0f agl%.2f j%d why%d ag%d/%d/p%d od%d h%d fol%d veh%d thr%d/%d chk%.1f mode%d t=%.0f)",
                                         (unsigned)ui, up.position.m_X, up.position.m_Y, up.position.m_Z, up.team, au.cachedTargetCpIndex,
                                         (int)au.exitSec, au.actionTimer, au.supportAlly, au.vehicleClaim, au.crowdTimer, (int)au.haveCachedTarget,
                                         au.hintNodeIdx, (unsigned)au.navPath.size(), (int)au.localPathValid, au.respawnTimer,
-                                        gok ? up.position.m_Y - gy : -99.0f, (int)au.jumpLeg, (int)au.why);
+                                        gok ? up.position.m_Y - gy : -99.0f, (int)au.jumpLeg, (int)au.why,
+                                        au.agentKind, au.agentCur, au.agentPost, (int)au.agentOrderDue, (int)au.huntActive, (int)au.follower,
+                                        au.vehicle, (int)au.thrown, au.thrownPhase, au.chokeTimer, au.agentCombatMode, g_aiClock);
+                                    snprintf(b + strlen(b), sizeof(b) - strlen(b), " nf%d ndb%d np%u", (int)au.navFail, (int)au.navDirBlocked, (unsigned)au.navPath.size());
                                     frozen += b;
                                     checkpointf("M500 stuck%s rn: idx=%u/%u hub=%d wp=(%.1f,%.1f) wpD=%.1f anchorSec=%.1f bestSec=%.1f stuckEv=%u blockEv=%u vel=(%.2f,%.2f)", b,
                                         (unsigned)au.navPathIndex, (unsigned)au.navPath.size(), au.rnHub, au.rnX, au.rnZ,
@@ -7185,11 +7837,9 @@ template <class C> static void PeriodicReportPhase(C& c)
                                 }
                             }
                         }
-
                         if (!up.inVehicle && au.upperGroundNow && ++nSunk <= 8)
                             checkpointf("M503 sunk u%u %s (%.1f,%.1f,%.1f): on its upper sphere", (unsigned)ui, up.unitClass.c_str(),
                                 up.position.m_X, up.position.m_Y, up.position.m_Z);
-
                         if (it != s_lastPos.end() && !up.inVehicle)
                         {
                             const float dx = up.position.m_X - it->second.m_X, dz = up.position.m_Z - it->second.m_Z;
@@ -7229,7 +7879,6 @@ template <class C> static void PeriodicReportPhase(C& c)
                             s += " " + g_commandPosts[c].name + "=" + std::to_string(cnt[0][c]) + "/" + std::to_string(cnt[1][c]);
                         s += " none=" + std::to_string(cnt[0][16]) + "/" + std::to_string(cnt[1][16]);
                         checkpoint(s.c_str());
-
                         int at[2][17] = {}, eng[2] = {};
                         for (const AIUnitState& aw : g_aiUnits)
                         {
@@ -7264,7 +7913,6 @@ template <class C> static void PeriodicReportPhase(C& c)
                             }
                             checkpoint(dl.c_str()); g_dekaLowN = 0;
                         }
-
                         {
                             int c[8] = {}, dn = 0;
                             for (const AIUnitState& au : g_aiUnits)
@@ -7369,9 +8017,10 @@ template <class C> static void PeriodicReportPhase(C& c)
 
 template <class C> static void AutotestPhase(C& c)
 {
-
     auto& beginSoldierDeath = c.beginSoldierDeath_;
     auto& camPos = c.camPos_;
+    auto& camYaw = c.camYaw_;
+    auto& camPitch = c.camPitch_;
     auto& debugCollisionOverlay = c.debugCollisionOverlay_;
     auto& deltaSec = c.deltaSec_;
     auto& pad = c.pad_;
@@ -7381,7 +8030,28 @@ template <class C> static void AutotestPhase(C& c)
     auto& soldierModelIndex = c.soldierModelIndex_;
     auto& terrainData = c.terrainData_;
     auto& uniqueModels = c.uniqueModels_;
-
+    HuntAuditTick(deltaSec);
+    ConquestAuditTick(deltaSec, placed);
+    CampPlayTick(soldier, deltaSec, uniqueModels, pad);
+    CampBotTick(soldier, deltaSec, uniqueModels, pad, terrainData);
+    CampBotProbeGround(terrainData, uniqueModels, placed);
+    if (g_campPlayKillPlayer)
+    {
+        g_campPlayKillPlayer = false;
+        soldier.health = 0.0f;
+        beginSoldierDeath(soldier.position);
+        checkpointf("CAMPFAIL tickets: the player's own real death ends the last ticket");
+    }
+    if (g_conAudit.killPlayer)
+    {
+        g_conAudit.killPlayer = false;
+        if (soldier.health > 0.0f && !soldier.dying)
+        {
+            soldier.health = 0.0f;
+            beginSoldierDeath(soldier.position);
+            checkpointf("CONQUESTAUDIT tickets: the player's own real death takes a ticket at t=%.2f", g_aiClock);
+        }
+    }
     if (g_sysDmgRateDbg) { static float s_sdT = 0.0f; s_sdT += deltaSec; if (s_sdT >= 60.0f) { s_sdT -= 60.0f; SysDmgReport("periodic"); } }
     if (g_shieldRateDbg && g_spaceAssaultOn)
     {
@@ -7398,7 +8068,6 @@ template <class C> static void AutotestPhase(C& c)
             }
         }
     }
-
     if (g_spacePtsDbg) { static float s_spT = 0.0f; s_spT += deltaSec; if (s_spT >= 10.0f) { s_spT -= 10.0f; SpacePtsReport("10s"); } }
     {
             static int s_autoState = -1;
@@ -7413,12 +8082,13 @@ template <class C> static void AutotestPhase(C& c)
             }
             if (s_autoState < 0)
             {
-                FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r");
-                s_autoState = af ? 1 : 0;
-                if (af)
+                bool afExists = false;
+                if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { afExists = true; fclose(af); }
+                s_autoState = afExists ? 1 : 0;
+                if (afExists)
                 {
-                    char buf[256] = {0}; const size_t n = fread(buf, 1, sizeof(buf) - 1, af); buf[n] = 0; s_autoScript = buf;
-                    fclose(af); checkpointf("M431 autotest: will press CROSS on every menu; script \"%s\"", s_autoScript.c_str());
+                    s_autoScript = AutotestText();
+                    checkpointf("M431 autotest: will press CROSS on every menu; script \"%s\"", s_autoScript.c_str());
                     g_dekaTraceOn = s_autoScript.find("deka") != std::string::npos;
                     g_alphaLeakDbg = s_autoScript.find("alphaleak") != std::string::npos;
                     g_boneLensOldDbg = s_autoScript.find("bonelens") != std::string::npos;
@@ -7445,6 +8115,8 @@ template <class C> static void AutotestPhase(C& c)
                     g_ewokParkDbg = s_autoScript.find("ewokpark") != std::string::npos;
                     if (s_autoScript.find("dmroamold") != std::string::npos) { g_dmHuntOldDbg = true; checkpoint("SPACEINF2 dmroamold: a Deathmatch unit never gets retail's RunEnemy order (the port's post roam only)"); }
                     g_jetTraceOn = s_autoScript.find("jet") != std::string::npos;
+                    g_jetClipDbg = s_autoScript.find("jetclip") != std::string::npos;
+                    if (s_autoScript.find("capsuleold") != std::string::npos) { rsc::UpperBodyOld() = true; checkpoint("JETCLIP capsuleold: an UPPER-sphere slanted contact lifts the soldier and the wall velocity is flattened (the old merged-capsule rule)"); }
                     if (s_autoScript.find("hoverold") != std::string::npos) g_jetHoverOldDbg = true;
                     if (s_autoScript.find("hoveroab") != std::string::npos) g_jetHoverOabDbg = true;
                     if (s_autoScript.find("fueltankold") != std::string::npos) g_jetFuelOldDbg = true;
@@ -7474,7 +8146,9 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("teamnameold") != std::string::npos) g_teamNameFirstOld = true;
                     if (s_autoScript.find("bldgteamold") != std::string::npos) g_bldgTeamOldDbg = true;
                     if (s_autoScript.find("teamlabelold") != std::string::npos) g_teamLabelOldDbg = true;
+                    if (s_autoScript.find("spawnselold") != std::string::npos) { g_spawnSelOldDbg = true; checkpoint("SPAWNSEL spawnselold: the class screen always opens on row 0, and a death inside the hero offer is not accepted (the old rule)"); }
                     if (s_autoScript.find("spawnpathold") != std::string::npos) { g_spawnPathOld = true; checkpoint("SPAWNPATHGATE spawnpathold: an AI spawns at any post its team owns (the old rule)"); }
+                    if (s_autoScript.find("padkillold") != std::string::npos) { g_padKillOld = true; checkpoint("PADKILL padkillold: a script-killed command post's vehicle pad still rebuilds its vehicle (the old rule)"); }
                     if (s_autoScript.find("huntflyold") != std::string::npos) { g_huntFlyOld = true; checkpoint("HUNTFLY huntflyold: team 1/2 flyers never use the local flyer brain (the old rule)"); }
                     if (s_autoScript.find("aimdumbold") != std::string::npos) { g_aimDumbOld = true; checkpoint("AIMDUMB aimdumbold: AI seats/turrets aim at the player with no retail DumbDown lag (the old rule)"); }
                     if (s_autoScript.find("beamcreditold") != std::string::npos) { g_beamCreditOld = true; checkpoint("BEAMCREDIT beamcreditold: an AI beam hit on a vehicle names nobody (the old rule)"); }
@@ -7487,6 +8161,7 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("firecone") != std::string::npos) g_fireConeDbg = true;
                     if (s_autoScript.find("dgvuln") != std::string::npos) g_dogfightVulnDbg = true;
                     if (s_autoScript.find("lifefx") != std::string::npos) g_lifeFxDbg = true;
+                    if (s_autoScript.find("rdmenu") != std::string::npos) g_rdMenuDbg = true;
                     if (s_autoScript.find("shieldtube") != std::string::npos) g_shieldTubeDbg = true;
                     if (s_autoScript.find("shieldpropold") != std::string::npos) { g_shieldPropOldDbg = true; checkpoint("SHIELDTUBE shieldpropold: SetProperty(\"CurShield\") stores the number and fires no shield event (the old rule)"); }
                     if (s_autoScript.find("dpstageold") != std::string::npos) { g_dmgStageOldDbg = true; checkpoint("SHIELDTUBE dpstageold: a placed destructible's damage stages read no health (the old rule)"); }
@@ -7516,6 +8191,8 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("clipold") != std::string::npos) { g_vehClipOldDbg = true; checkpoint("CLIP clipold: a vehicle weapon has no clip/reload - RoundsPerClip/ReloadTime are ignored (the old rule)"); }
                     if (s_autoScript.find("wepselold") != std::string::npos) { g_vehWepSelOldDbg = true; checkpoint("SYSDMG2 wepselold: an AI flyer fires EVERY section in its cone at a capital-ship system and ignores the weapon's MinRange/MaxRange (the old rule)"); }
                     if (s_autoScript.find("vehweapold") != std::string::npos) { g_vehWeapOldDbg = true; checkpoint("VEHWEAP vehweapold: the old rules - the heat is charged once per trigger instead of per round, the clip counts trigger cycles instead of rounds, every salvo round leaves in the same frame (SalvoDelay ignored), TriggerSingle ignored, and an AI-flown flyer overheats"); }
+                    if (s_autoScript.find("atteterrold") != std::string::npos) { g_atteTerOldDbg = true; checkpoint("ATTAIM atteterrold: the player's seat reticle ray stops at models and AI bodies only - on open ground it runs to MaxRange, so the muzzle fires at a far point and the round lands BELOW the reticle (the old rule)"); }
+                    if (s_autoScript.find("attelog") != std::string::npos) g_atteLogDbg = true;
                     if (s_autoScript.find("heatclampold") != std::string::npos) { g_heatClampOldDbg = true; checkpoint("LAATHEAT heatclampold: an overheat keeps only the partial overdraft of the shot that crossed empty instead of clamping the bar to -HeatPerShot (the old rule)"); }
                     if (s_autoScript.find("vehweap=") != std::string::npos || (s_autoScript.find("vehweap") != std::string::npos && s_autoScript.find("vehweapold") == std::string::npos))
                         g_vehWeapDbg = true;
@@ -7548,12 +8225,14 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("rscyold") != std::string::npos) { rsc::World::s_triYOff = true; checkpoint("SPACEPERF rscyold: the soldier world's triangle height reject reads the vertices"); }
                     if (s_autoScript.find("aimboxold") != std::string::npos) { g_aimBoxOld = true; checkpoint("SPACEPERF aimboxold: VehicleBodyAimPoint walks every collision vertex on every call"); }
                     if (s_autoScript.find("vehperfold") != std::string::npos) { g_vehPerfOld = true; checkpoint("VEHPERF vehperfold: the old N x M flyer triangle test"); }
+                    if (s_autoScript.find("vehdynold") != std::string::npos) { g_vehDynOld = true; checkpoint("VEHHULLDYN vehdynold: DeepestContact scans every listed vehicle hull (the old rule; T1d CollisionManager's TreeGrid cells, 0x0065b960)"); }
                     if (s_autoScript.find("vehcollold") != std::string::npos) { g_vehCollOldDbg = true; checkpoint("VEHCOLL vehcollold: a flyer passes through another flyer (the old rule; T1d EntityFlyer::CollisionCallback 0x004b3de0)"); }
                     if (s_autoScript.find("vehcollaabb") != std::string::npos) { g_vehCollAabbDbg = true; checkpoint("LANDDEATH vehcollaabb: the old narrow phase (a collision triangle's AABB against the other hull's box; it calls a contact with metres of air between the meshes)"); }
                     if (s_autoScript.find("vehcensus") != std::string::npos) g_vehCollDbg = true;
                     if (s_autoScript.find("vehram") != std::string::npos) g_vehCollDbg = true;
                     if (s_autoScript.find("arcglow") != std::string::npos) g_arcGlowDbg = true;
                     if (s_autoScript.find("vehcollai") != std::string::npos) { g_vehCollAiDbg = true; checkpoint("VEHCOLL vehcollai: AI-vs-AI pairs take retail's collision damage too (OFF in play: the port's AI takeoff slides a hull sideways into a parked one - see the call site)"); }
+                    if (s_autoScript.find("reserveold") != std::string::npos) { g_reserveOldDbg = true; checkpoint("RESERVE reserveold: a dead unit's body stays in the world until its wave/slot/cap lets it respawn (the old rule; T1d EntitySoldier::Update DEAD removes the body at 4 s while Character::Died already emptied the unit)"); }
                     if (s_autoScript.find("respawn") != std::string::npos) g_respawnDbg = true;
                     if (s_autoScript.find("aiboard") != std::string::npos) g_aiBoardDbg = true;
                     if (s_autoScript.find("board3") != std::string::npos) g_board3Dbg = true;
@@ -7577,7 +8256,6 @@ template <class C> static void AutotestPhase(C& c)
                     else if (s_autoScript.find("flyerblendsweep") != std::string::npos) { g_flyerHullDbg = true; g_flyerHullMode = 4; checkpoint("FLYERSTUCK flyerblendsweep: the unclamped separation + bend the nose from the SWEEP's contact - MEASURED WORSE (18.19 vs 4.49 stuck s per flyer-minute, 4 seeds), kept for the record"); }
                     else if (s_autoScript.find("flyerbounce") != std::string::npos) { g_flyerHullDbg = true; g_flyerBounceDbg = true; checkpoint("FLYERSTUCK flyerbounce: T1d's velocity bounce WITHOUT its mSetSpeed reset (fBounce = -1.4 x fApproach) - MEASURED WORSE (8.37 vs 4.07 stuck s per flyer-minute on seed 12345); FLYROUTE2 keeps it as the arm that separates the bounce from the reset"); }
                     else if (s_autoScript.find("flyerhull") != std::string::npos) g_flyerHullDbg = true;
-
                     if (s_autoScript.find("flyhullold") != std::string::npos) { g_flyHullOldDbg = true; g_flyHullDbg = true; checkpoint("FLYERHULL2 flyhullold: the old rule for the A/B, instrument on (no flyer obstacle steer)"); }
                     else if (s_autoScript.find("flyhull") != std::string::npos) g_flyHullDbg = true;
                     if (s_autoScript.find("vehcrashold") != std::string::npos) { g_vehCrashOldDbg = true; checkpoint("VEHCRASH vehcrashold: a flyer takes NO damage on a world contact (the sweep only bent its nose) and a ground contact was the invented (speed - 4) x 30 (T1d EntityFlyer::CollisionCallback 0x004b3de0 charges CollisionScale x excess^2 + 0.5 MaxHealth x headOn on every closing contact)"); }
@@ -7588,6 +8266,7 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("vehcrash") != std::string::npos) g_vehCrashDbg = true;
                     if (s_autoScript.find("hudlimitold") != std::string::npos) { g_hudLimitOldDbg = true; checkpoint("MATCHEND hudlimitold: the old HUD limit in space (Hero Assault's 100)"); }
                     if (s_autoScript.find("tdmhudold") != std::string::npos) { g_hudHuntOldDbg = true; checkpoint("HUNT1 tdmhudold: the pre-HUNT1 HUD text for every non-space mode (Hero Assault's 100)"); }
+                    if (s_autoScript.find("asslimitold") != std::string::npos) { checkpoint("MODEAUDIT2 asslimitold: Hero Assault's score limit is the mission's unused multiplayerScoreLimit 100, not retail's shell option 180"); }
                     if (s_autoScript.find("notifyold") != std::string::npos) g_spaceNotifyOldDbg = true;
                     if (s_autoScript.find("chairofferold") != std::string::npos) g_chairOfferOldDbg = true;
                     if (s_autoScript.find("dmgateold") != std::string::npos) g_dmHuntGateOldDbg = true;
@@ -7595,6 +8274,7 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("dmrunpointold") != std::string::npos) g_dmRunPointOldDbg = true;
                     if (s_autoScript.find("huntroamold") != std::string::npos) { g_huntRoamOldDbg = true; checkpoint("HUNTROAM huntroamold: ground Deathmatch teams roam the post network (the old rule)"); }
                     if (s_autoScript.find("boardwalkold") != std::string::npos) g_boardWalkOldDbg = true;
+                    if (s_autoScript.find("tanklog") != std::string::npos) { g_tankLogDbg = true; checkpoint("PT1208NABTANKS tanklog: per-tank distance travelled + shots fired every 30 s"); }
                     if (s_autoScript.find("runenemyold") != std::string::npos) { g_runEnemyOldDbg = true; checkpoint("SPACEINFATK runenemyold: the RunEnemy route test on the enemy's own point, and one shared route key 400000 for every hunt order (T1d pushes the point first and starts a navigator per order)"); }
                     if (s_autoScript.find("chairboardold") != std::string::npos) { g_chairBoardOldDbg = true; checkpoint("SPACEINF chairboardold: a control-room seat is boarded on the bound-sphere gap <= 1.0 (unreachable for shared_turret_chair; T1d UnitBoardAgent boards at radii + 1.5)"); }
                     if (s_autoScript.find("flystrafeold") != std::string::npos) g_flyStrafeOldDbg = true;
@@ -7605,6 +8285,9 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("ordpoolold") != std::string::npos) { g_ordPoolOldDbg = true; checkpoint("SPACEBOMB ordpoolold: the old 64-slot oldest-gives-way ordnance pool (a planted bomb can be evicted before its fuse)"); }
                     if (s_autoScript.find("soundspaceold") != std::string::npos) { g_soundSpaceOld = true; checkpoint("SOUNDSPACE soundspaceold: no sound-space occlusion (the old rule)"); }
                     if (s_autoScript.find("dropitemold") != std::string::npos) { g_dropItemOld = true; checkpoint("DROPITEM dropitemold: no death drops, health-only pickups (the old rule)"); }
+                    if (s_autoScript.find("pickcorpseold") != std::string::npos) { g_pickCorpseOld = true; checkpoint("RDGROUND pickcorpseold: a dead body still collects a dropped canister (T1d PowerupItem::CollisionCallback gates on pObject->IsAlive(); the old rule)"); }
+                    if (s_autoScript.find("itemtimerold") != std::string::npos) { g_itemTimerOld = true; checkpoint("RDGROUND itemtimerold: no countdown over a planted item (T1d ItemTimerDisplay::DisplayThread::Update; the old rule)"); }
+                    if (s_autoScript.find("itemtimer") != std::string::npos && s_autoScript.find("itemtimerold") == std::string::npos) g_itemTimerLog = true;
                     if (s_autoScript.find("locknameold") != std::string::npos) { g_lockNameOld = true; checkpoint("LOCKNAME locknameold: no pilot name in the lock panel (the old rule)"); }
                     if (s_autoScript.find("lockhudold") != std::string::npos) { g_lockHudOld = true; checkpoint("LOCKHUD2 lockhudold: old lock-panel placement + scale"); }
                     if (s_autoScript.find("lockkeyold") != std::string::npos) { g_lockKeyOld = true; checkpoint("LOCKKEY lockkeyold: vehicle lock on D-pad DOWN, secondary fire on Square (the old keys)"); }
@@ -7619,11 +8302,38 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("pauseallold") != std::string::npos) { g_pauseAllOldDbg = true; checkpoint("PAUSEALL pauseallold: the old rule - gyro aim, the Lua mission timers and the command posts keep running while paused"); }
                     if (s_autoScript.find("selpauseold") != std::string::npos) g_selPauseOldDbg = true;
                     if (s_autoScript.find("novictimer") != std::string::npos) g_noVictoryTimerDbg = true;
+                    if (s_autoScript.find("hudtimerold") != std::string::npos) { g_hudTimerOldDbg = true; checkpoint("PT1208HUDTIMER hudtimerold: the old rule - the defeat label at its own x 0.6575 and both texts drawn at their TOP as a baseline"); }
+                    if (s_autoScript.find("hudtimer") != std::string::npos) { g_hudTimerLogDbg = true; checkpoint("PT1208HUDTIMER hudtimer: the countdown's two drawn boxes, one line per second"); }
+                    if (s_autoScript.find("showtimerold") != std::string::npos) g_showTimerOldDbg = true;
+                    if (s_autoScript.find("showtimer") != std::string::npos && s_autoScript.find("showtimerold") == std::string::npos) g_showTimerLogDbg = true;
                     if (s_autoScript.find("rngold") != std::string::npos) g_aimRangeOldDbg = true;
                     if (s_autoScript.find("lookold") != std::string::npos) g_lookOldRule = true;
                     if (s_autoScript.find("gyrolog") != std::string::npos) g_gyroLog = true;
+                    if (s_autoScript.find("gzold") != std::string::npos) { g_gyroZoomOldDbg = true; checkpoint("PT1201AIM gzold: the old rule - the gyro turn is not scaled by the zoom (the FOV-ratio curve is off)"); }
+                    if (s_autoScript.find("walkgyroold") != std::string::npos) { g_vehGyroPitchOldDbg = true; checkpoint("PT1201AIM walkgyroold: the old rule - a walker driver's aim pitch takes no gyro (hovers still do)"); }
+                    if (s_autoScript.find("replockold") != std::string::npos) { g_repairLockOldDbg = true; checkpoint("PT1201AIM replockold: the old repair pick - nearest surface inside a 45-degree half-angle (T1d PlayerController::Update 0x0061a2b0 / TargetInfo::GetTargetPrio 0x006520a0)"); }
+                    if (s_autoScript.find("repairlock") != std::string::npos || s_autoScript.find("repairpick") != std::string::npos) g_repairLockLog = true;
+                    if (s_autoScript.find("gyrorig=") != std::string::npos)
+                    {
+                        const size_t gp = s_autoScript.find("gyrorig=") + 8;
+                        float ry = 0.0f, rp = 0.0f;
+                        if (sscanf(s_autoScript.c_str() + gp, "%f,%f", &ry, &rp) >= 1)
+                        {
+                            g_gyroRigYawRate = ry * 0.017453292f; g_gyroRigPitchRate = rp * 0.017453292f;
+                            checkpointf("PT1201AIM gyrorig: %+.1f yaw, %+.1f pitch deg/s at the sensor entry (headless; %.4f/%.4f rad/s)",
+                                        ry, rp, g_gyroRigYawRate, g_gyroRigPitchRate);
+                        }
+                    }
+                    if (s_autoScript.find("gyromode=") != std::string::npos)
+                    {
+                        const size_t gm = s_autoScript.find("gyromode=") + 9;
+                        const int m = atoi(s_autoScript.c_str() + gm);
+                        if (m >= 0 && m <= 2) { g_optGyroMode = m; checkpointf("PT1201AIM gyromode: %s (test tooling)", kGyroModeName[m]); }
+                    }
                     if (s_autoScript.find("popold") != std::string::npos) g_scorePopupOldDbg = true;
                     if (s_autoScript.find("popsample") != std::string::npos) g_scorePopupSampleDbg = true;
+                    if (s_autoScript.find("blitold") != std::string::npos) { g_uiBlitOldDbg = true; checkpoint("PT1201GC blitold: UiBlit inherits the caller's projection (the old rule - the HUD's world frustum)"); }
+                    if (s_autoScript.find("scoretfx") != std::string::npos) g_scoreTfDbg = true;
                     if (s_autoScript.find("medalright") != std::string::npos) g_medalRightDbg = true;
                     if (s_autoScript.find("rollloop") != std::string::npos) g_dekaRollOldDbg = true;
                     if (s_autoScript.find("sqold") != std::string::npos) g_squadOldDbg = true;
@@ -7639,7 +8349,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("beamold") != std::string::npos) g_beamOneShotDbg = true;
                     if (s_autoScript.find("folblend") != std::string::npos) g_folBlend = true;
                     if (s_autoScript.find("nocanopy") != std::string::npos) g_canopyForceOff = true;
-
                     if (s_autoScript.find("staticsun=") != std::string::npos) g_staticSunPct = (float)atof(s_autoScript.c_str() + s_autoScript.find("staticsun=") + 10);
                     if (s_autoScript.find("godnocover") != std::string::npos) g_godCover = false;
                     {
@@ -7663,6 +8372,11 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     if (s_autoScript.find("twotarget") != std::string::npos) g_twoTargets = true;
                     if (s_autoScript.find("farcensus") != std::string::npos) g_farVisCensus = true;
+                    if (s_autoScript.find("farunits") != std::string::npos) g_farUnitsDbg = true;
+                    if (s_autoScript.find("farunitsold") != std::string::npos) g_farUnitsOld = true;
+                    if (s_autoScript.find("posedump") != std::string::npos) g_poseDump = true;
+                    if (s_autoScript.find("animlodold") != std::string::npos) g_animLodOldDbg = true;
+                    if (s_autoScript.find("vehposeold") != std::string::npos) g_vehPoseOldDbg = true;
                     if (s_autoScript.find("fardistold") != std::string::npos) g_farVisOldDbg = true;
                     {
                         const size_t lk = s_autoScript.find("lodk=");
@@ -7707,7 +8421,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("camrollold") != std::string::npos) g_flyCamRollOldDbg = true;
                     if (s_autoScript.find("trickframeold") != std::string::npos) g_flyTrickFrameOldDbg = true;
                     if (s_autoScript.find("fliphalf") != std::string::npos) g_flyFlipHalfDbg = true;
-
                     if (s_autoScript.find("dodge2old") != std::string::npos) g_dodge2OldDbg = true;
                     if (s_autoScript.find("strafedecayold") != std::string::npos) g_flyStrafeDecayOldDbg = true;
                     if (s_autoScript.find("vehcamrig") != std::string::npos) g_vehCamNoSwayDbg = true;
@@ -7717,10 +8430,8 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("guncamsweep") != std::string::npos) { g_vehCamSeatDbg = true; g_gunnerCamSweepDbg = true; }
                     if (s_autoScript.find("camflipdbg") != std::string::npos) g_camFlipDbg = true;
                     if (s_autoScript.find("vehcamold") != std::string::npos) g_vehCamOldDbg = true;
-
                     if (s_autoScript.find("flysoundold") != std::string::npos) g_flySoundOldDbg = true;
                     if (s_autoScript.find("flysound") != std::string::npos) g_flySoundDbg = true;
-
                     if (s_autoScript.find("cuedistold") != std::string::npos) g_cueDistOldDbg = true;
                     if (s_autoScript.find("flysoundnew") != std::string::npos) g_flySoundOldDbg = false;
                     if (s_autoScript.find("barflashold") != std::string::npos) g_barFlashOldDbg = true;
@@ -7732,13 +8443,16 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("aievade") != std::string::npos) g_aiEvadeDbg = true;
                     if (s_autoScript.find("hoverspd") != std::string::npos) g_hoverSpdDbg = true;
                     if (s_autoScript.find("hovercap") != std::string::npos) g_hoverCapOldDbg = true;
-
                     if (s_autoScript.find("flycamold") != std::string::npos) g_flyCamOldDbg = true;
                     if (s_autoScript.find("flycamdbg") != std::string::npos) g_flyCamDbg = true;
                     if (s_autoScript.find("husizeold") != std::string::npos) g_hudIconSizeOld = true;
                     if (s_autoScript.find("vehavoid") != std::string::npos) g_vehAvoidDbg = true;
                     if (s_autoScript.find("vehpath") != std::string::npos) g_vehPathDbg = true;
                     if (s_autoScript.find("vehpathold") != std::string::npos) g_vehPathOldDbg = true;
+                    if (s_autoScript.find("vhnoai") != std::string::npos) g_vhRigNoAi = true;
+                    if (s_autoScript.find("vehhullold") != std::string::npos) g_vehHullBodyOld = true;
+                    if (s_autoScript.find("vheagerold") != std::string::npos) { g_vehHullEagerOld = true; checkpoint("VEHHULLDEVICE vheagerold: every live hull's triangles are re-transformed every frame (the old rule)"); }
+                    if (s_autoScript.find("vehperf") != std::string::npos) { g_vehPerfDbg = true; rsc::DynProf() = true; checkpoint("VEHHULLPERF vehperf: the per-frame VEHPERF line (bodies, triangles, rebuild and dyn-loop time)"); }
                     if (s_autoScript.find("infveh") != std::string::npos) g_infVehDbg = true;
                     if (s_autoScript.find("infvehold") != std::string::npos) g_infVehOldDbg = true;
                     if (s_autoScript.find("ivplanold") != std::string::npos) g_ivPlanOldDbg = true;
@@ -7766,11 +8480,14 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("landcapfly") != std::string::npos) g_spaceCapDbg = true;
                     if (s_autoScript.find("landold") != std::string::npos) g_landingOldDbg = true;
                     if (s_autoScript.find("landgate") != std::string::npos) g_landingGateDbg = true;
+                    if (s_autoScript.find("landanywhere") != std::string::npos) g_landingAnywhereDbg = true;
+                    if (s_autoScript.find("rdspaceveh") != std::string::npos) g_rdSpaceVehDbg = true;
+                    if (s_autoScript.find("rdspacecam") != std::string::npos) g_rdSpaceVehCamDbg = true;
+                    if (s_autoScript.find("spaturretsndold") != std::string::npos) g_spaTurretSndOldDbg = true;
                     if (s_autoScript.find("mmarrow") != std::string::npos) g_mmArrowDbg = true;
                     if (s_autoScript.find("northflat") != std::string::npos) g_mmArrowFlatDbg = true;
                     if (s_autoScript.find("gunlos") != std::string::npos) g_gunLosDbg = true;
                     if (s_autoScript.find("gunlosold") != std::string::npos) g_gunLosOldDbg = true;
-
                     if (s_autoScript.find("faron") != std::string::npos && !g_farScene.on)
                     {
                         g_farScene.on = true;
@@ -7782,7 +8499,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("FARSCENE forced on: b %.0f c %.0f far %.0f (faron)", g_farScene.b, g_farScene.c, g_farScene.far);
                     }
                     if (s_autoScript.find("alllow") != std::string::npos) g_soldierLodAll = true;
-
                     if (s_autoScript.find("fxrandold") != std::string::npos) { g_fxRandOld = true; checkpointf("SHIELDTUBE2 fxrand: the OLD global rand() stream (fxrandold)"); }
                     if (s_autoScript.find("oldcoll") != std::string::npos) g_retailSoldierCollision = false;
                     if (s_autoScript.find("walkto:") != std::string::npos)
@@ -7800,7 +8516,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_autoScript.find("novsync") != std::string::npos) vglWaitVblankStart(GL_FALSE);
                     if (s_autoScript.find("novsync") != std::string::npos || s_autoScript.find("nocap") != std::string::npos) g_fpsCap30 = false;
                     if (s_autoScript.find("droidlog") != std::string::npos) { g_droidStateLog = true; checkpointf("M550 droidlog: dump armed"); }
-
                     if (s_autoScript.find("restartdump") != std::string::npos)
                     {
                         g_restartStateLog = true;
@@ -7809,7 +8524,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             const bool autoDeadWait = (s_autoState >= 1 && s_autoScript.find("dead_wait") != std::string::npos);
             static float s_deadWaitT = 0.0f; static bool s_deadWaitKilled = false;
             if (autoDeadWait && !s_deadWaitKilled && s_autoState > 3 && !UiIsActive())
@@ -7818,7 +8532,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_deadWaitT >= 15.0f)
                 {
                     s_deadWaitKilled = true; checkpoint("M456 dead_wait: killing player");
-
                     float bd = 1e30f; g_lastPlayerAttackerAi = -1;
                     for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
                     {
@@ -7835,7 +8548,6 @@ template <class C> static void AutotestPhase(C& c)
                     { soldier.position.m_Y -= 100.0f; soldier.thrown = true; soldier.thrownPhase = 1; checkpoint("RESPAWN test: body thrown into the void"); }
                 }
             }
-
             if (autoDeadWait && s_deadWaitKilled)
             {
                 static float s_burstT = 0.0f; static int s_burstN = 0;
@@ -7848,14 +8560,127 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (s_burstN >= 16) g_dbgSkip = 0;
             }
-
             if (autoDeadWait && s_deadWaitKilled && g_deathCam.active)
             {
                 static bool s_dc1 = false, s_dc2 = false;
                 if (!s_dc1 && g_deathCam.t >= 1.0f) { s_dc1 = true; g_shotRequest = "deathcam_body"; }
                 if (!s_dc2 && g_deathCam.t >= 3.8f) { s_dc2 = true; g_shotRequest = "deathcam_killer"; }
             }
-
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("deathcamrig") != std::string::npos)
+            {
+                static int s_rigPhase = 0; static float s_rigT = 0.0f;
+                static int s_pendKi = -2; static float s_pendT = 0.0f; static Vector3 s_pendK;
+                s_rigT += deltaSec;
+                const bool rigAlive = !soldier.dying && soldier.health > 0.0f;
+                if (s_pendKi != -2 && rigAlive)
+                {
+                    s_pendT += deltaSec;
+                    if (s_pendT >= 0.6f)
+                    {
+                        if (s_pendKi >= 0) placed[g_aiUnits[(size_t)s_pendKi].placedIndex].position = s_pendK;
+                        g_lastPlayerAttackerAi = s_pendKi;
+                        beginSoldierDeath(soldier.position);
+                        s_pendKi = -2;
+                    }
+                }
+                auto rigKill = [&](float px, float py, float pz, float kx, float ky, float kz, int pose)
+                {
+                    soldier.position = Vector3(px, py, pz); soldier.thrown = false;
+                    soldier.yaw = atan2f(-(kx - px), -(kz - pz)); soldier.pitch = 0.0f;
+                    {
+                        const Vector3 f = GetForward(soldier.yaw, 0.0f);
+                        float backD = 4.0f, hd = 0.0f; Vector3 hpnt;
+                        if (FireRayHitTest(Vector3(px, py + 1.5f, pz), Vector3(-f.m_X, 0.0f, -f.m_Z), 4.0f,
+                                           uniqueModels, placed, hd, hpnt, SIZE_MAX, true, nullptr, false, true))
+                            backD = fmaxf(0.2f, hd - 0.15f);
+                        camPos = Vector3(px - f.m_X * backD, py + 1.6f, pz - f.m_Z * backD);
+                        float gy = camPos.m_Y; Vector3 gn; uint32_t gh = 0;
+                        if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, camPos.m_X, camPos.m_Y + 2.0f, camPos.m_Z, gh, gy, gn)
+                            && camPos.m_Y < gy + 0.30f) camPos.m_Y = gy + 0.30f;
+                        camYaw = soldier.yaw; camPitch = 0.0f;
+                    }
+                    int ki = -1; float bd = 1e30f;
+                    for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
+                    {
+                        const AIUnitState& o = g_aiUnits[ui];
+                        if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size()) continue;
+                        const PlacedInstance& op = placed[o.placedIndex];
+                        if (op.team < 1 || !IsHostile(soldier.team, op.team) || op.inVehicle) continue;
+                        const float ddx = op.position.m_X - px, ddz = op.position.m_Z - pz;
+                        if (ddx * ddx + ddz * ddz < bd) { bd = ddx * ddx + ddz * ddz; ki = (int)ui; }
+                    }
+                    g_deathCamRigPose = pose;
+                    s_pendKi = ki; s_pendT = 0.0f; s_pendK = Vector3(kx, ky, kz);
+                    checkpointf("DEATHCAMRIG pose %d: player (%.1f %.1f %.1f) yaw %.0f, killer %d at (%.1f %.1f %.1f)",
+                                pose, px, py, pz, soldier.yaw * 57.29578f, ki, kx, ky, kz);
+                };
+                auto rigGround = [&](float x, float refY, float z, float& outY) -> bool
+                {
+                    uint32_t h = 0; Vector3 n;
+                    return GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, x, refY, z, h, outY, n);
+                };
+                if (s_rigPhase == 0 && s_rigT >= 5.0f && rigAlive)
+                {
+                    float best = 0.0f, bx = 0.0f, by = 0.0f, bz = 0.0f, ux = 0.0f, uz = 0.0f; bool have = false;
+                    const float sx = soldier.position.m_X, sz = soldier.position.m_Z;
+                    for (int gx = -12; gx <= 12; ++gx) for (int gz = -12; gz <= 12; ++gz)
+                    {
+                        const float x = sx + gx * 5.0f, z = sz + gz * 5.0f;
+                        float h0 = 0.0f, h1 = 0.0f, h2 = 0.0f; Vector3 n; uint32_t hh = 0;
+                        if (!GetTerrainHeightAt(terrainData, x, z, h0, n, hh)) continue;
+                        if (!GetTerrainHeightAt(terrainData, x + 2.0f, z, h1, n, hh)) continue;
+                        if (!GetTerrainHeightAt(terrainData, x, z + 2.0f, h2, n, hh)) continue;
+                        const float gX = (h1 - h0) * 0.5f, gZ = (h2 - h0) * 0.5f;
+                        const float slope = sqrtf(gX * gX + gZ * gZ);
+                        if (slope < 0.15f || slope > 1.2f) continue;
+                        float gy = 0.0f; Vector3 gn; uint32_t gh = 0;
+                        if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, x, h0 + 2.0f, z, gh, gy, gn)
+                            && fabsf(gy - h0) > 0.75f) continue;
+                        if (slope > best) { best = slope; bx = x; by = h0; bz = z; const float gl = slope + 1e-5f; ux = gX / gl; uz = gZ / gl; have = true; }
+                    }
+                    if (have)
+                    {
+                        float ky = by + 5.0f; rigGround(bx + ux * 5.0f, by + 10.0f, bz + uz * 5.0f, ky);
+                        checkpointf("DEATHCAMRIG pose 0: slope %.2f at (%.1f %.1f %.1f), uphill (%.2f %.2f)", best, bx, by, bz, ux, uz);
+                        rigKill(bx, by, bz, bx + ux * 5.0f, ky + 5.0f, bz + uz * 5.0f, 0);
+                        s_rigPhase = 1; s_rigT = 0.0f;
+                    }
+                    else { s_rigPhase = 2; s_rigT = 0.0f; checkpoint("DEATHCAMRIG: no open terrain slope within 60 m - pose 0 skipped"); }
+                }
+                else if (s_rigPhase == 1 && rigAlive && !g_deathCam.active && s_rigT >= 3.0f) { s_rigPhase = 2; s_rigT = 0.0f; }
+                else if (s_rigPhase == 2 && rigAlive && s_rigT >= 1.0f)
+                {
+                    bool have = false; float bd = 1e30f, bcx = 0.0f, bcy = 0.0f, bcz = 0.0f, br = 0.0f;
+                    for (const PlacedInstance& pi : placed)
+                    {
+                        if (pi.modelIndex >= uniqueModels.size() || pi.isVehicle || pi.isSoldier || pi.corpse || pi.isActiveOrdnance) continue;
+                        const ModelData& md = uniqueModels[pi.modelIndex];
+                        if (md.boundRadius < 3.0f) continue;
+                        const Vector3 rc = QuatRotateVector(pi.rotation, md.boundCenter);
+                        const float cx = pi.position.m_X + rc.m_X, cz = pi.position.m_Z + rc.m_Z;
+                        const float dx = cx - soldier.position.m_X, dz = cz - soldier.position.m_Z;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 < bd) { bd = d2; bcx = cx; bcy = pi.position.m_Y + rc.m_Y; bcz = cz; br = md.boundRadius; have = true; }
+                    }
+                    if (have && bd < 120.0f * 120.0f)
+                    {
+                        float ux = soldier.position.m_X - bcx, uz = soldier.position.m_Z - bcz;
+                        const float ul = sqrtf(ux * ux + uz * uz) + 1e-4f; ux /= ul; uz /= ul;
+                        float hd = 0.0f; Vector3 hpnt;
+                        const bool meshHit = FireRayHitTest(Vector3(bcx, bcy, bcz), Vector3(ux, 0.0f, uz), br * 2.0f + 4.0f,
+                                                            uniqueModels, placed, hd, hpnt, SIZE_MAX, true, nullptr, false, true);
+                        const float outD = (meshHit ? hd : br) + 1.2f;
+                        const float px = bcx + ux * outD, pz = bcz + uz * outD;
+                        float py = bcy + 2.0f; rigGround(px, bcy + 3.0f, pz, py);
+                        float ky = py + 20.0f; rigGround(px + ux * 20.0f, py + 24.0f, pz + uz * 20.0f, ky);
+                        checkpointf("DEATHCAMRIG pose 1: building (%.1f %.1f %.1f) r %.1f, wall at %.2f m, standing %.2f m out", bcx, bcy, bcz, br, meshHit ? hd : -1.0f, outD);
+                        rigKill(px, py, pz, px + ux * 20.0f, ky, pz + uz * 20.0f, 1);
+                        s_rigPhase = 3; s_rigT = 0.0f;
+                    }
+                    else { s_rigPhase = 4; checkpoint("DEATHCAMRIG: no static building within 120 m - pose 1 skipped"); }
+                }
+                else if (s_rigPhase == 3 && rigAlive && !g_deathCam.active && s_rigT >= 3.0f) { s_rigPhase = 4; checkpoint("DEATHCAMRIG: done"); }
+            }
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("lookramp") != std::string::npos && !soldier.dying)
             {
                 static float s_lrT = 0.0f; s_lrT += deltaSec;
@@ -7864,7 +8689,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_lrT >= 4.0f && s_lrT < 5.0f) pad.ry = 0;
                 else if (s_lrT >= 5.5f && s_lrT < 7.0f) pad.rx = (uint8_t)(128 - (int)(0.9f * 128.0f));
             }
-
             if (s_autoScript.find("spycloak") != std::string::npos && !soldier.dying && s_autoState >= 3 && !UiIsActive())
             {
                 static float s_it = 0.0f, s_next = 0.0f;
@@ -7900,7 +8724,6 @@ template <class C> static void AutotestPhase(C& c)
                 {
                     s_next = s_it + 0.5f;
                     {
-
                         PlacedInstance& hp = placed[g_aiUnits[(size_t)s_rig].placedIndex];
                         const Vector3 fwd = GetForward(soldier.yaw, 0.0f);
                         hp.position = Vector3(soldier.position.m_X + fwd.m_X * 10.0f, soldier.position.m_Y,
@@ -7936,7 +8759,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_dekaT >= 14.0f && s_dekaT < 14.1f) g_autoTouchOffhand = true;
                 if ((s_dekaT >= 15.0f && s_dekaT < 15.05f) || (s_dekaT >= 24.0f && s_dekaT < 24.05f)) pad.buttons |= SCE_CTRL_CIRCLE;
                 if (s_dekaT >= 19.0f && s_dekaT < 19.05f) pad.buttons |= SCE_CTRL_CROSS;
-
                 if (s_dekaT >= 15.0f && s_dekaT < 19.0f) pad.ly = 255;
                 else if (s_dekaT >= 19.0f && s_dekaT < 24.0f) pad.ly = 128;
                 if (s_dekaT >= 21.0f && s_dekaT < 23.0f) pad.buttons |= SCE_CTRL_LTRIGGER;
@@ -7954,8 +8776,137 @@ template <class C> static void AutotestPhase(C& c)
                                 soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, (float)pad.lx, (float)pad.ly);
                 }
             }
-
-            if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("jet") != std::string::npos
+            if (s_autoState > 3 && !UiIsActive() && g_jetClipDbg && soldier.health > 0.0f && !soldier.dying)
+            {
+                static float s_jcT = 0.0f; s_jcT += deltaSec;
+                static int s_jcHull = -1;
+                static std::vector<rsc::V3> s_jcTri;
+                static rsc::V3 s_jcC(0, 0, 0); static float s_jcR = 1.0f, s_jcHX = 1.0f, s_jcHZ = 1.0f;
+                if (s_jcHull < 0)
+                {
+                    for (size_t i = 0; i < placed.size(); ++i)
+                    {
+                        if (placed[i].instName.find("technounion_hull") == std::string::npos) continue;
+                        const ModelData& md = uniqueModels[placed[i].modelIndex];
+                        const Vector3& pp = placed[i].position;
+                        auto W = [&](const Vector3& l) { const Vector3 r = QuatRotateVector(placed[i].rotation, l); return rsc::V3(pp.m_X + r.m_X, pp.m_Y + r.m_Y, pp.m_Z + r.m_Z); };
+                        float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+                        for (const CollisionFloorTri& t : md.solidTris)
+                        {
+                            s_jcTri.push_back(W(t.localA)); s_jcTri.push_back(W(t.localB)); s_jcTri.push_back(W(t.localC));
+                            for (int k = 0; k < 3; ++k)
+                            {
+                                const rsc::V3 v = s_jcTri[s_jcTri.size() - 3 + (size_t)k];
+                                const float c3[3] = { v.x, v.y, v.z };
+                                for (int a = 0; a < 3; ++a) { lo[a] = fminf(lo[a], c3[a]); hi[a] = fmaxf(hi[a], c3[a]); }
+                            }
+                        }
+                        s_jcC = rsc::V3((lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f);
+                        s_jcHX = 0.5f * (hi[0] - lo[0]); s_jcHZ = 0.5f * (hi[2] - lo[2]);
+                        s_jcR = 0.5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
+                        s_jcHull = (int)i;
+                        checkpointf("JETCLIP hull \"%s\" class \"%s\": %u collision tri(s), world AABB x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f (centre %.1f,%.1f), soldierPassable %d",
+                                    placed[i].instName.c_str(), placed[i].worldClass.c_str(), (unsigned)(s_jcTri.size() / 3),
+                                    lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], s_jcC.x, s_jcC.z, (int)placed[i].soldierPassable);
+                        break;
+                    }
+                    if (s_jcHull < 0) checkpoint("JETCLIP: hull geo_bldg_technounion_hull NOT FOUND");
+                }
+                if (s_jcHull >= 0 && !s_jcTri.empty())
+                {
+                    const float kLegSec = 13.0f;
+                    const int leg = (int)(s_jcT / kLegSec);
+                    const float lt = s_jcT - (float)leg * kLegSec;
+                    static int s_jcLeg = -1;
+                    static Vector3 s_jcStart, s_jcPrev3; static float s_jcMaxPen = 0.0f, s_jcTravel = 0.0f;
+                    static int s_jcOverlap = 0, s_jcDeep = 0, s_jcFrames = 0;
+                    static float s_jcPenPrev = 0.0f; static int s_jcStill = 0;
+                    static int s_jcDeepLog = 0;
+                    if (leg != s_jcLeg)
+                    {
+                        s_jcLeg = leg; s_jcMaxPen = 0.0f; s_jcTravel = 0.0f; s_jcOverlap = 0; s_jcDeep = 0;
+                        s_jcFrames = 0; s_jcStill = 0; s_jcPenPrev = 0.0f; s_jcDeepLog = 0;
+                        const float ang = (float)(leg % 8) * 0.7853982f;
+                        const float adx = cosf(ang), adz = sinf(ang);
+                        const float tx = fabsf(adx) > 1e-4f ? s_jcHX / fabsf(adx) : 1e9f;
+                        const float tz = fabsf(adz) > 1e-4f ? s_jcHZ / fabsf(adz) : 1e9f;
+                        const float tb = fminf(tx, tz);
+                        const float sx = s_jcC.x + adx * (tb + 1.2f), sz = s_jcC.z + adz * (tb + 1.2f);
+                        float gy = s_jcC.y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
+                        const bool have = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, sx, s_jcC.y + 40.0f, sz, hint, gy, gn);
+                        if (!have) gy = s_jcC.y - 6.0f;
+                        soldier.position = Vector3(sx, gy + 0.05f, sz);
+                        StopVerticalMotion(soldier); soldier.jetting = false;
+                        soldier.jetFuel = 0.5f; soldier.jumpLocked = false;
+                        soldier.yaw = atan2f(-(s_jcC.x - sx), -(s_jcC.z - sz));
+                        const float aimY = s_jcC.y + 2.0f;
+                        soldier.pitch = atan2f(aimY - (gy + 1.5f), sqrtf((s_jcC.x - sx) * (s_jcC.x - sx) + (s_jcC.z - sz) * (s_jcC.z - sz)));
+                        s_jcStart = soldier.position; s_jcPrev3 = soldier.position;
+                        checkpointf("JETCLIP leg %d: stand (%.1f,%.1f,%.1f) facing the hull (bearing %.0f deg), fuel %.2f",
+                                    leg, sx, gy + 0.05f, sz, soldier.yaw * 57.2958f, soldier.jetFuel);
+                    }
+                    if (lt >= 1.0f && lt < 1.04f) pad.buttons |= SCE_CTRL_CROSS;
+                    if (lt >= 1.40f && lt < 1.44f) pad.buttons |= SCE_CTRL_CROSS;
+                    if (lt >= 1.50f && lt < 8.5f) pad.ly = 0;
+                    if (lt >= 4.50f && lt < 6.50f) pad.lx = 255;
+                    if (lt >= 6.50f && lt < 8.50f) pad.lx = 0;
+                    if (leg >= 4 && lt > 1.50f && lt < 1.50f + deltaSec * 1.6f)
+                    {
+                        soldier.jumpVelX *= 2.2f; soldier.jumpVelZ *= 2.2f; soldier.velY *= 2.2f;
+                        checkpointf("JETCLIP leg %d: high-speed arm, hover velocity x2.2 (vh %.1f vy %.1f)", leg,
+                                    sqrtf(soldier.jumpVelX * soldier.jumpVelX + soldier.jumpVelZ * soldier.jumpVelZ), soldier.velY);
+                    }
+                    const float up = rsc::UpperY(ClassCollisionRootScale(soldier.loadoutClass), soldier.crouching);
+                    const Vector3 jcf = GetForward(soldier.yaw, 0.0f);
+                    const rsc::V3 lo(soldier.position.m_X + jcf.m_X * rsc::kForward, soldier.position.m_Y + rsc::kLowerY, soldier.position.m_Z + jcf.m_Z * rsc::kForward);
+                    const rsc::V3 hi(soldier.position.m_X + jcf.m_X * rsc::kForward, soldier.position.m_Y + up, soldier.position.m_Z + jcf.m_Z * rsc::kForward);
+                    float pen = 0.0f, penL = 0.0f, penU = 0.0f;
+                    for (size_t t = 0; t + 2 < s_jcTri.size(); t += 3)
+                        for (int sp = 0; sp < 2; ++sp)
+                        {
+                            const rsc::V3& s3 = sp ? hi : lo;
+                            const rsc::V3 cp = rsc::ClosestOnTri(s3, s_jcTri[t], s_jcTri[t + 1], s_jcTri[t + 2]);
+                            const rsc::V3 d = s3 - cp; const float p = rsc::kRadius - sqrtf(rsc::Dot(d, d));
+                            if (p > pen) pen = p;
+                            if (sp ? (p > penU) : (p > penL)) { if (sp) penU = p; else penL = p; }
+                        }
+                    ++s_jcFrames;
+                    if (pen > 0.05f) ++s_jcOverlap;
+                    if (pen > 0.10f) ++s_jcDeep;
+                    if (pen > s_jcMaxPen) s_jcMaxPen = pen;
+                    if (pen > 0.10f && s_jcDeepLog < 6)
+                    {
+                        ++s_jcDeepLog;
+                        checkpointf("JETCLIP leg %d DEEP frame t %.3f: pos (%.2f,%.2f,%.2f) pen low %.3f up %.3f vy %.2f vh %.2f jet %d ground %d",
+                                    leg, lt, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                    penL, penU, soldier.velY,
+                                    sqrtf(soldier.jumpVelX * soldier.jumpVelX + soldier.jumpVelZ * soldier.jumpVelZ),
+                                    (int)soldier.jetting, (int)soldier.grounded);
+                    }
+                    s_jcTravel += sqrtf((soldier.position.m_X - s_jcPrev3.m_X) * (soldier.position.m_X - s_jcPrev3.m_X)
+                                      + (soldier.position.m_Y - s_jcPrev3.m_Y) * (soldier.position.m_Y - s_jcPrev3.m_Y)
+                                      + (soldier.position.m_Z - s_jcPrev3.m_Z) * (soldier.position.m_Z - s_jcPrev3.m_Z));
+                    s_jcPrev3 = soldier.position;
+                    if (lt > 8.5f && pen > 0.05f && s_jcTravel < 0.5f) ++s_jcStill;
+                    static float s_jcLog = 0.0f; s_jcLog += deltaSec;
+                    if (s_jcLog >= 0.2f)
+                    {
+                        s_jcLog = 0.0f;
+                        const float vh = sqrtf(soldier.jumpVelX * soldier.jumpVelX + soldier.jumpVelZ * soldier.jumpVelZ);
+                        checkpointf("JETCLIP t %.2f leg %d: pos (%.2f,%.2f,%.2f) vy %.2f vh %.2f jet %d ground %d pen %.3f (low %.3f up %.3f) fuel %.2f",
+                                    s_jcT, leg, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                    soldier.velY, vh, (int)soldier.jetting, (int)soldier.grounded, pen, penL, penU, soldier.jetFuel);
+                    }
+                    if (lt + deltaSec >= kLegSec)
+                        checkpointf("JETCLIP leg %d RESULT: frames %d, overlap(>0.05) %d, deep(>0.10) %d, max pen %.3f m, travel %.1f m, end (%.1f,%.1f,%.1f) jet %d ground %d%s",
+                                    leg, s_jcFrames, s_jcOverlap, s_jcDeep, s_jcMaxPen, s_jcTravel,
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                    (int)soldier.jetting, (int)soldier.grounded,
+                                    s_jcStill > 5 ? " - PINNED INSIDE (no travel while overlapping)" : "");
+                    RestorePlayerHealth(soldier);
+                }
+            }
+            if (s_autoState >= 1 && !UiIsActive() && !g_jetClipDbg && s_autoScript.find("jet") != std::string::npos
                 && (soldier.loadoutClass.find("jettrooper") != std::string::npos
                     || soldier.loadoutClass.find("dark_trooper") != std::string::npos))
             {
@@ -7963,16 +8914,29 @@ template <class C> static void AutotestPhase(C& c)
                 static const float kPress[6] = { 1.0f, 1.5f, 3.5f, 5.0f, 5.5f, 7.5f };
                 for (float t : kPress)
                     if (s_jetT - deltaSec < t && s_jetT >= t) pad.buttons |= SCE_CTRL_CROSS;
-
                 if (g_jetHoverOabDbg) g_jetHoverOldArm = (s_jetT < 4.5f);
-
                 if (s_autoScript.find("jetstick") != std::string::npos)
                 {
                     if (s_jetT > 1.5f && s_jetT < 3.5f) pad.ly = 255;
                     else if (s_jetT > 5.5f && s_jetT < 7.5f) pad.ly = 0;
                 }
+                if (s_autoScript.find("shots") != std::string::npos && g_shotRequest.empty())
+                {
+                    if (s_jetT - deltaSec < 2.6f && s_jetT >= 2.6f) { g_shotRequest = "jet_thrust_a"; checkpointf("JETPACK shot jet_thrust_a at t %.2f (burn 1)", s_jetT); }
+                    else if (s_jetT - deltaSec < 6.6f && s_jetT >= 6.6f) { g_shotRequest = "jet_thrust_b"; checkpointf("JETPACK shot jet_thrust_b at t %.2f (burn 2)", s_jetT); }
+                }
+                if (s_autoScript.find("jetab") != std::string::npos && soldier.jetting && s_jetT > 1.0f)
+                {
+                    static int s_jaN = 0; static float s_jaT = 0.0f;
+                    if (s_jaN == 0 && g_shotRequest.empty()) { g_shotRequest = "jet_ab_new"; s_jaN = 1; }
+                    else if (s_jaN == 1 && g_shotRequest.empty()) { g_jetpackBasisOff = true; s_jaT = 0.0f; s_jaN = 2; checkpointf("JETPACK jetab: basis OFF for the second frame"); }
+                    else if (s_jaN == 2)
+                    {
+                        s_jaT += deltaSec;
+                        if (s_jaT >= 0.6f && g_shotRequest.empty()) { g_shotRequest = "jet_ab_old"; g_jetpackBasisOff = false; s_jaN = 3; }
+                    }
+                }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("officer_fire") != std::string::npos)
             {
                 static float s_ofT = 0.0f; s_ofT += deltaSec;
@@ -7981,7 +8945,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_ofT >= 11.0f && s_ofT < 14.0f) pad.ly = 0;
                 if (s_ofT >= 14.0f && s_ofT < 17.0f) pad.lx = 255;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("walksteer") != std::string::npos)
             {
                 static float s_wsT = -1.0f; static int s_wsV = -1; static float s_wsLog = 0.0f;
@@ -8052,7 +9015,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("staminarun") != std::string::npos && !soldier.dying)
             {
                 static float s_stT = 0.0f, s_stLog = 0.5f;
@@ -8066,14 +9028,12 @@ template <class C> static void AutotestPhase(C& c)
                                 sqrtf(soldier.velForward * soldier.velForward + soldier.velStrafe * soldier.velStrafe), (int)soldier.grounded);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("gcbcol") != std::string::npos && !soldier.dying)
             {
                 static float s_gcbT = 0.0f;
                 s_gcbT += deltaSec;
                 if (s_gcbT >= 1.5f && s_gcbT < 4.5f) pad.buttons |= SCE_CTRL_RTRIGGER;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("herosprint") != std::string::npos)
             {
                 static float s_hsT = 0.0f, s_hsLog = 0.5f;
@@ -8086,7 +9046,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_hsPos0 = soldier.position; s_hsPrev = soldier.position; s_hsPrevT = s_hsT;
                 }
                 if (s_hsT >= 0.5f && s_hsT < 3.0f) { pad.lx = 128; pad.ly = 0; pad.buttons |= SCE_CTRL_LTRIGGER; }
-
                 if (s_autoScript.find("shots") != std::string::npos && s_hsT - deltaSec < 1.6f && s_hsT >= 1.6f) g_shotRequest = "h_sprintblur";
                 if (s_hsT >= s_hsLog)
                 {
@@ -8102,7 +9061,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_hsPrev = soldier.position; s_hsPrevT = s_hsT;
                 }
             }
-
             static int s_mvInit = 0;
             static float s_mvT = 0.0f, s_mvE0 = 0.0f, s_mvSteady = 0.0f, s_mvT90 = -1.0f;
             static float s_mvSum = 0.0f, s_mvN = 0, s_mvRelE = 0.0f, s_mvStopDist = -1.0f, s_mvStopT = -1.0f;
@@ -8181,7 +9139,6 @@ template <class C> static void AutotestPhase(C& c)
                                 soldier.sprintSteer * 57.29578f);
                 if (mvPrev < MV_END && s_mvT >= MV_END)
                 {
-
                     for (int k = 0; k < s_mvSeriesN; ++k)
                         if (s_mvSteady > 0.1f && s_mvSpeedSeries[k] >= 0.9f * s_mvSteady) { s_mvT90 = s_mvTSeries[k]; break; }
                     if (s_mvStopDist < 0.0f)
@@ -8201,7 +9158,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_autoPlayerNoDamage = false;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("cgsnap") != std::string::npos)
             {
                 static float s_cgT = 0.0f; const float prev = s_cgT; s_cgT += deltaSec;
@@ -8210,7 +9166,6 @@ template <class C> static void AutotestPhase(C& c)
                 for (int k = 0; k < 6; ++k)
                     if (prev < kShot[k] && s_cgT >= kShot[k] && g_shotRequest.empty()) g_shotRequest = "cg" + std::to_string(k + 1);
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("blobshot") != std::string::npos)
             {
                 static float s_bsT = 0.0f; static int s_bsN = 0; static int s_bsMode0 = 0;
@@ -8229,7 +9184,6 @@ template <class C> static void AutotestPhase(C& c)
                                 g_blobsDrawn, g_sunWorldDir[0], g_sunWorldDir[1], g_sunWorldDir[2]);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("boltwash") != std::string::npos)
             {
                 static float s_bwT = 0.0f; const float prev = s_bwT; s_bwT += deltaSec;
@@ -8239,7 +9193,6 @@ template <class C> static void AutotestPhase(C& c)
                 for (int k = 0; k < 3; ++k)
                     if (prev < kShot[k] && s_bwT >= kShot[k] && g_shotRequest.empty()) g_shotRequest = "wash" + std::to_string(k + 1);
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("staticab") != std::string::npos)
             {
                 static float s_saT = 0.0f; static int s_saN[2] = { 0, 0 }; static float s_saS[2] = { 0, 0 };
@@ -8256,7 +9209,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("M485 staticab: static shadows ON %.1f fps (%d frames), OFF %.1f fps (%d frames)",
                                 s_saN[0] / fmaxf(s_saS[0], 0.001f), s_saN[0], s_saN[1] / fmaxf(s_saS[1], 0.001f), s_saN[1]);
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("ammo") != std::string::npos)
             {
                 static float s_amT = 0.0f; const float prev = s_amT; s_amT += deltaSec;
@@ -8264,7 +9216,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (prev < 9.6f && s_amT >= 9.6f) { g_shotRequest = "ammo_mid"; checkpointf("M486 ammo_mid shot: clip %d", soldier.ammoInClip); }
                 if (prev < 10.4f && s_amT >= 10.4f) { g_shotRequest = "ammo"; checkpointf("M485 ammo shot: clip %d", soldier.ammoInClip); }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("reloadtest") != std::string::npos)
             {
                 static float s_rlT = 0.0f; static int s_rlN = 0;
@@ -8288,7 +9239,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_rlN = 4;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("m478") != std::string::npos && g_playerVehicle < 0 && !soldier.dying)
             {
                 static float s_mT = 0.0f; static int s_mCp = -1;
@@ -8309,7 +9259,6 @@ template <class C> static void AutotestPhase(C& c)
                             g_commandPosts[(size_t)s_mCp].team, g_playerTeam, sqrtf(bd), CpHoloFaction(g_commandPosts[(size_t)s_mCp].team) ? CpHoloFaction(g_commandPosts[(size_t)s_mCp].team) : "-",
                             (CpHoloFaction(g_commandPosts[(size_t)s_mCp].team) && g_cpHolo.iconModel.count(CpHoloFaction(g_commandPosts[(size_t)s_mCp].team))) ? "loaded" : "none");
                 }
-
                 static Vector3 s_mView, s_mMistPos; static float s_mViewYaw = 0.0f; static bool s_mHaveView = false, s_mMistOk = false;
                 if (atM(6.0f) && s_mCp >= 0)
                 {
@@ -8335,7 +9284,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     if (!s_mHaveView && haveFallback) { s_mView = fallback; s_mHaveView = true; checkpoint("M478 m478 view: no clear line - using the first level spot near the post"); }
                     if (!s_mHaveView) checkpoint("M478 m478 view: no spot near the post - using the spawn point");
-
                     s_mMistOk = false; float bestClear = 0.0f;
                     for (size_t q = 0; q < g_commandPosts.size() && !s_mMistOk; ++q)
                     {
@@ -8377,7 +9325,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (atM(8.5f)) g_cpHoloEnabled = false;
                 if (atM(9.0f)) g_shotRequest = "holo_off";
                 if (atM(9.2f)) g_cpHoloEnabled = true;
-
                 static double s_fpsAcc[2] = { 0, 0 }; static int s_fpsN[2] = { 0, 0 };
                 if (s_mT >= 11.5f && s_mT < 14.5f) { s_fpsAcc[0] += deltaSec; ++s_fpsN[0]; }
                 if (s_mT >= 15.0f && s_mT < 18.0f) { s_fpsAcc[1] += deltaSec; ++s_fpsN[1]; }
@@ -8391,7 +9338,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_fpsN[0] > 0 ? (double)s_fpsN[0] / s_fpsAcc[0] : 0.0, s_fpsN[0], s_fpsN[1] > 0 ? (double)s_fpsN[1] / s_fpsAcc[1] : 0.0, s_fpsN[1],
                         (unsigned)g_fogParts.size());
                 }
-
                 if (s_mT >= 19.0f && s_mT < 23.0f) { pad.buttons |= SCE_CTRL_RTRIGGER; pad.lx = 128; pad.ly = 128; }
                 if (s_mT >= 20.0f && s_mT < 21.5f) pad.rx = 200;
                 if (s_mT >= 19.8f && s_mT < 22.5f)
@@ -8407,7 +9353,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (atM(20.5f)) g_shotRequest = "turn0";
                 if (atM(21.0f)) g_shotRequest = "turn1";
-
                 static float s_stopT[256]; static bool s_wasMoving[256] = {}; static int s_logged = 0;
                 for (size_t ui = 0; ui < g_aiUnits.size() && ui < 256; ++ui)
                 {
@@ -8429,7 +9374,6 @@ template <class C> static void AutotestPhase(C& c)
             {
                 static float s_gT = 0.0f; static int s_gN = 0;
                 s_gT += deltaSec;
-
                 if (s_gT >= 10.0f && s_gT < 11.5f)
                 {
                     int best = -1; float bd = 1e9f;
@@ -8450,7 +9394,6 @@ template <class C> static void AutotestPhase(C& c)
                         soldier.lockOn = true;
                     }
                 }
-
                 if (s_gT - deltaSec < 12.3f && s_gT >= 12.3f) g_shotRequest = "fx1";
                 if (s_gT - deltaSec < 12.9f && s_gT >= 12.9f) g_shotRequest = "fx2";
                 if (s_gT - deltaSec < 13.6f && s_gT >= 13.6f) g_shotRequest = "fx3";
@@ -8478,7 +9421,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("grnveh") != std::string::npos)
             {
                 static float s_gvT = 0.0f; static int s_gvState = 0; static int s_gvVeh = -1;
@@ -8507,7 +9449,6 @@ template <class C> static void AutotestPhase(C& c)
                         VehicleState* vp_ = (!gvGround && s_gvVeh >= 0 && (size_t)s_gvVeh < g_vehicles.size())
                             ? &g_vehicles[(size_t)s_gvVeh] : nullptr;
                         PlacedInstance* vpi = vp_ ? &placed[vp_->placedIndex] : nullptr;
-
                         Vector3 centre = vpi ? vpi->position
                                              : Vector3(soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
                         float ox = soldier.position.m_X - centre.m_X, oz = soldier.position.m_Z - centre.m_Z;
@@ -8520,7 +9461,6 @@ template <class C> static void AutotestPhase(C& c)
                             soldier.yaw = atan2f(ox, oz);
                         }
                         const Vector3 eye(soldier.position.m_X, soldier.position.m_Y + 1.6f, soldier.position.m_Z);
-
                         const Vector3 aim = vpi ? Vector3(vpi->position.m_X, vpi->position.m_Y + 1.2f, vpi->position.m_Z)
                                                 : Vector3(eye.m_X - sinf(soldier.yaw) * 8.0f, soldier.position.m_Y - 1.0f,
                                                           eye.m_Z - cosf(soldier.yaw) * 8.0f);
@@ -8593,14 +9533,12 @@ template <class C> static void AutotestPhase(C& c)
                     SquadPlayVoiceLine("cis_inf_sniper", soldier.position, "SC_StopFollowResponse", "release order (cis probe)");
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("followme") != std::string::npos)
             {
                 static float s_fmT = 0.0f, s_fmLog = 0.0f;
                 static int s_fmState = 0, s_fmUnit = -1;
                 static float s_fmMax = 0.0f, s_fmSum = 0.0f, s_fmOver = 0.0f, s_fmN = 0.0f;
                 s_fmT += deltaSec;
-
                 auto aimAt = [&](int ui) {
                     if (ui < 0 || (size_t)ui >= g_aiUnits.size()) return false;
                     const AIUnitState& u = g_aiUnits[(size_t)ui];
@@ -8638,7 +9576,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_fmUnit < 0) { checkpoint("M10 FOLLOWME instrument: no friendly AI on foot anywhere"); s_fmState = 9; }
                     else
                     {
-
                         const Vector3& p = placed[g_aiUnits[(size_t)s_fmUnit].placedIndex].position;
                         float ox = soldier.position.m_X - p.m_X, oz = soldier.position.m_Z - p.m_Z;
                         const float ol = sqrtf(ox * ox + oz * oz);
@@ -8659,7 +9596,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_fmState >= 1 && s_fmState <= 3)
                 {
                     if (s_fmT >= 5.0f) pad.ly = 0;
-
                     if (s_fmState == 1 && s_fmT >= 5.0f && s_fmT < 300.0f && SquadFollowerCount() == 0 && s_fmT > 6.0f)
                     {
                         static float s_fmReorder = 0.0f;
@@ -8716,7 +9652,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (s_fmState == 2 && s_fmT >= 306.0f)
                 {
-
                     checkpointf("M10 FOLLOWME stop done: followers now %d (the 0x12 released him)", SquadFollowerCount());
                     if (s_fmUnit >= 0 && (size_t)s_fmUnit < g_aiUnits.size() && g_aiUnits[(size_t)s_fmUnit].placedIndex < placed.size())
                     {
@@ -8747,7 +9682,6 @@ template <class C> static void AutotestPhase(C& c)
                 s_rhT += deltaSec;
                 if (s_rhT >= 4.0f && s_rhLog <= 0.0f && s_rhTgt[0].veh < 0)
                 {
-
                     int nT = 0;
                     for (int pass = 0; pass < 2 && nT < 4; ++pass)
                         for (size_t k = 0; k < g_vehicles.size() && nT < 4; ++k)
@@ -8838,7 +9772,6 @@ template <class C> static void AutotestPhase(C& c)
                 static float s_sbH = 1.0f;
                 static int s_sbClear = 0, s_sbHull = 0;
                 s_sbT += deltaSec;
-
                 if (s_sbStep == 0 && s_sbT >= 2.0f)
                 {
                     s_sbT = 0.0f;
@@ -8848,7 +9781,6 @@ template <class C> static void AutotestPhase(C& c)
                         const VehicleState& v = g_vehicles[vi];
                         auto dit = g_vehicleClassDefs.find(v.cls);
                         if (!v.alive || dit == g_vehicleClassDefs.end() || v.placedIndex >= placed.size()) continue;
-
                         if (LowerStr(v.cls).find("gunship") == std::string::npos) continue;
                         const int hostile = IsHostile(soldier.team, v.team) ? 1 : 0;
                         for (size_t g = 0; g < dit->second.gunSeats.size() && g < (size_t)MAX_GUN_SEATS; ++g)
@@ -8860,14 +9792,12 @@ template <class C> static void AutotestPhase(C& c)
                             if (!GunnerSeatWorld(v, dit->second, (int)g + 1, uniqueModels, placed, sp)) continue;
                             const float dx = sp.m_X - soldier.position.m_X, dz = sp.m_Z - soldier.position.m_Z;
                             const float dd = dx * dx + dz * dz;
-
                             if (hostile > bestHostile || (hostile == bestHostile && dd < bd))
                             { bd = dd; best = (int)vi; bestSeat = (int)g; bestUnit = who; bestHostile = hostile; }
                         }
                     }
                     if (best < 0)
                     {
-
                         static float s_sbWait = 0.0f;
                         s_sbWait += 2.0f;
                         if (s_sbWait >= 120.0f) { checkpointf("SEATBOLT setup: no manned gunship gun seat in 120 s - nothing to test"); s_sbStep = 3; }
@@ -8878,7 +9808,6 @@ template <class C> static void AutotestPhase(C& c)
                         const VehicleClassDef& d = g_vehicleClassDefs[v.cls];
                         const VehicleClassDef::GunSeat& gs = d.gunSeats[(size_t)bestSeat];
                         Vector3 sp; GunnerSeatWorld(v, d, bestSeat + 1, uniqueModels, placed, sp);
-
                         for (int a = 0; a < 16 && !s_sbClear; ++a)
                         {
                             const float ay = (float)a * 0.3926991f;
@@ -8928,7 +9857,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_sbT >= s_sbNext && s_sbRounds < 20 && g_playerWeaponIndex >= 0)
                     {
                         s_sbNext = s_sbT + 0.25f;
-
                         Vector3 aimNow = s_sbAim;
                         if (s_sbVeh >= 0 && s_sbSeat >= 0)
                         {
@@ -9006,7 +9934,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_scState == 0 && s_scT >= 20.0f)
                 {
                     s_scState = 1;
-
                     int wi = -1; float widest = 0.0f;
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                     {
@@ -9044,7 +9971,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     if (wi >= 0 && best >= 0)
                     {
-
                         const PlacedInstance& tp = placed[g_aiUnits[(size_t)best].placedIndex];
                         float cx = 0.0f, cy = 0.0f, cz = 0.0f; int cn = 0;
                         for (size_t uj = 0; uj < g_aiUnits.size(); ++uj)
@@ -9096,7 +10022,6 @@ template <class C> static void AutotestPhase(C& c)
                                     g_splashVehHits - s_scV0, g_reticuleHitTimer);
                     }
                 }
-
                 if (s_scState == 2 && s_scT >= 35.0f && s_scWi >= 0)
                 {
                     s_scState = 3;
@@ -9215,7 +10140,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_dT >= 16.0f && s_dT < 30.0f) pad.buttons |= SCE_CTRL_RTRIGGER;
                     if (at(18.0f)) g_shotRequest = "droid2";
                     if (at(30.5f)) { g_shotRequest = "droid3"; checkpointf("M469 autotest droids: end alive %d %.0f/%.0f, player health %.0f", (int)st.alive, st.hitPoints, st.maxHealth, soldier.health); }
-
                     if (s_dT >= 31.0f && s_dT < 31.1f)
                     {
                         soldier.position = Vector3(st.position.m_X + 2.0f, st.position.m_Y, st.position.m_Z);
@@ -9229,7 +10153,6 @@ template <class C> static void AutotestPhase(C& c)
                         const float dx = soldier.position.m_X - st.position.m_X, dz = soldier.position.m_Z - st.position.m_Z;
                         s_walkMin = fminf(s_walkMin, sqrtf(dx * dx + dz * dz));
                     }
-
                     if (s_dT >= 34.0f && s_dT < 35.9f)
                     {
                         soldier.position = Vector3(st.position.m_X + 6.0f, st.position.m_Y, st.position.m_Z);
@@ -9247,7 +10170,6 @@ template <class C> static void AutotestPhase(C& c)
                         g_shotRequest = "droid4";
                     }
                 }
-
                 static int s_aSt = -1;
                 if (at(36.0f))
                 {
@@ -9266,7 +10188,6 @@ template <class C> static void AutotestPhase(C& c)
                     const PowerupStationState& as = g_stations[(size_t)s_aSt];
                     soldier.position = Vector3(as.position.m_X + 2.5f, as.position.m_Y, as.position.m_Z + 1.0f);
                     soldier.yaw = atan2f(2.5f, 1.0f); soldier.pitch = -0.15f;
-
                     static uint32_t s_serves = 0; static float s_since = -1.0f; static int s_ringShots = 0;
                     if (at(36.0f)) s_serves = g_playerPowerupServes;
                     if (g_playerPowerupServes != s_serves) { s_serves = g_playerPowerupServes; s_since = 0.0f; }
@@ -9282,13 +10203,11 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("M470 autotest droids: reserves after the ammo droid:%s", r.c_str());
                     }
                 }
-
                 if (s_dT >= 48.0f && s_dT < 50.6f)
                 {
                     soldier.yaw = atan2f(-g_sunWorldDir[0], -g_sunWorldDir[2]);
                     soldier.pitch = 0.22f;
                     if (at(49.5f)) g_shotRequest = "sun0";
-
                     if (at(49.8f)) g_postFxEnabled = false;
                     if (at(50.1f)) g_shotRequest = "sun0_off";
                     if (at(50.4f)) g_postFxEnabled = true;
@@ -9303,7 +10222,168 @@ template <class C> static void AutotestPhase(C& c)
                     if (at(52.1f)) g_postFxEnabled = true;
                 }
             }
-
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("repairlock") != std::string::npos)
+            {
+                static float s_rlT = 0.0f; s_rlT += deltaSec;
+                static int s_rlSt = -1; static bool s_rlEq = false;
+                if (s_rlSt < 0 && s_rlT >= 5.0f)
+                {
+                    float bd = 1e9f;
+                    for (size_t si = 0; si < g_stations.size(); ++si)
+                    {
+                        const PowerupStationState& st = g_stations[si];
+                        if (st.soldierHealth <= 0.0f || st.placedIndex == SIZE_MAX) continue;
+                        const float dx = st.position.m_X - soldier.position.m_X, dz = st.position.m_Z - soldier.position.m_Z;
+                        if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; s_rlSt = (int)si; }
+                    }
+                    if (s_rlSt < 0) s_rlSt = 9999;
+                    checkpointf("PT1201AIM repairlock: health droid #%d, %.1f m from the spawn", s_rlSt, sqrtf(bd));
+                }
+                if (s_rlSt >= 0 && s_rlSt < (int)g_stations.size())
+                {
+                    const PowerupStationState& st = g_stations[(size_t)s_rlSt];
+                    if (!s_rlEq && s_rlT >= 5.05f)
+                    {
+                        s_rlEq = true;
+                        auto lit = g_unitClassLoadout.find(soldier.loadoutClass);
+                        if (lit != g_unitClassLoadout.end())
+                            for (int k = 0; k < (int)lit->second.slotWeapon.size(); ++k)
+                            {
+                                const int wi = lit->second.slotWeapon[(size_t)k];
+                                if (wi >= 0 && (size_t)wi < g_weaponTable.size() && g_weaponTable[(size_t)wi].isRepairType)
+                                { EquipWeaponSlot(soldier, k); checkpointf("PT1201AIM repairlock: equipped slot %d (%s)", k, g_weaponTable[(size_t)wi].name.c_str()); }
+                            }
+                    }
+                    const float stepF = floorf((s_rlT - 6.0f) / 1.0f);
+                    const float yawOff = fmaxf(0.0f, fminf(15.0f, stepF)) * 5.0f * 0.017453293f;
+                    soldier.position = Vector3(st.position.m_X + 2.5f, st.position.m_Y - 1.0f, st.position.m_Z);
+                    soldier.yaw = atan2f(-(st.position.m_X - soldier.position.m_X), -(st.position.m_Z - soldier.position.m_Z)) + yawOff;
+                    soldier.pitch = 0.0f;
+                    if (s_rlT >= 6.0f && s_rlT < 22.0f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                    static float s_rlLastStep = -1.0f;
+                    if (s_rlT >= 6.0f && stepF != s_rlLastStep)
+                    {
+                        s_rlLastStep = stepF;
+                        PowerupStationState& stw = g_stations[(size_t)s_rlSt];
+                        stw.alive = true; stw.hitPoints = stw.maxHealth * 0.5f;
+                        checkpointf("PT1201AIM repairlock: step %.0f, aim yaw offset %.1f deg, droid hp %.0f/%.0f (aim (%.2f,%.2f,%.2f) yaw %.3f)",
+                                    stepF, yawOff * 57.29578f, stw.hitPoints, stw.maxHealth, soldier.position.m_X, soldier.position.m_Y,
+                                    soldier.position.m_Z, soldier.yaw);
+                    }
+                }
+            }
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("repairpick") != std::string::npos)
+            {
+                static float s_rpT = 0.0f; s_rpT += deltaSec;
+                static int s_rpH = -1, s_rpA = -1; static bool s_rpSet = false;
+                if (s_rpH < 0 && s_rpT >= 5.0f)
+                {
+                    float bd = 1e9f, bdA = 1e9f;
+                    for (size_t si = 0; si < g_stations.size(); ++si)
+                    {
+                        const PowerupStationState& st = g_stations[si];
+                        if (st.placedIndex == SIZE_MAX) continue;
+                        const float dx = st.position.m_X - soldier.position.m_X, dz = st.position.m_Z - soldier.position.m_Z;
+                        const float dd = dx * dx + dz * dz;
+                        if (st.soldierHealth > 0.0f && dd < bd) { bd = dd; s_rpH = (int)si; }
+                        if (st.soldierAmmo > 0.0f && dd < bdA) { bdA = dd; s_rpA = (int)si; }
+                    }
+                    if (s_rpH < 0 || s_rpA < 0) { checkpointf("PT1201AIM repairpick: need a health droid and an ammo droid (h %d a %d) - skipped", s_rpH, s_rpA); s_rpH = s_rpA = 9999; }
+                    else checkpointf("PT1201AIM repairpick: health droid #%d, ammo droid #%d", s_rpH, s_rpA);
+                }
+                if (s_rpH >= 0 && s_rpH < (int)g_stations.size() && s_rpA >= 0 && s_rpA < (int)g_stations.size())
+                {
+                    PowerupStationState& sh = g_stations[(size_t)s_rpH];
+                    PowerupStationState& sa = g_stations[(size_t)s_rpA];
+                    static Vector3 s_rpP(0.0f, 0.0f, 0.0f); static float s_rpYaw = 0.0f;
+                    if (!s_rpSet)
+                    {
+                        s_rpSet = true;
+                        const Vector3 base(sh.position.m_X, sh.position.m_Y, sh.position.m_Z);
+                        s_rpP = Vector3(base.m_X + 4.0f, base.m_Y - 1.0f, base.m_Z);
+                        s_rpYaw = atan2f(-(base.m_X - s_rpP.m_X), -(base.m_Z - s_rpP.m_Z));
+                        soldier.position = s_rpP; soldier.yaw = s_rpYaw; soldier.pitch = 0.0f;
+                        sh.position = Vector3(s_rpP.m_X - 1.5f, base.m_Y, s_rpP.m_Z + 0.8f);
+                        sa.position = Vector3(s_rpP.m_X - 3.5f, base.m_Y, s_rpP.m_Z);
+                        if (sh.placedIndex < placed.size()) placed[sh.placedIndex].position = sh.position;
+                        if (sa.placedIndex < placed.size()) placed[sa.placedIndex].position = sa.position;
+                        checkpointf("PT1201AIM repairpick: player (%.2f,%.2f,%.2f) yaw %.3f | health droid #%d at 1.7 m / %.0f deg off, ammo droid #%d at 3.5 m on the aim",
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, soldier.yaw, s_rpH,
+                                    atan2f(0.8f, 1.5f) * 57.29578f, s_rpA);
+                    }
+                    auto lit = g_unitClassLoadout.find(soldier.loadoutClass);
+                    static bool s_rpEq = false;
+                    if (lit != g_unitClassLoadout.end() && !s_rpEq)
+                        for (int k = 0; k < (int)lit->second.slotWeapon.size(); ++k)
+                        {
+                            const int wi = lit->second.slotWeapon[(size_t)k];
+                            if (wi >= 0 && (size_t)wi < g_weaponTable.size() && g_weaponTable[(size_t)wi].isRepairType)
+                            { EquipWeaponSlot(soldier, k); s_rpEq = true; checkpointf("PT1201AIM repairpick: equipped slot %d (%s)", k, g_weaponTable[(size_t)wi].name.c_str()); }
+                        }
+                    if (s_rpT >= 6.0f && s_rpT < 11.9f)
+                    {
+                        sh.alive = true; sh.hitPoints = sh.maxHealth * 0.5f;
+                        sa.alive = true; sa.hitPoints = sa.maxHealth * 0.5f;
+                        soldier.position = s_rpP; soldier.yaw = s_rpYaw; soldier.pitch = 0.0f;
+                        pad.buttons |= SCE_CTRL_RTRIGGER;
+                    }
+                    if (s_rpT >= 10.5f && s_rpT < 11.9f && !s_rpEq) { soldier.position = s_rpP; soldier.yaw = s_rpYaw; soldier.pitch = 0.0f; pad.buttons |= SCE_CTRL_RTRIGGER; }
+                    static bool s_rpDone = false, s_rpDbg = false;
+                    if (!s_rpDbg && s_rpT >= 6.5f)
+                    {   s_rpDbg = true;
+                        checkpointf("PT1201AIM repairpick: at fire start player (%.2f,%.2f,%.2f) | health #%d (%.2f,%.2f,%.2f) | ammo #%d (%.2f,%.2f,%.2f)",
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, s_rpH,
+                                    sh.position.m_X, sh.position.m_Y, sh.position.m_Z, s_rpA,
+                                    sa.position.m_X, sa.position.m_Y, sa.position.m_Z);
+                    }
+                    if (!s_rpDone && s_rpT >= 12.2f)
+                    {
+                        s_rpDone = true;
+                        checkpointf("PT1201AIM repairpick: after the window, health droid #%d %.0f/%.0f, ammo droid #%d %.0f/%.0f | held \"%s\"",
+                                    s_rpH, sh.hitPoints, sh.maxHealth, s_rpA, sa.hitPoints, sa.maxHealth,
+                                    g_playerWeaponValid ? g_playerWeapon.name.c_str() : "-");
+                    }
+                }
+            }
+            if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("rbheal") != std::string::npos && !soldier.dying)
+            {
+                static int s_rhSt = -1; static float s_rhT = 0.0f;
+                s_rhT += deltaSec;
+                if (s_rhSt < 0 && s_rhT >= 6.0f)
+                {
+                    float bd = 1e9f;
+                    for (size_t si = 0; si < g_stations.size(); ++si)
+                    {
+                        const PowerupStationState& st = g_stations[si];
+                        if (st.soldierHealth <= 0.0f || !st.alive || st.placedIndex == SIZE_MAX || st.position.m_X > 0.0f) continue;
+                        const float dx = st.position.m_X - soldier.position.m_X, dz = st.position.m_Z - soldier.position.m_Z;
+                        if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; s_rhSt = (int)si; }
+                    }
+                    if (s_rhSt < 0) s_rhSt = 9999;
+                    if (s_rhSt < (int)g_stations.size())
+                    {
+                        const PowerupStationState& st = g_stations[(size_t)s_rhSt];
+                        checkpointf("RDGCSPACE rbheal rig: enemy health droid #%d (%.1f,%.1f,%.1f), player (%.1f,%.1f,%.1f)",
+                                    s_rhSt, st.position.m_X, st.position.m_Y, st.position.m_Z,
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
+                    }
+                    else checkpointf("RDGCSPACE rbheal rig: no enemy health droid on this map");
+                }
+                if (s_rhSt >= 0 && s_rhSt < (int)g_stations.size())
+                {
+                    const PowerupStationState& st = g_stations[(size_t)s_rhSt];
+                    if (s_rhT < 170.0f)
+                    {
+                        soldier.position = Vector3(st.position.m_X + 2.5f, st.position.m_Y + 0.02f, st.position.m_Z);
+                        soldier.yaw = atan2f(2.5f, 0.0f); soldier.pitch = -0.05f;
+                    }
+                    if (s_rhT >= 7.0f && s_rhT < 7.1f)
+                        checkpointf("RDGCSPACE rbheal rig: health on arrival %.0f/%.0f", soldier.health, PlayerMaxHealthFor(soldier.isDroideka));
+                    if (s_rhT >= 170.0f && s_rhT < 170.1f)
+                        checkpointf("RDGCSPACE rbheal rig: end health %.0f/%.0f, station serves %u (player %u)",
+                                    soldier.health, PlayerMaxHealthFor(soldier.isDroideka), st.serves, st.servesPlayer);
+                }
+            }
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("postperf") != std::string::npos)
             {
                 static float s_ppT = 0.0f; static uint32_t s_ppFrames = 0;
@@ -9322,7 +10402,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (mark(25.0f)) g_postFxEnabled = true;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("postab") != std::string::npos)
             {
                 static float s_abT = 0.0f; static uint32_t s_abFrames = 0;
@@ -9336,7 +10415,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_postFxEnabled = !g_postFxEnabled;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("fragab") != std::string::npos)
             {
                 InitWorldDiagProgs();
@@ -9353,7 +10431,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_fragab = (w >= 0 && w < 10) ? kSeq[w] : -1;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("opaquab") != std::string::npos)
             {
                 static float s_oqT = 0.0f; static uint32_t s_oqFrames = 0;
@@ -9367,7 +10444,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_dbgSkip ^= 65536;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("skinaab") != std::string::npos)
             {
                 static float s_skT = 0.0f; static uint32_t s_skFrames = 0;
@@ -9381,7 +10457,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_dbgSkip ^= 262144;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("resab") != std::string::npos)
             {
                 static float s_rT = 0.0f; static uint32_t s_rFrames = 0;
@@ -9395,7 +10470,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_resabShift = g_resabShift ? 0 : 2;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("crownab") != std::string::npos)
             {
                 static int s_caN = 0; static float s_caT = 0.0f;
@@ -9414,7 +10488,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("PERF crownab: crowns restored (crowndist %.0f m was the cut)", g_crownDistWant);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("godshot") != std::string::npos)
             {
                 static int s_gn = 0; static float s_gt = 0.0f; static Vector3 s_gpos; static float s_gyaw = 0.0f, s_gpitch = 0.0f;
@@ -9452,7 +10525,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_gn = 4; checkpoint("M530 godshot: draw bit + position restored");
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("fxab") != std::string::npos)
             {
                 static int s_fxN = 0; static float s_fxT = 0.0f;
@@ -9466,7 +10538,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_fxN == 3 && s_fxT >= 15.0f)
                 { g_godCover = true; s_fxN = 4; checkpoint("M530 fxab: canopy + godray coverage restored"); }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("sunab") != std::string::npos)
             {
                 static int s_sn = 0; static float s_st = 0.0f;
@@ -9476,7 +10547,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_sn == 2 && g_shotRequest.empty() && s_st >= 12.0f) { g_staticSunPct = 35.0f; g_shotRequest = "sun35"; s_sn = 3; }
                 else if (s_sn == 3 && s_st >= 15.0f) { g_staticSunPct = -1.0f; s_sn = 4; checkpoint("M530 sunab: static-prop live-sun restored"); }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("canopyab") != std::string::npos)
             {
                 static int s_cn = 0; static float s_ct = 0.0f;
@@ -9486,7 +10556,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_cn == 2 && g_shotRequest.empty() && s_ct >= 12.0f) { g_canopyStrengthPct = 25.0f; g_shotRequest = "can25"; s_cn = 3; }
                 else if (s_cn == 3 && s_ct >= 15.0f) { g_canopyStrengthPct = -1.0f; s_cn = 4; checkpoint("M530 canopyab: canopy strength restored"); }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("gshot") != std::string::npos)
             {
                 static int s_gsN = 0; static float s_gsT = 0.0f;
@@ -9508,14 +10577,12 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_gsN >= 5 && s_gsT >= 6.0f + 2.0f * 5.0f + 2.0f)
                 {
-
                     g_terrainDg = 0;
                     g_terrainWrap = true;
                     ApplyTerrainTextureFilter(terrainData, g_terrainPCFilter);
                     if (s_gsN == 5) { checkpoint("PERF/TEX gshot: 5 shots done, terrain diagnostics restored"); ++s_gsN; }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("terras") != std::string::npos)
             {
                 static uint64_t s_tsLast = 0, s_tsPrint = 0; static int s_tsPhase = 0; static uint32_t s_tsInPhase = 0;
@@ -9537,7 +10604,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_tsSum[0] = s_tsSum[1] = 0.0; s_tsN[0] = s_tsN[1] = 0; s_tsPrint = tsNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("frameab") != std::string::npos)
             {
                 static const int kN = 19;
@@ -9607,7 +10673,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("farcp") != std::string::npos)
             {
                 static float s_fcT = 0.0f; static int s_fcN = 0, s_fcWait = 0; static const bool s_fcFar0 = g_farSceneEnabled;
@@ -9616,7 +10681,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_fcT >= 12.0f && s_fcN < nCp * 2)
                 {
                     const CommandPostState& cp = g_commandPosts[(size_t)(s_fcN / 2)];
-
                     soldier.position = Vector3(cp.position.m_X * 0.5f, cp.position.m_Y + 3.0f, cp.position.m_Z * 0.5f);
                     { float gy = 0.0f; Vector3 gn; uint32_t hint = 0;
                       if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, soldier.position.m_X, soldier.position.m_Y + 60.0f, soldier.position.m_Z, hint, gy, gn)) soldier.position.m_Y = gy; }
@@ -9628,7 +10692,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_fcN >= nCp * 2) { g_farSceneEnabled = s_fcFar0; g_farDbg = 0; }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("sheetdbg=") != std::string::npos && !g_commandPosts.empty())
             {
                 static float s_sdT = 0.0f; static int s_sdN = 0, s_sdWait = 0; static bool s_sdPend = false;
@@ -9648,7 +10711,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_sdN >= 4) g_farDbg = 0;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("floordbg") != std::string::npos)
             {
                 static float s_fdT = 0.0f; static int s_fdN = 0, s_fdWait = 0; static float s_fdYaw = 0.0f; static Vector3 s_fdPos; static bool s_fdHave = false;
@@ -9681,7 +10743,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_fdN >= 2) { g_cullDbg = 0; }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("lookaround") != std::string::npos)
             {
                 static float s_laT = 0.0f; static int s_laN = 0, s_laWait = 0; static float s_laYaw0 = 0.0f;
@@ -9721,7 +10782,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (g_shotRequest.empty() && ++s_laWait >= 20) { s_laWait = 0; g_shotRequest = "look" + std::to_string(s_laN - 1); ++s_laN; }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("farshot") != std::string::npos)
             {
                 static float s_fsT = 0.0f; static int s_fsN = 0; static const bool s_fsFar0 = g_farSceneEnabled, s_fsFade0 = g_skyFadeEnabled;
@@ -9738,7 +10798,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_fsN == 8 && g_shotRequest.empty()) { g_farSceneEnabled = s_fsFar0; g_skyFadeEnabled = s_fsFade0; g_farDbg = 0; g_kasFreeze = false; s_fsN = 8; }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("farab") != std::string::npos)
             {
                 static const int kN = 7;
@@ -9774,7 +10833,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_faPrint2 = now2;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("terrshot") != std::string::npos)
             {
                 static int s_tsN = 0, s_tsWait = 0; static float s_tsT = 0.0f; static uint32_t s_tsRuns = 0;
@@ -9791,7 +10849,6 @@ template <class C> static void AutotestPhase(C& c)
                                 g_dynWorld[0][0], g_dynWorld[0][3], g_dynWorld[1][0], g_dynWorld[1][3]);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("terrkas") != std::string::npos)
             {
                 static const int kN = 6;
@@ -9838,7 +10895,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_tkPrint = tkNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("terradg") != std::string::npos)
             {
                 static uint64_t s_dgLast = 0, s_dgPrint = 0; static uint32_t s_dgInPhase = 0;
@@ -9864,7 +10920,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_dgPrint = dgNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("terral") != std::string::npos)
             {
                 static uint64_t s_tlLast = 0, s_tlPrint = 0; static int s_tlPhase = 0; static uint32_t s_tlInPhase = 0;
@@ -9886,10 +10941,8 @@ template <class C> static void AutotestPhase(C& c)
                     s_tlSum[0] = s_tlSum[1] = 0.0; s_tlN[0] = s_tlN[1] = 0; s_tlPrint = tlNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("terrab") != std::string::npos)
             {
-
                 static uint64_t s_tbLast = 0, s_tbPrint = 0; static int s_tbPhase = 0; static uint32_t s_tbInPhase = 0;
                 static double s_tbSum[2] = { 0.0, 0.0 }; static uint32_t s_tbN[2] = { 0, 0 };
                 const uint64_t tbNow = sceKernelGetProcessTimeWide();
@@ -9909,7 +10962,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_tbSum[0] = s_tbSum[1] = 0.0; s_tbN[0] = s_tbN[1] = 0; s_tbPrint = tbNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("resab") != std::string::npos)
             {
                 static uint64_t s_raLast = 0, s_raPrint = 0; static int s_raPhase = 0; static uint32_t s_raInPhase = 0;
@@ -9931,7 +10983,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_raSum[0] = s_raSum[1] = 0.0; s_raN[0] = s_raN[1] = 0; s_raPrint = raNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("waterab") != std::string::npos)
             {
                 static uint64_t s_waLast = 0, s_waPrint = 0; static int s_waPhase = 0; static uint32_t s_waInPhase = 0;
@@ -9953,7 +11004,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_waSum[0] = s_waSum[1] = 0.0; s_waN[0] = s_waN[1] = 0; s_waPrint = waNow;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("simplefrag") != std::string::npos)
             {
                 InitWorldDiagProgs();
@@ -9968,11 +11018,9 @@ template <class C> static void AutotestPhase(C& c)
                     g_dbgSkip ^= 32768;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("gpuab") != std::string::npos)
             {
                 g_gpuabOn = true;
-
                 static const int kMask[] = { 0, 16384, 0, 8192, 0, 1024, 0, 16384, 0 };
                 static const char* const kName[] = { "base (opaque near-first)", "old order (opaque far-first)", "base",
                                                      "untextured statics", "base", "no far statics (>120m)", "base",
@@ -9994,7 +11042,6 @@ template <class C> static void AutotestPhase(C& c)
                     g_postFxEnabled = !(m & 2048);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("gonk") != std::string::npos)
             {
                 static float s_gT = 0.0f; static int s_g = -1;
@@ -10018,7 +11065,6 @@ template <class C> static void AutotestPhase(C& c)
                     const float off = (s_gT < 18.0f) ? 4.0f : ((s_gT >= 19.5f && s_gT < 21.5f) ? 4.5f : 2.5f);
                     if (s_gT < 31.0f)
                     {
-
                         static int s_side = -1;
                         if (s_side < 0)
                         {
@@ -10071,7 +11117,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (at(20.6f)) g_shotRequest = "gonk3";
                     if (at(21.2f)) g_shotRequest = "gonk4";
                     if (at(30.0f)) checkpointf("M472 autotest gonk: end - held clip %d", soldier.ammoInClip);
-
                     if (at(31.0f))
                     {
                         int dw = -1;
@@ -10100,13 +11145,12 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("geo") != std::string::npos && g_playerVehicle < 0 && !soldier.dying)
             {
                 static float s_gT = 0.0f; static int s_gU = -1;
                 const float prevG = s_gT; s_gT += deltaSec;
                 auto atG = [&](float t) { return prevG < t && s_gT >= t; };
-                if (atG(8.0f) || atG(20.0f))
+                if (atG(8.0f) || atG(20.0f) || atG(26.0f))
                 {
                     s_gU = -1; float bd = 1e18f; int alive = 0, flying = 0;
                     for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
@@ -10121,14 +11165,16 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     checkpointf("M476 autotest geo t=%.0f: %d local(s) alive, %d flying, nearest %d at %.0f m", s_gT, alive, flying, s_gU, sqrtf(bd));
                 }
-                if (s_gU >= 0 && (size_t)s_gU < g_aiUnits.size() && g_aiUnits[(size_t)s_gU].life == AI_LIFE_ALIVE && s_gT >= 8.0f && s_gT < 12.0f)
+                if (s_gU >= 0 && (size_t)s_gU < g_aiUnits.size() && g_aiUnits[(size_t)s_gU].life == AI_LIFE_ALIVE
+                    && ((s_gT >= 8.0f && s_gT < 12.0f) || (s_gT >= 26.0f && s_gT < 38.0f)))
                 {
                     const Vector3 gp = placed[g_aiUnits[(size_t)s_gU].placedIndex].position;
                     float dx = soldier.position.m_X - gp.m_X, dz = soldier.position.m_Z - gp.m_Z;
                     const float h = sqrtf(dx * dx + dz * dz);
-                    if (h > 0.01f && (h > 16.0f || h < 10.0f))
+                    const float standoff = (s_gT >= 26.0f && s_gT < 28.0f) ? 70.0f : 14.0f;
+                    if (h > 0.01f && (h > standoff + 4.0f || h < standoff - 4.0f))
                     {
-                        soldier.position.m_X = gp.m_X + dx / h * 14.0f; soldier.position.m_Z = gp.m_Z + dz / h * 14.0f;
+                        soldier.position.m_X = gp.m_X + dx / h * standoff; soldier.position.m_Z = gp.m_Z + dz / h * standoff;
                         float gy; Vector3 gn; uint32_t hint = 0;
                         if (GetTerrainHeightAt(terrainData, soldier.position.m_X, soldier.position.m_Z, gy, gn, hint)) soldier.position.m_Y = gy;
                         dx = soldier.position.m_X - gp.m_X; dz = soldier.position.m_Z - gp.m_Z;
@@ -10136,7 +11182,6 @@ template <class C> static void AutotestPhase(C& c)
                     soldier.yaw = atan2f(dx, dz);
                     soldier.pitch = atan2f(gp.m_Y + 1.0f - (soldier.position.m_Y + 1.8f), sqrtf(dx * dx + dz * dz));
                 }
-
                 static int s_gB = -1;
                 if (atG(14.0f))
                 {
@@ -10169,7 +11214,6 @@ template <class C> static void AutotestPhase(C& c)
                     AddActiveTracer(o, rt, 8.0f, 92.0f / 255.0f, 136.0f / 255.0f, 250.0f / 255.0f, g_laserTexBlue, false);
                     ActiveTracer& tb = g_activeTracers.back();
                     tb.vel = 4.0f; tb.len = 2.0f;
-
                     tb.origin.m_Y = soldier.position.m_Y + 0.6f;
                     tb.lightR = 4.0f; tb.life = 100.0f; tb.fadeLight = false;
                     tb.light[0] = 92.0f / 255.0f * (100.0f / 255.0f); tb.light[1] = 136.0f / 255.0f * (100.0f / 255.0f); tb.light[2] = 250.0f / 255.0f * (100.0f / 255.0f);
@@ -10191,8 +11235,12 @@ template <class C> static void AutotestPhase(C& c)
                 if (atG(9.0f)) g_shotRequest = "geo0";
                 if (atG(10.5f)) g_shotRequest = "geo1";
                 if (atG(11.8f)) g_shotRequest = "geo2";
+                if (atG(24.0f)) g_shotRequest = "geo_far0";
+                if (atG(27.0f)) g_shotRequest = "geo_far";
+                if (atG(29.0f)) g_shotRequest = "geo_near0";
+                if (atG(31.5f)) g_shotRequest = "geo_near1";
+                if (atG(34.0f)) g_shotRequest = "geo_near2";
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("aim") != std::string::npos && g_playerVehicle < 0 && !soldier.dying)
             {
                 static float s_aT = 0.0f; static int s_aTarget = -1; static float s_aNudge0 = 0.0f;
@@ -10253,7 +11301,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (atA(6.5f)) g_shotRequest = "aim0";
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("outrng") != std::string::npos
                 && g_playerVehicle < 0 && !soldier.dying)
             {
@@ -10301,7 +11348,6 @@ template <class C> static void AutotestPhase(C& c)
                     const float bx = (h > 0.01f) ? dx / h : 1.0f, bz = (h > 0.01f) ? dz / h : 0.0f;
                     for (int k = 0; k < 12; ++k)
                     {
-
                         const int step = (k + 1) / 2;
                         const float a = (float)((k % 2) ? -step : step) * 30.0f * 0.01745329f;
                         const float ca = cosf(a), sa = sinf(a);
@@ -10333,7 +11379,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("M13 autotest outrng: target %d at %.1f m, weapon \"%s\" LockOnRange %.0f", s_rTgt, bd,
                                 PlayerWeapon().name.c_str(), PlayerWeapon().lockOnRange);
                 }
-
                 if (atR(7.0f))
                 {
                     rStand(12.0f);
@@ -10360,7 +11405,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (atR(7.6f + dt))
                         checkpointf("M13 autotest outrng t=7.6+%.2fs: dist %.1f m, lockOn %d lockTarget %d, offYaw %.2f deg",
                                     dt, rDist(), (int)soldier.lockOn, soldier.lockTarget, rOffYawDeg());
-
                 if (atR(10.0f))
                 {
                     soldier.lockOn = false; soldier.lockTarget = -1; soldier.lockHeldTime = 0.0f; soldier.lockAcquired = false;
@@ -10372,7 +11416,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("M13 autotest outrng t=10.0 passive at %.1f m (LockOnRange %.0f), los %d (hit %.1f), aim 4 deg off",
                                 rDist(), PlayerWeapon().lockOnRange, rLos(rDist()), s_rLosHit);
                 }
-
                 if (atR(12.0f))
                 {
                     rStand(15.0f);
@@ -10383,14 +11426,12 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("M13 autotest outrng t=12.0 passive at %.1f m (LockOnRange %.0f), los %d (hit %.1f), aim 4 deg off, nudge0 %.2f",
                                 rDist(), PlayerWeapon().lockOnRange, rLos(rDist()), s_rLosHit, g_assistNudgeDeg);
                 }
-
                 if (atR(10.5f))
                     checkpointf("M13 autotest outrng passive OUT at %.1f m +0.5s: offYaw %.2f deg, nudge %.2f deg",
                                 rDist(), rOffYawDeg(), g_assistNudgeDeg);
                 if (atR(12.5f))
                     checkpointf("M13 autotest outrng passive IN at %.1f m +0.5s: offYaw %.2f deg, nudge %.2f deg",
                                 rDist(), rOffYawDeg(), g_assistNudgeDeg);
-
                 if (atR(13.5f))
                 {
                     rStand(60.0f);
@@ -10410,10 +11451,8 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("M13 autotest outrng t=13.8 acquire at %.1f m: lockOn %d lockTarget %d (must be -1 beyond the range)",
                                 rDist(), (int)soldier.lockOn, soldier.lockTarget);
             }
-
             if (s_autoState > 3 && !UiIsActive() && g_exitGeoDbg && !g_exitGeo.done)
                 ExitGeoSweep(ClassCollisionRootScale(soldier.loadoutClass), terrainData, uniqueModels, placed);
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("turret") != std::string::npos)
             {
                 static float s_tT = 0.0f; static int s_tv = -1;
@@ -10449,7 +11488,6 @@ template <class C> static void AutotestPhase(C& c)
                     const Vector3 tp = placed[tv.placedIndex].position;
                     if (s_tT >= 6.0f && s_tT < 7.0f && g_playerVehicle < 0)
                     {
-
                         float bestGap = 1e9f; Vector3 bestP = tp;
                         for (int k = 0; k < 8; ++k)
                         {
@@ -10489,7 +11527,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (s_tT >= 13.3f) pad.buttons |= SCE_CTRL_RTRIGGER;
                     }
                     if (at(18.2f)) checkpointf("M472 autotest turret: after 5 s of cutter: alive %d rebuild %.0f", (int)tv.alive, tv.rebuild);
-
                     if (at(19.0f))
                     {
                         int dw = -1;
@@ -10524,7 +11561,6 @@ template <class C> static void AutotestPhase(C& c)
                                 hd, bv, g_vehicles[(size_t)bv].cls.c_str(), sqrtf(dxo * dxo + dyo * dyo + dzo * dzo), before, g_vehicles[(size_t)bv].hitPoints);
                         }
                     }
-
                     if (s_tT >= 20.0f && s_tT < 30.0f && (int)prevT != (int)s_tT)
                     {
                         int ns = -1; float nd = 1e9f;
@@ -10539,7 +11575,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spaceroom") != std::string::npos)
             {
                 static float s_srT = 0.0f; static int s_sr = -1; const float prevT = s_srT; s_srT += deltaSec;
@@ -10603,7 +11638,6 @@ template <class C> static void AutotestPhase(C& c)
                                                term.remoteGun >= 0 ? g_vehicles[(size_t)term.remoteGun].team : -1);
                 }
             }
-
             if (s_autoScript.find("hangarwall") != std::string::npos)
             {
                 static int s_hwFrames = 0;
@@ -10645,7 +11679,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("HANGARWALL pad \"%s\" at (%.1f,%.1f,%.1f): %d of 112 chest-height rays hit something within 3 m",
                                     vs.name.c_str(), vs.position.m_X, vs.position.m_Y, vs.position.m_Z, padHits);
                     }
-
                     for (size_t pi = 0; pi < placed.size(); ++pi)
                     {
                         if (placed[pi].worldClass.find("shield") == std::string::npos) continue;
@@ -10684,7 +11717,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("hullcoll") != std::string::npos)
             {
                 static bool s_hcSwept = false;
@@ -10736,7 +11768,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("HULLCOLL ray sweep \"%s\" model \"%s\": %d of %d rays across the hull hit THIS hull (%.1f..%.1f m), %d hit anything",
                                     pi.instName.c_str(), md.debugName.c_str(), hitSelf, n2, hitSelf ? dMin : 0.0f, dMax, hitAny);
                     }
-
                     {
                         const Vector3 p(-962.6f, -35.4f, 127.4f);
                         const float dirs[3][3] = { { 0.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.147f, -0.985f, -0.089f } };
@@ -10759,7 +11790,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_hcLastRounds = g_hullRounds; s_hcLastCross = g_hullCross;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("chairexit") != std::string::npos)
             {
                 static float s_cxT = 0.0f; static float s_cxPrev = 0.0f; static bool s_cxBuilt = false;
@@ -10783,7 +11813,6 @@ template <class C> static void AutotestPhase(C& c)
                     auto cat = [&](float t) { return s_cxPrev < t && ct >= t; };
                     if (ct < 0.05f && g_playerVehicle < 0)
                     {
-
                         if (term.pilot >= 0 && (size_t)term.pilot < g_aiUnits.size())
                         {
                             AIUnitState& au = g_aiUnits[(size_t)term.pilot];
@@ -10807,7 +11836,6 @@ template <class C> static void AutotestPhase(C& c)
                             }
                         }
                         soldier.position = bestP;
-
                         pad.buttons |= SCE_CTRL_TRIANGLE;
                     }
                     if ((ct >= 0.40f && ct < 0.50f) || (ct >= 0.80f && ct < 0.90f)) { if (g_playerVehicle < 0) pad.buttons |= SCE_CTRL_TRIANGLE; }
@@ -10841,7 +11869,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 s_cxPrev = ct;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("engineroom") != std::string::npos)
             {
                 static float s_erT = 0.0f; static int s_er[2] = {-1, -1}; const float prevT = s_erT; s_erT += deltaSec;
@@ -10869,7 +11896,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("SPACEROOM engineroom: player at (%.1f,%.1f,%.1f) near \"cis_cap1_engine_int\" %s, %d turret(s) found",
                                 soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, have ? "found" : "NOT FOUND", n);
                 }
-
                 static Vector3 s_erPos; static bool s_erHave = false;
                 if (at(6.0f) && s_autoScript.find("engineroomfloor") != std::string::npos && s_er[1] >= 0)
                 {
@@ -10897,7 +11923,239 @@ template <class C> static void AutotestPhase(C& c)
                                         (int)g_playerBlastPosValid, (int)UiSpawnFlowActive());
                         }
             }
-
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("padspawn2") != std::string::npos)
+            {
+                static int s_ps2Pad = -2;
+                static float s_ps2T = 0.0f, s_ps2HoldFrom = -1.0f, s_ps2NextLog = 0.0f;
+                static float s_ps2HullT = -1.0f, s_ps2WalkT = -1.0f, s_ps2EndT = -1.0f;
+                static Vector3 s_ps2Pos, s_ps2WalkFrom;
+                static int s_ps2Hull = -1;
+                s_ps2T += deltaSec;
+                const bool ps2Veh = s_autoScript.find("padspawn2v") != std::string::npos;
+                auto ps2PadOf = [&](int si) -> const VehicleSpawnState& { return g_vehicleSpawns[(size_t)si]; };
+                auto ps2HullOnPad = [&](int si) -> int {
+                    const VehicleSpawnState& sp = ps2PadOf(si);
+                    int best = -1; float bd = 1e9f;
+                    for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                    {
+                        const VehicleState& v = g_vehicles[vi];
+                        if (v.spawn != si || !v.alive || v.isTurret || v.placedIndex >= placed.size()) continue;
+                        const Vector3& p = placed[v.placedIndex].position;
+                        const float dx = p.m_X - sp.position.m_X, dz = p.m_Z - sp.position.m_Z;
+                        const float d = sqrtf(dx * dx + dz * dz);
+                        if (d < 8.0f && fabsf(p.m_Y - sp.position.m_Y) < 10.0f && d < bd) { bd = d; best = (int)vi; }
+                    }
+                    return best;
+                };
+                if (s_ps2Pad == -2 && s_ps2T >= 5.0f)
+                {
+                    int best = -1; float bestScore = -1.0f;
+                    for (size_t si = 0; si < g_vehicleSpawns.size(); ++si)
+                    {
+                        const VehicleSpawnState& sp = g_vehicleSpawns[si];
+                        const int owner = (sp.cp >= 0 && (size_t)sp.cp < g_commandPosts.size()) ? g_commandPosts[(size_t)sp.cp].team : sp.fixedTeam;
+                        if (owner < 1 || owner > 2) continue;
+                        const int slot = sp.vehicleForTeam[owner];
+                        if (slot < 0 || (size_t)slot >= g_vehicles.size()) continue;
+                        const std::string& cls = g_vehicles[(size_t)slot].cls;
+                        auto dit = g_vehicleClassDefs.find(cls);
+                        if (dit == g_vehicleClassDefs.end() || !dit->second.IsFlyer()) continue;
+                        const float sc = (float)sp.spawnCount + (cls.find("xwing") != std::string::npos ? 100.0f : 0.0f);
+                        if (sc > bestScore) { bestScore = sc; best = (int)si; }
+                    }
+                    s_ps2Pad = best;
+                    if (best >= 0)
+                    {
+                        const VehicleSpawnState& sp = ps2PadOf(best);
+                        const int slot = sp.vehicleForTeam[(sp.cp >= 0 && (size_t)sp.cp < g_commandPosts.size()) ? g_commandPosts[(size_t)sp.cp].team : sp.fixedTeam];
+                        checkpointf("SPACESPAWN2 autotest: pad \"%s\" class \"%s\" at (%.2f,%.2f,%.2f) SpawnCount %d SpawnTime %.1f box %.2f x %.2f m - waiting for its last hull to leave",
+                                    sp.name.c_str(), (slot >= 0 && (size_t)slot < g_vehicles.size()) ? g_vehicles[(size_t)slot].cls.c_str() : "-",
+                                    sp.position.m_X, sp.position.m_Y, sp.position.m_Z, sp.spawnCount, sp.spawnTime,
+                                    sp.regionHalfX, sp.regionHalfZ);
+                    }
+                    else checkpoint("SPACESPAWN2 autotest: NO flyer pad with an owned team on this map");
+                }
+                if (s_ps2Pad >= 0)
+                {
+                    const VehicleSpawnState& sp = ps2PadOf(s_ps2Pad);
+                    const int onPad = ps2HullOnPad(s_ps2Pad);
+                    if (s_autoScript.find("padspawn2v") != std::string::npos)
+                    {
+                        static int s_ps2vHull = -1; static float s_ps2vNext = 0.0f;
+                        if (s_ps2vHull < 0 && s_ps2T >= 6.0f)
+                        {
+                            for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                            {
+                                const VehicleState& v = g_vehicles[vi];
+                                if (!v.alive || v.isTurret || v.pilot != -1 || v.spawn == s_ps2Pad || v.placedIndex >= placed.size()) continue;
+                                auto dit = g_vehicleClassDefs.find(v.cls);
+                                if (dit == g_vehicleClassDefs.end() || !dit->second.IsFlyer()) continue;
+                                s_ps2vHull = (int)vi; break;
+                            }
+                            if (s_ps2vHull >= 0)
+                            {
+                                VehicleState& v = g_vehicles[(size_t)s_ps2vHull];
+                                placed[v.placedIndex].position = Vector3(sp.position.m_X, sp.position.m_Y + v.landedH, sp.position.m_Z);
+                                v.driveVelX = v.driveVelZ = 0.0f; v.flySpeed = 0.0f; v.flying = false; v.awake = false;
+                                checkpointf("SPACESPAWN2 autotest: RIGID test - moved empty hull #%d \"%s\" of pad \"%s\" into pad \"%s\"'s box at (%.2f,%.2f,%.2f)",
+                                            s_ps2vHull, v.cls.c_str(), g_vehicleSpawns[(size_t)v.spawn].name.c_str(), sp.name.c_str(),
+                                            placed[v.placedIndex].position.m_X, placed[v.placedIndex].position.m_Y, placed[v.placedIndex].position.m_Z);
+                            }
+                            else checkpoint("SPACESPAWN2 autotest: RIGID test - no EMPTY hull of another pad on this map");
+                        }
+                        if (s_ps2vHull >= 0 && (size_t)s_ps2vHull < g_vehicles.size())
+                        {
+                            VehicleState& v = g_vehicles[(size_t)s_ps2vHull];
+                            if (v.alive) { v.driveVelX = v.driveVelZ = 0.0f; v.flySpeed = 0.0f; }
+                        }
+                        if (s_ps2vHull >= 0 && s_ps2T >= s_ps2vNext)
+                        {
+                            s_ps2vNext = s_ps2T + 0.5f;
+                            int nAlive = 0; for (const VehicleState& v : g_vehicles) if (v.spawn == s_ps2Pad && v.alive && !v.isTurret) ++nAlive;
+                            checkpointf("SPACESPAWN2 t=%.1f: RIGID hull #%d alive %d in the box, pad respawnClock %.2f/%.1f, hulls of this pad %d/%d",
+                                        s_ps2T, s_ps2vHull,
+                                        (s_ps2vHull >= 0 && (size_t)s_ps2vHull < g_vehicles.size()) ? (int)g_vehicles[(size_t)s_ps2vHull].alive : 0,
+                                        sp.respawnClock, sp.spawnTime, nAlive, sp.spawnCount);
+                        }
+                    }
+                    if (s_ps2HoldFrom < 0.0f && onPad < 0 && s_ps2T >= 6.0f && !soldier.dying && g_playerVehicle < 0 && !ps2Veh)
+                    {
+                        s_ps2HoldFrom = s_ps2T;
+                        s_ps2Pos = Vector3(sp.position.m_X, sp.position.m_Y + 0.05f, sp.position.m_Z);
+                        soldier.position = s_ps2Pos;
+                        int nAlive = 0;
+                        for (const VehicleState& v : g_vehicles) if (v.spawn == s_ps2Pad && v.alive && !v.isTurret) ++nAlive;
+                        checkpointf("SPACESPAWN2 autotest: pad due at t=%.2f - player stands on the pad (%.2f,%.2f,%.2f), owner %d, %d alive hull(s) of this pad",
+                                    s_ps2T, s_ps2Pos.m_X, s_ps2Pos.m_Y, s_ps2Pos.m_Z,
+                                    (sp.cp >= 0 && (size_t)sp.cp < g_commandPosts.size()) ? g_commandPosts[(size_t)sp.cp].team : sp.fixedTeam, nAlive);
+                    }
+                    if (s_ps2HoldFrom >= 0.0f && s_ps2HullT < 0.0f && !soldier.dying && g_playerVehicle < 0)
+                    {
+                        soldier.position = s_ps2Pos;
+                        if (soldier.health < 100000.0f)
+                        {
+                            static bool s_ps2HpLogged = false;
+                            soldier.health = 100000.0f;
+                            if (!s_ps2HpLogged) { s_ps2HpLogged = true; checkpoint("SPACESPAWN2 autotest: rig holds the player's health (the pad test is not a combat test)"); }
+                        }
+                    }
+                    if (s_ps2HoldFrom >= 0.0f && s_ps2T >= s_ps2NextLog)
+                    {
+                        s_ps2NextLog = s_ps2T + 0.5f;
+                        checkpointf("SPACESPAWN2 t=%.1f: pad respawnClock %.2f/%.1f, hull on pad %d, player (%.2f,%.2f,%.2f) hp %.0f, held %.1f s | hullT %.1f walkT %.1f endT %.1f",
+                                    s_ps2T, sp.respawnClock, sp.spawnTime, onPad,
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, soldier.health,
+                                    s_ps2T - s_ps2HoldFrom, s_ps2HullT, s_ps2WalkT, s_ps2EndT);
+                    }
+                    if (s_ps2HullT < 0.0f && onPad >= 0 && s_ps2HoldFrom >= 0.0f)
+                    {
+                        const VehicleState& v = g_vehicles[(size_t)onPad];
+                        const PlacedInstance& pi = placed[v.placedIndex];
+                        const ModelData& md = uniqueModels[pi.modelIndex];
+                        const Vector4 inv(-pi.rotation.m_X, -pi.rotation.m_Y, -pi.rotation.m_Z, pi.rotation.m_W);
+                        const Vector3 rel(soldier.position.m_X - pi.position.m_X, soldier.position.m_Y - pi.position.m_Y, soldier.position.m_Z - pi.position.m_Z);
+                        const Vector3 rot = QuatRotateVector(inv, rel);
+                        const Vector3 lp(rot.m_X - md.boundCenter.m_X, rot.m_Y - md.boundCenter.m_Y, rot.m_Z - md.boundCenter.m_Z);
+                        const bool inBox = fabsf(lp.m_X) <= md.boundHalfX && fabsf(lp.m_Y) <= md.boundHalfY && fabsf(lp.m_Z) <= md.boundHalfZ;
+                        const float dx = soldier.position.m_X - pi.position.m_X, dy = soldier.position.m_Y - pi.position.m_Y, dz = soldier.position.m_Z - pi.position.m_Z;
+                        s_ps2Hull = onPad; s_ps2HullT = s_ps2T;
+                        checkpointf("SPACESPAWN2 autotest: HULL #%d \"%s\" BORN at t=%.2f (%.2f,%.2f,%.2f) while the player stands on the pad - player %.2f m away (horizontal %.2f, dy %.2f), inside the %s box half (%.2f,%.2f,%.2f): %d, local (%.2f,%.2f,%.2f)",
+                                    onPad, v.cls.c_str(), s_ps2T, pi.position.m_X, pi.position.m_Y, pi.position.m_Z,
+                                    sqrtf(dx * dx + dy * dy + dz * dz), sqrtf(dx * dx + dz * dz), dy,
+                                    v.cls.c_str(), md.boundHalfX, md.boundHalfY, md.boundHalfZ, (int)inBox,
+                                    lp.m_X, lp.m_Y, lp.m_Z);
+                    }
+                    if (s_ps2HullT >= 0.0f && s_ps2WalkT < 0.0f && s_ps2T >= s_ps2HullT + 0.5f)
+                    {
+                        s_ps2WalkT = s_ps2T; s_ps2WalkFrom = soldier.position;
+                        g_autoWalk = true; g_autoWalkX = sp.position.m_X + 8.0f; g_autoWalkZ = sp.position.m_Z;
+                        checkpointf("SPACESPAWN2 autotest: walking 8 m off the pad (+X) from (%.2f,%.2f,%.2f)", s_ps2WalkFrom.m_X, s_ps2WalkFrom.m_Y, s_ps2WalkFrom.m_Z);
+                    }
+                    if (s_ps2HoldFrom >= 0.0f && s_ps2HullT < 0.0f && s_ps2WalkT < 0.0f && s_ps2T >= s_ps2HoldFrom + 30.0f)
+                    {
+                        s_ps2WalkT = s_ps2T; s_ps2WalkFrom = soldier.position;
+                        g_autoWalk = true; g_autoWalkX = sp.position.m_X + 8.0f; g_autoWalkZ = sp.position.m_Z;
+                        checkpointf("SPACESPAWN2 autotest: 30 s on the pad with NO hull born - releasing and walking 8 m off (the pad should build once the box is clear)");
+                    }
+                    if (s_ps2WalkT >= 0.0f && s_ps2T >= s_ps2WalkT + 6.0f && s_ps2EndT < 0.0f)
+                    {
+                        s_ps2EndT = s_ps2T; g_autoWalk = false;
+                        const float dx = soldier.position.m_X - s_ps2WalkFrom.m_X, dz = soldier.position.m_Z - s_ps2WalkFrom.m_Z;
+                        bool inBox = false;
+                        if (s_ps2Hull >= 0 && (size_t)s_ps2Hull < g_vehicles.size())
+                        {
+                            const VehicleState& v = g_vehicles[(size_t)s_ps2Hull];
+                            if (v.placedIndex < placed.size())
+                            {
+                                const PlacedInstance& pi = placed[v.placedIndex];
+                                const ModelData& md = uniqueModels[pi.modelIndex];
+                                const Vector4 inv(-pi.rotation.m_X, -pi.rotation.m_Y, -pi.rotation.m_Z, pi.rotation.m_W);
+                                const Vector3 rel2(soldier.position.m_X - pi.position.m_X, soldier.position.m_Y - pi.position.m_Y, soldier.position.m_Z - pi.position.m_Z);
+                                const Vector3 rot2 = QuatRotateVector(inv, rel2);
+                                const Vector3 lp(rot2.m_X - md.boundCenter.m_X, rot2.m_Y - md.boundCenter.m_Y, rot2.m_Z - md.boundCenter.m_Z);
+                                inBox = fabsf(lp.m_X) <= md.boundHalfX && fabsf(lp.m_Y) <= md.boundHalfY && fabsf(lp.m_Z) <= md.boundHalfZ;
+                            }
+                        }
+                        checkpointf("SPACESPAWN2 autotest: walked %.2f m in 6 s (%.2f,%.2f,%.2f), playerVehicle %d, still inside hull #%d: %d, hp %.0f, pad respawnClock %.2f, hull on pad %d",
+                                    sqrtf(dx * dx + dz * dz), soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                    g_playerVehicle, s_ps2Hull, (int)inBox, soldier.health, sp.respawnClock, ps2HullOnPad(s_ps2Pad));
+                    }
+                }
+            }
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("shieldwalk") != std::string::npos)
+            {
+                static float s_swT = 0.0f, s_swNext = 0.0f;
+                static std::vector<Vector3> s_swShield;
+                static std::vector<Vector3> s_swPrev;
+                static std::vector<int> s_swStuck;
+                static bool s_swFound = false;
+                s_swT += deltaSec;
+                if (!s_swFound && s_swT >= 5.0f)
+                {
+                    s_swFound = true;
+                    for (const PlacedInstance& pi : placed)
+                    {
+                        std::string low = pi.instName; for (char& c : low) c = (char)tolower((unsigned char)c);
+                        if (low.find("shield") == std::string::npos) continue;
+                        s_swShield.push_back(pi.position);
+                    }
+                    checkpointf("SHIELDWALK autotest: %u shield instance(s) on this map", (unsigned)s_swShield.size());
+                    for (size_t i = 0; i < s_swShield.size(); ++i)
+                        checkpointf("SHIELDWALK shield %u at (%.2f,%.2f,%.2f)", (unsigned)i, s_swShield[i].m_X, s_swShield[i].m_Y, s_swShield[i].m_Z);
+                    s_swPrev.assign(g_aiUnits.size(), Vector3(1e30f, 1e30f, 1e30f));
+                    s_swStuck.assign(g_aiUnits.size(), 0);
+                }
+                if (s_swFound && s_swT >= s_swNext && !s_swShield.empty())
+                {
+                    s_swNext = s_swT + 1.0f;
+                    for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
+                    {
+                        const AIUnitState& au = g_aiUnits[ui];
+                        if (au.life != AI_LIFE_ALIVE || au.placedIndex >= placed.size()) continue;
+                        const Vector3& p = placed[au.placedIndex].position;
+                        int nearest = -1; float nd = 1e9f;
+                        for (size_t i = 0; i < s_swShield.size(); ++i)
+                        {
+                            const float dx = p.m_X - s_swShield[i].m_X, dy = p.m_Y - s_swShield[i].m_Y, dz = p.m_Z - s_swShield[i].m_Z;
+                            const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+                            if (d < nd) { nd = d; nearest = (int)i; }
+                        }
+                        if (nearest < 0 || nd > 20.0f) { s_swStuck[ui] = 0; s_swPrev[ui] = p; continue; }
+                        float moved = 0.0f;
+                        if (s_swPrev[ui].m_X < 1e29f)
+                        {
+                            const float mx = p.m_X - s_swPrev[ui].m_X, mz = p.m_Z - s_swPrev[ui].m_Z;
+                            moved = sqrtf(mx * mx + mz * mz);
+                        }
+                        s_swPrev[ui] = p;
+                        if (nd < 6.0f && moved < 0.15f) ++s_swStuck[ui]; else s_swStuck[ui] = 0;
+                        checkpointf("SHIELDWALK t=%.0f unit %u \"%s\" (%.2f,%.2f,%.2f) shield %d d=%.2f moved %.2f m/s goal (%.2f,%.2f) d %.2f why %u hp %.0f%s",
+                                    s_swT, (unsigned)ui, placed[au.placedIndex].instName.c_str(), p.m_X, p.m_Y, p.m_Z,
+                                    nearest, nd, moved, au.goalX, au.goalZ, au.goalD, (unsigned)au.why, au.health,
+                                    (s_swStuck[ui] >= 4) ? "  P9-STUCK (4+ s in front of the shield)" : "");
+                    }
+                }
+            }
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("roomfloor") != std::string::npos)
             {
                 static bool s_rfProbed = false;
@@ -10924,7 +12182,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (pi == nullptr) { printf("ROOMFLOOR \"%s\": NOT PLACED\n", rn); continue; }
                         if (pi->modelIndex >= uniqueModels.size()) { printf("ROOMFLOOR \"%s\": no model\n", rn); continue; }
                         const ModelData& md = uniqueModels[pi->modelIndex];
-
                         struct RfTri { float ax, ay, az, bx, by, bz, cx, cy, cz; };
                         std::vector<RfTri> wt; std::vector<int> band; std::vector<float> by;
                         for (const CollisionFloorTri& t : md.floorTris)
@@ -11010,7 +12267,6 @@ template <class C> static void AutotestPhase(C& c)
                                     rfPoolData > 0 ? 100.0f * rfPoolHit / rfPoolData : 0.0f,
                                     rfPoolDat > 0 ? 100.0f * rfPoolHit / rfPoolDat : 0.0f);
                     }
-
                     if (const PlacedInstance* tube = rfFind("cis_cap1_engine_int"))
                     {
                         float gy = tube->position.m_Y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
@@ -11020,7 +12276,6 @@ template <class C> static void AutotestPhase(C& c)
                         printf("ROOMFLOOR spot cis_cap1_engine_int+5: floor %d y %.2f (tube y %.2f, dy %.2f)\n",
                                     (int)ok, gy, tube->position.m_Y, ok ? gy - tube->position.m_Y : 0.0f);
                     }
-
                     const char* st = strstr(s_autoScript.c_str(), "roomfloorstand=");
                     std::string sn = "cis_cap1_room_engine";
                     if (st != nullptr) { sn.clear(); for (const char* p = st + 15; *p && *p != ' ' && *p != '\n' && *p != '\r'; ++p) sn += *p; }
@@ -11028,7 +12283,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (pi != nullptr && pi->modelIndex < uniqueModels.size())
                     {
                         const ModelData& md = uniqueModels[pi->modelIndex];
-
                         float tx = pi->position.m_X, tz = pi->position.m_Z;
                         if (const PlacedInstance* tube = rfFind(sn.find("engine") != std::string::npos ? (sn[0] == 'c' ? "cis_cap1_engine_int" : "rep_cap2_engine_int") : ""))
                         { tx = tube->position.m_X; tz = tube->position.m_Z; }
@@ -11038,7 +12292,6 @@ template <class C> static void AutotestPhase(C& c)
                             {
                                 const float ang = (float)a * 0.3926991f;
                                 const float gx = tx + r * cosf(ang), gz = tz + r * sinf(ang);
-
                                 float bestY = 1e30f; bool hit = false;
                                 for (const CollisionFloorTri& t : md.floorTris)
                                 {
@@ -11071,7 +12324,6 @@ template <class C> static void AutotestPhase(C& c)
                             snprintf(s_rfStandName, sizeof(s_rfStandName), "%s", sn.c_str());
                             if (s_autoScript.find("roomfloorwalk") != std::string::npos)
                             {
-
                                 g_autoWalk = true; g_autoWalkX = s_rfPosX + 14.0f; g_autoWalkZ = s_rfPosZ;
                                 printf("ROOMFLOOR walk: from (%.2f,%.2f,%.2f) toward (%.2f,%.2f)\n",
                                        s_rfPosX, s_rfStandY0, s_rfPosZ, g_autoWalkX, g_autoWalkZ);
@@ -11104,7 +12356,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("fallthrough=") != std::string::npos &&
                 [&] { for (const PlacedInstance& pi : placed) if (strcasecmp(pi.instName.c_str(), "cis_cap1_commandroom") == 0 || strcasecmp(pi.instName.c_str(), "rep_cap2_commandroom") == 0) return true; return false; }())
             {
@@ -11124,7 +12375,6 @@ template <class C> static void AutotestPhase(C& c)
                     for (const PlacedInstance& pi : placed) if (strcasecmp(pi.instName.c_str(), nm) == 0) return &pi;
                     return nullptr;
                 };
-
                 if (!s_ftProbed && s_ftT >= 4.0f)
                 {
                     s_ftProbed = true;
@@ -11207,7 +12457,6 @@ template <class C> static void AutotestPhase(C& c)
                                     rn, md.debugName.c_str(), (unsigned)md.floorTris.size(), ftBands, ftCells, ftData, ftHit,
                                     ftData > 0 ? 100.0f * ftHit / ftData : 0.0f, ftNone, ftBelow);
                     }
-
                     if (isCis)
                     {
                         s_ftPanelN = 4;
@@ -11224,7 +12473,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_ftPanelX[2] = -433.3f;  s_ftPanelZ[2] = -1250.1f;
                         s_ftPanelX[3] = -449.3f;  s_ftPanelZ[3] = -1258.1f;
                     }
-
                     float gy = 0.0f; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
                     const PlacedInstance* pad = ftFind(isCis ? "cis_cap1_sp_obj01" : "rep_cap2_sp_obj01");
                     const float yFrom = pad != nullptr ? pad->position.m_Y + 1.0f : (isCis ? -147.0f : -0.9f);
@@ -11244,7 +12492,6 @@ template <class C> static void AutotestPhase(C& c)
                                     s_ftPanelN, s_ftPanelX[s_ftPanelN - 1], s_ftPanelZ[s_ftPanelN - 1]);
                     }
                 }
-
                 if (s_ftWalk && s_ftT >= 4.0f)
                 {
                     ++s_ftFrames;
@@ -11257,7 +12504,6 @@ template <class C> static void AutotestPhase(C& c)
                         printf("FALLTHROUGH walk %s: waypoint %d/%d reached at t=%.1f (%.1f,%.1f,%.1f)\n",
                                     s_ftSide, s_ftWp, s_ftPanelN - 1, s_ftT, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
                     }
-
                     float gy = soldier.position.m_Y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
                     const bool ok = GetGroundUnderFootprint(terrainData, uniqueModels, placed, soldier.position.m_X,
                                                             soldier.position.m_Y + 0.05f, soldier.position.m_Z,
@@ -11271,7 +12517,6 @@ template <class C> static void AutotestPhase(C& c)
                     else ++s_ftNoFloor;
                     const float drop = s_ftStartY - soldier.position.m_Y;
                     if (drop > s_ftMaxDrop) s_ftMaxDrop = drop;
-
                     const float moved = hypotf(soldier.position.m_X - s_ftLastX, soldier.position.m_Z - s_ftLastZ);
                     s_ftLastX = soldier.position.m_X; s_ftLastZ = soldier.position.m_Z;
                     if (moved < 0.02f) { s_ftStuckT += deltaSec; if (s_ftStuckT > 1.0f) { ++s_ftStuck; s_ftStuckT = -1e9f; } }
@@ -11295,7 +12540,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("mygsweep") != std::string::npos)
             {
                 static const int kHalf = 32, kStep = 2;
@@ -11372,7 +12616,553 @@ template <class C> static void AutotestPhase(C& c)
                     printf("%s\n", s_msArt.c_str());
                 }
             }
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("farat=") != std::string::npos
+                && soldier.health > 0.0f && !soldier.dying)
+            {
+                static bool s_faInit = false, s_faDone = false, s_faLegPlaced = false, s_faFallback = false;
+                static float s_faDist[8] = {100.0f, 200.0f, 300.0f};
+                static int s_faN = 3, s_faLeg = 0;
+                static float s_faT = 0.0f, s_faLegT = 0.0f, s_faNextAim = 0.0f, s_faWait = 0.0f;
+                static float s_faStart = 25.0f;
+                static size_t s_faSubj = SIZE_MAX;
+                static std::string s_faClassName = "cis_hover_aat";
+                s_faT += deltaSec;
+                if (!s_faInit)
+                {
+                    s_faInit = true;
+                    s_faN = 0;
+                    const char* p = s_autoScript.c_str() + s_autoScript.find("farat=") + 6;
+                    while (*p && s_faN < 8)
+                    {
+                        char* end = nullptr;
+                        const float v = strtof(p, &end);
+                        if (end == p) break;
+                        s_faDist[s_faN++] = v;
+                        p = end;
+                        if (*p == ',') ++p;
+                    }
+                    if (s_faN == 0) { s_faN = 3; s_faDist[0] = 100.0f; s_faDist[1] = 200.0f; s_faDist[2] = 300.0f; }
+                    const size_t cq = s_autoScript.find("faratclass=");
+                    if (cq != std::string::npos)
+                    {
+                        std::string v = s_autoScript.substr(cq + 11);
+                        const size_t e = v.find_first_of(" \t\r\n");
+                        if (e != std::string::npos) v.resize(e);
+                        if (!v.empty()) s_faClassName = v;
+                    }
+                    const size_t sq = s_autoScript.find("faratstart=");
+                    if (sq != std::string::npos) s_faStart = (float)atof(s_autoScript.c_str() + sq + 11);
+                    g_autoPlayerNoDamage = true;
+                    checkpointf("FARUNITS farat: %d distance(s), subject class \"%s\"", s_faN, s_faClassName.c_str());
+                }
+                bool subjOk = false;
+                if (s_faT < s_faStart) { s_faSubj = SIZE_MAX; g_farAtPlaced = SIZE_MAX; }
+                else if (s_faSubj != SIZE_MAX && s_faSubj < placed.size())
+                {
+                    const int vi = VehicleIndexForPlaced(s_faSubj);
+                    subjOk = vi >= 0 && (size_t)vi < g_vehicles.size() && g_vehicles[(size_t)vi].alive;
+                }
+                if (!s_faDone && !subjOk && s_faT >= s_faStart)
+                {
+                    s_faSubj = SIZE_MAX; g_farAtPlaced = SIZE_MAX;
+                    const bool classExists = g_vehicleClassDefs.count(s_faClassName) > 0;
+                    const bool allowAny = !classExists || s_faT > 60.0f;
+                    for (size_t v = 0; v < g_vehicles.size() && s_faSubj == SIZE_MAX; ++v)
+                    {
+                        const VehicleState& vs = g_vehicles[v];
+                        if (!vs.alive || vs.placedIndex >= placed.size()) continue;
+                        if (vs.cls != s_faClassName && !allowAny) continue;
+                        const PlacedInstance& hp = placed[vs.placedIndex];
+                        if (hp.modelIndex >= uniqueModels.size()) continue;
+                        if (hp.position.m_Y <= VEHICLE_PARK_Y + 100.0f) continue;
+                        s_faSubj = vs.placedIndex; break;
+                    }
+                    if (s_faSubj == SIZE_MAX)
+                    {
+                        if (s_faT >= s_faWait)
+                        {
+                            s_faWait = s_faT + 5.0f;
+                            checkpointf("FARUNITS farat: waiting for a live \"%s\" (t %.1f)", s_faClassName.c_str(), s_faT);
+                        }
+                    }
+                    else
+                    {
+                        const int vi = VehicleIndexForPlaced(s_faSubj);
+                        const std::string& nm = (vi >= 0) ? g_vehicles[(size_t)vi].cls : std::string("?");
+                        if (nm != s_faClassName) { s_faFallback = true; s_faClassName = nm; }
+                        g_farAtPlaced = s_faSubj;
+                        s_faLeg = 0; s_faLegT = 0.0f; s_faLegPlaced = false;
+                        const Vector3 sp = placed[s_faSubj].position;
+                        checkpointf("FARUNITS farat: subject placed #%u class \"%s\" at (%.1f,%.1f,%.1f) t %.1f",
+                                    (unsigned)s_faSubj, s_faClassName.c_str(), sp.m_X, sp.m_Y, sp.m_Z, s_faT);
+                    }
+                }
+                if (!s_faDone && s_faSubj != SIZE_MAX && s_faSubj < placed.size())
+                {
+                    const PlacedInstance& sp = placed[s_faSubj];
+                    const ModelData& smd = uniqueModels[sp.modelIndex];
+                    const Vector3 bc = QuatRotateVector(sp.rotation, smd.boundCenter);
+                    const Vector3 c(sp.position.m_X + bc.m_X, sp.position.m_Y + bc.m_Y, sp.position.m_Z + bc.m_Z);
+                    if (!s_faLegPlaced)
+                    {
+                        const float d = s_faDist[s_faLeg < s_faN ? s_faLeg : s_faN - 1];
+                        float bx = 0.0f, by = 0.0f, bz = 0.0f; int bdir = -1; bool blos = false; float bclear = -1.0f;
+                        for (int k = 0; k < 24; ++k)
+                        {
+                            const float ang = (float)k * (6.2831853f / 24.0f);
+                            const float x = c.m_X + cosf(ang) * d, z = c.m_Z + sinf(ang) * d;
+                            float gy = c.m_Y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
+                            if (!GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, x, c.m_Y + 2.0f, z, hint, gy, gn))
+                            { hint = 0; if (!GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, x, c.m_Y + 60.0f, z, hint, gy, gn)) continue; }
+                            const float ey = gy + 1.6f;
+                            float dx = c.m_X - x, dy = c.m_Y - ey, dz = c.m_Z - z;
+                            const float dl = sqrtf(dx * dx + dy * dy + dz * dz);
+                            if (dl < 1.0f) continue;
+                            float hd = 0.0f; Vector3 hp; size_t hpl = SIZE_MAX;
+                            const bool los = FireRayHitTest(Vector3(x, ey, z), Vector3(dx / dl, dy / dl, dz / dl), 600.0f,
+                                                            uniqueModels, placed, hd, hp, SIZE_MAX, true, &hpl) && hpl == s_faSubj;
+                            if (bdir < 0 || (los && !blos) || (!blos && !los && hd > bclear))
+                            { bx = x; by = gy; bz = z; bdir = k; blos = los; bclear = hd; }
+                            if (los) break;
+                        }
+                        if (bdir < 0)
+                        {
+                            checkpointf("FARUNITS farat d %.0f: no floor at any heading - leg skipped", d);
+                            s_faLegPlaced = true;
+                        }
+                        else
+                        {
+                            soldier.position = Vector3(bx, by + 0.05f, bz);
+                            soldier.velForward = soldier.velStrafe = 0.0f;
+                            const float dx = c.m_X - bx, dz = c.m_Z - bz;
+                            soldier.yaw = atan2f(-dx, -dz); soldier.pitch = 0.0f;
+                            checkpointf("FARUNITS farat d %.0f m: player at (%.1f,%.1f,%.1f) heading %d, subject (%.1f,%.1f,%.1f), line of sight %d (clear %.1f m)",
+                                        d, bx, by + 0.05f, bz, bdir, c.m_X, c.m_Y, c.m_Z, (int)blos, bclear);
+                            char shot[32]; snprintf(shot, sizeof(shot), "farat_%d", (int)d);
+                            g_shotRequestPreHud = shot;
+                            s_faNextAim = s_faT;
+                            s_faLegPlaced = true;
+                        }
+                    }
+                    s_faLegT += deltaSec;
+                    if (s_faT >= s_faNextAim)
+                    {
+                        s_faNextAim = s_faT + 1.0f;
+                        const float eyeY = soldier.position.m_Y + 1.6f;
+                        float dx = c.m_X - soldier.position.m_X, dy = c.m_Y - eyeY, dz = c.m_Z - soldier.position.m_Z;
+                        const float dl = sqrtf(dx * dx + dy * dy + dz * dz);
+                        float hd = 0.0f; Vector3 hp; size_t hpl = SIZE_MAX;
+                        const bool hit = dl > 1.0f && FireRayHitTest(Vector3(soldier.position.m_X, eyeY, soldier.position.m_Z),
+                                                                     Vector3(dx / fmaxf(dl, 0.001f), dy / fmaxf(dl, 0.001f), dz / fmaxf(dl, 0.001f)),
+                                                                     600.0f, uniqueModels, placed, hd, hp, SIZE_MAX, true, &hpl);
+                        const int hvi = VehicleIndexForPlaced(hpl);
+                        checkpointf("FARUNITS aim d %.0f actual %.1f m: hit %d at %.1f m placed #%u \"%s\" class \"%s\"",
+                                    s_faDist[s_faLeg < s_faN ? s_faLeg : s_faN - 1], dl, (int)hit, hd, (unsigned)hpl,
+                                    hpl < placed.size() ? placed[hpl].instName.c_str() : "-",
+                                    (hvi >= 0 && (size_t)hvi < g_vehicles.size()) ? g_vehicles[(size_t)hvi].cls.c_str() : "-");
+                    }
+                    if (s_faLegT > 2.5f)
+                    {
+                        ++s_faLeg; s_faLegPlaced = false; s_faLegT = 0.0f;
+                        if (s_faLeg >= s_faN)
+                        {
+                            s_faDone = true; g_farAtPlaced = SIZE_MAX;
+                            checkpointf("FARUNITS farat: done, %d distance(s)", s_faN);
+                        }
+                    }
+                }
+            }
+            if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("rdclip") != std::string::npos
+                && soldier.health > 0.0f && !soldier.dying)
+            {
+                struct RdTri { rsc::V3 a, b, c; size_t mi; };
+                static std::vector<RdTri> s_rdTri;
+                static float s_rdCx = 0.0f, s_rdCy = 0.0f, s_rdCz = 0.0f;
+                static float s_rdT = 0.0f; s_rdT += deltaSec;
+                static int s_rdLeg = -1; static float s_rdLegT = 0.0f;
+                static Vector3 s_rdStart, s_rdPrev; static float s_rdTravel = 0.0f;
+                static float s_rdMaxPen = 0.0f, s_rdMinDy = 1e30f, s_rdBestX = 0.0f, s_rdBestZ = 0.0f;
+                static int s_rdFrames = 0, s_rdOverlap = 0, s_rdDeep = 0, s_rdNoFloor = 0, s_rdFalls = 0, s_rdStuck = 0;
+                static float s_rdStuckT = 0.0f; static float s_rdLastX = 0.0f, s_rdLastZ = 0.0f;
+                static int s_rdDeepLog = 0;
+                static bool s_rdInit = false;
+                static int s_rdLegs = 16;
+                const float kLegSec = 9.0f;
+                auto rdCollect = [&]()
+                {
+                    s_rdTri.clear();
+                    for (const PlacedInstance& pi : placed)
+                    {
+                        if (pi.modelIndex >= uniqueModels.size()) continue;
+                        const ModelData& md2 = uniqueModels[pi.modelIndex];
+                        if (md2.solidTris.empty()) continue;
+                        const Vector3& pp = pi.position;
+                        const float ddx = pp.m_X - s_rdCx, ddz = pp.m_Z - s_rdCz;
+                        if (ddx * ddx + ddz * ddz > 90.0f * 90.0f) continue;
+                        auto W = [&](const Vector3& l) { const Vector3 r = QuatRotateVector(pi.rotation, l); return rsc::V3(pp.m_X + r.m_X, pp.m_Y + r.m_Y, pp.m_Z + r.m_Z); };
+                        for (const CollisionFloorTri& t : md2.solidTris)
+                        {
+                            const rsc::V3 a = W(t.localA), b = W(t.localB), c = W(t.localC);
+                            const float mx = (a.x + b.x + c.x) / 3.0f - s_rdCx, mz = (a.z + b.z + c.z) / 3.0f - s_rdCz;
+                            if (mx * mx + mz * mz > 45.0f * 45.0f) continue;
+                            s_rdTri.push_back(RdTri{ a, b, c, pi.modelIndex });
+                        }
+                    }
+                };
+                if (!s_rdInit && s_rdT >= 4.0f)
+                {
+                    s_rdInit = true;
+                    bool found = false;
+                    for (const CommandPostState& cp : g_commandPosts)
+                        if (cp.name.find("cp4_con") != std::string::npos)
+                        { s_rdCx = cp.position.m_X; s_rdCy = cp.position.m_Y; s_rdCz = cp.position.m_Z; found = true; break; }
+                    if (!found) printf("RDCLIP: no cp4_con instance in this mission\n");
+                    else
+                    {
+                        if (const char* rc = strstr(s_autoScript.c_str(), "rdc="))
+                        {
+                            s_rdCx = (float)atof(rc + 4);
+                            const char* cz = strchr(rc + 4, ',');
+                            if (cz) s_rdCz = (float)atof(cz + 1);
+                            float gy2 = s_rdCy + 1.5f; Vector3 gn2(0.0f, 1.0f, 0.0f); uint32_t h2 = 0;
+                            if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, s_rdCx, s_rdCy + 1.5f, s_rdCz, h2, gy2, gn2)) s_rdCy = gy2;
+                            printf("RDCLIP centre override rdc: (%.1f,%.1f,%.1f)\n", s_rdCx, s_rdCy, s_rdCz);
+                        }
+                        if (s_autoScript.find("rdrays") != std::string::npos)
+                        {
+                            for (int b = 0; b < 16; ++b)
+                            {
+                                const float a = (float)b * 0.3926991f;
+                                const float dx = cosf(a), dz = sinf(a);
+                                printf("RDRAYS bearing %3.0f:", (float)b * 22.5f);
+                                for (int d = 2; d <= 60; d += 2)
+                                {
+                                    float gy = s_rdCy + 1.5f; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
+                                    const bool ok = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, s_rdCx + dx * (float)d, s_rdCy + 1.5f, s_rdCz + dz * (float)d, hint, gy, gn);
+                                    printf(" %d:%s%.1f", d, ok ? "" : "x", gy);
+                                }
+                                printf("\n");
+                            }
+                        }
+                        g_autoPlayerNoDamage = true;
+                        size_t insts = 0;
+                        for (const PlacedInstance& pi : placed)
+                        {
+                            if (pi.modelIndex >= uniqueModels.size()) continue;
+                            const ModelData& md = uniqueModels[pi.modelIndex];
+                            if (md.solidTris.empty()) continue;
+                            const float ddx = pi.position.m_X - s_rdCx, ddz = pi.position.m_Z - s_rdCz;
+                            if (ddx * ddx + ddz * ddz > 90.0f * 90.0f) continue;
+                            ++insts;
+                        }
+                        rdCollect();
+                        printf("RDCLIP centre (%.1f,%.1f,%.1f): %u placed instance(s) near, %u collision tri(s) within 45 m, %d legs\n",
+                               s_rdCx, s_rdCy, s_rdCz, (unsigned)insts, (unsigned)s_rdTri.size(), s_rdLegs);
+                    }
+                    (void)found;
+                }
+                if (s_rdInit && !s_rdTri.empty())
+                {
+                    if (s_rdT >= 4.0f)
+                    {
+                        const int leg = (int)((s_rdT - 4.0f) / kLegSec);
+                        if (leg != s_rdLeg && leg < s_rdLegs)
+                        {
+                            if (s_rdLeg >= 0)
+                                printf("RDCLIP leg %d RESULT: frames %d overlap(>0.05) %d deep(>0.10) %d maxpen %.3f m | min dy %+.2f | no floor %d | dy < -0.6 %d | stuck 1 s x %d | travel %.1f m | end (%.1f,%.1f,%.1f)%s\n",
+                                       s_rdLeg, s_rdFrames, s_rdOverlap, s_rdDeep, s_rdMaxPen,
+                                       s_rdMinDy > 1e29f ? 0.0f : s_rdMinDy, s_rdNoFloor, s_rdFalls, s_rdStuck, s_rdTravel,
+                                       soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                       (s_rdDeep > 0 || s_rdFalls > 0) ? "  <-- CLIPPED/FELL" : "");
+                            s_rdLeg = leg;
+                            s_rdFrames = 0; s_rdOverlap = 0; s_rdDeep = 0; s_rdMaxPen = 0.0f; s_rdMinDy = 1e30f;
+                            s_rdNoFloor = 0; s_rdFalls = 0; s_rdStuck = 0; s_rdStuckT = 0.0f; s_rdTravel = 0.0f; s_rdDeepLog = 0;
+                            float sx = s_rdCx, sz = s_rdCz, tx = s_rdCx, tz = s_rdCz; const char* name = "out";
+                            if (leg < 8)
+                            {
+                                const float a = (float)leg * 0.7853982f;
+                                sx = s_rdCx + cosf(a) * 2.0f; sz = s_rdCz + sinf(a) * 2.0f;
+                                tx = s_rdCx + cosf(a) * 32.0f; tz = s_rdCz + sinf(a) * 32.0f;
+                            }
+                            else if (leg < 12)
+                            {
+                                const float a = (float)(leg - 8) * 1.5707963f + 0.7853982f;
+                                sx = s_rdCx + cosf(a) * 22.0f; sz = s_rdCz + sinf(a) * 22.0f;
+                                tx = s_rdCx; tz = s_rdCz; name = "in";
+                            }
+                            else
+                            {
+                                const float a = (float)(leg - 12) * 1.5707963f + 0.7853982f;
+                                sx = s_rdCx + cosf(a) * 18.0f; sz = s_rdCz + sinf(a) * 18.0f;
+                                const float a2 = a + 1.5707963f;
+                                tx = s_rdCx + cosf(a2) * 18.0f; tz = s_rdCz + sinf(a2) * 18.0f; name = "corner";
+                            }
+                            float gy = s_rdCy; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
+                            const bool have = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, sx, s_rdCy + 20.0f, sz, hint, gy, gn);
+                            if (!have) gy = s_rdCy;
+                            for (int tries = 0; tries < 12; ++tries)
+                            {
+                                const rsc::V3 p(sx, gy + rsc::kLowerY, sz);
+                                float penS = 0.0f;
+                                for (const RdTri& t : s_rdTri)
+                                {
+                                    const rsc::V3 cp = rsc::ClosestOnTri(p, t.a, t.b, t.c);
+                                    const rsc::V3 d = p - cp; const float q2 = rsc::kRadius - sqrtf(rsc::Dot(d, d));
+                                    if (q2 > penS) penS = q2;
+                                }
+                                if (penS <= 0.05f) break;
+                                const float bx = sx - tx, bz = sz - tz; const float bl = sqrtf(bx * bx + bz * bz);
+                                if (bl < 0.01f) break;
+                                sx += bx / bl * 1.0f; sz += bz / bl * 1.0f;
+                                float gy3 = s_rdCy; Vector3 gn3(0.0f, 1.0f, 0.0f); uint32_t h3 = 0;
+                                const bool hv = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, sx, s_rdCy + 20.0f, sz, h3, gy3, gn3);
+                                if (!hv) { sx -= bx / bl; sz -= bz / bl; break; }
+                                gy = gy3;
+                            }
+                            soldier.position = Vector3(sx, gy + 0.05f, sz);
+                            StopVerticalMotion(soldier);
+                            g_autoWalk = true; g_autoWalkX = tx; g_autoWalkZ = tz;
+                            s_rdStart = soldier.position; s_rdPrev = soldier.position;
+                            s_rdLastX = sx; s_rdLastZ = sz;
+                            printf("RDCLIP leg %d (%s): start (%.1f,%.1f,%.1f) floor %.2f -> target (%.1f,%.1f), bearing %.0f deg\n",
+                                   leg, name, sx, gy + 0.05f, sz, gy, tx, tz, atan2f(tz - sz, tx - sx) * 57.2958f);
+                        }
+                        if (s_rdLeg >= 0 && leg < s_rdLegs)
+                        {
+                            ++s_rdFrames;
+                            rdCollect();
+                            const float up = rsc::UpperY(ClassCollisionRootScale(soldier.loadoutClass), soldier.crouching);
+                            const Vector3 fwd = GetForward(soldier.yaw, 0.0f);
+                            const rsc::V3 lo(soldier.position.m_X + fwd.m_X * rsc::kForward, soldier.position.m_Y + rsc::kLowerY, soldier.position.m_Z + fwd.m_Z * rsc::kForward);
+                            const rsc::V3 hi(soldier.position.m_X + fwd.m_X * rsc::kForward, soldier.position.m_Y + up, soldier.position.m_Z + fwd.m_Z * rsc::kForward);
+                            float pen = 0.0f, penL = 0.0f, penU = 0.0f;
+                            size_t penModelIdx = SIZE_MAX; float penY0 = 0.0f, penY1 = 0.0f;
+                            for (const RdTri& t : s_rdTri)
+                            {
+                                const rsc::V3 cp = rsc::ClosestOnTri(lo, t.a, t.b, t.c);
+                                const rsc::V3 d = lo - cp; const float p = rsc::kRadius - sqrtf(rsc::Dot(d, d));
+                                if (p > penL) { penL = p; penModelIdx = t.mi; penY0 = fminf(t.a.y, fminf(t.b.y, t.c.y)); penY1 = fmaxf(t.a.y, fmaxf(t.b.y, t.c.y)); }
+                                const rsc::V3 c2 = rsc::ClosestOnTri(hi, t.a, t.b, t.c);
+                                const rsc::V3 d2 = hi - c2; const float p2 = rsc::kRadius - sqrtf(rsc::Dot(d2, d2));
+                                if (p2 > penU) { penU = p2; penModelIdx = t.mi; penY0 = fminf(t.a.y, fminf(t.b.y, t.c.y)); penY1 = fmaxf(t.a.y, fmaxf(t.b.y, t.c.y)); }
+                            }
+                            pen = penL > penU ? penL : penU;
+                            if (pen > 0.05f) ++s_rdOverlap;
+                            if (pen > 0.10f) ++s_rdDeep;
+                            if (pen > s_rdMaxPen) s_rdMaxPen = pen;
+                            if (pen > 0.10f && s_rdDeepLog < 6)
+                            {
+                                ++s_rdDeepLog;
+                                printf("RDCLIP leg %d DEEP t %.2f: pos (%.2f,%.2f,%.2f) pen %.3f (low %.3f up %.3f) grounded %d model \"%s\" (idx %u) tri y %.2f..%.2f\n",
+                                       s_rdLeg, s_rdLegT, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, pen, penL, penU, (int)soldier.grounded, penModelIdx < uniqueModels.size() ? uniqueModels[penModelIdx].debugName.c_str() : "?", (unsigned)penModelIdx, penY0, penY1);
+                            }
+                            float gy = soldier.position.m_Y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
+                            const bool ok = GetGroundUnderFootprint(terrainData, uniqueModels, placed, soldier.position.m_X,
+                                                                    soldier.position.m_Y + 0.05f, soldier.position.m_Z,
+                                                                    hint, gy, gn, SIZE_MAX, false, false, nullptr);
+                            const float dy = ok ? soldier.position.m_Y - gy : 0.0f;
+                            if (ok) { if (dy < s_rdMinDy) { s_rdMinDy = dy; s_rdBestX = soldier.position.m_X; s_rdBestZ = soldier.position.m_Z; } if (dy < -0.6f) ++s_rdFalls; }
+                            else ++s_rdNoFloor;
+                            const float moved = hypotf(soldier.position.m_X - s_rdLastX, soldier.position.m_Z - s_rdLastZ);
+                            s_rdLastX = soldier.position.m_X; s_rdLastZ = soldier.position.m_Z;
+                            if (moved < 0.02f) { s_rdStuckT += deltaSec; if (s_rdStuckT > 1.0f) { ++s_rdStuck; s_rdStuckT = -1e9f; } }
+                            else s_rdStuckT = 0.0f;
+                            s_rdTravel += sqrtf((soldier.position.m_X - s_rdPrev.m_X) * (soldier.position.m_X - s_rdPrev.m_X)
+                                              + (soldier.position.m_Y - s_rdPrev.m_Y) * (soldier.position.m_Y - s_rdPrev.m_Y)
+                                              + (soldier.position.m_Z - s_rdPrev.m_Z) * (soldier.position.m_Z - s_rdPrev.m_Z));
+                            s_rdPrev = soldier.position;
+                            s_rdLegT += deltaSec;
+                            RestorePlayerHealth(soldier);
+                        }
+                        if (leg >= s_rdLegs)
+                        {
+                            if (s_rdLeg >= 0)
+                                printf("RDCLIP leg %d RESULT: frames %d overlap(>0.05) %d deep(>0.10) %d maxpen %.3f m | min dy %+.2f | no floor %d | dy < -0.6 %d | stuck 1 s x %d | travel %.1f m | end (%.1f,%.1f,%.1f)\n",
+                                       s_rdLeg, s_rdFrames, s_rdOverlap, s_rdDeep, s_rdMaxPen,
+                                       s_rdMinDy > 1e29f ? 0.0f : s_rdMinDy, s_rdNoFloor, s_rdFalls, s_rdStuck, s_rdTravel,
+                                       soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
+                            s_rdLeg = -2;
+                            g_autoWalk = false; g_autoPlayerNoDamage = false;
+                            printf("RDCLIP RESULT done: %d legs walked around cp4_con\n", s_rdLegs);
+                        }
+                    }
+                }
+            }
+            if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("vehhull") != std::string::npos
+                && soldier.health > 0.0f && !soldier.dying)
+            {
+                static float s_vhT = 0.0f; s_vhT += deltaSec;
+                static int s_vh = -2;
+                static int s_vhLeg = -1; static float s_vhLegT = 0.0f;
+                static float s_vhCx = 0, s_vhCy = 0, s_vhCz = 0, s_vhR = 0.0f;
+                static float s_vhMaxPen = 0.0f, s_vhMinC = 1e9f, s_vhStartC = 0.0f;
+                static int s_vhFrames = 0, s_vhOver = 0, s_vhThrough = 0, s_vhMoved = 0;
+                const float kVhSec = 3.0f;
+                std::string vhWant;
+                if (const char* vc = strstr(s_autoScript.c_str(), "vhclass="))
+                {
+                    vhWant = vc + 8; vhWant = vhWant.substr(0, vhWant.find_first_of(" \t\r\n"));
+                }
+                auto vhPick = [&]() -> int
+                {
+                    int best = -1; float bd = 1e9f;
+                    for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                    {
+                        const VehicleState& v = g_vehicles[vi];
+                        if (!v.alive || v.isTurret || v.isRemoteTerminal) continue;
+                        if (!vhWant.empty() && v.cls.find(vhWant) == std::string::npos) continue;
+                        if (v.placedIndex >= placed.size() || v.pilot != -1) continue;
+                        bool crew = false; for (int gq = 0; gq < MAX_GUN_SEATS; ++gq) if (v.gunner[gq] >= 0) crew = true;
+                        if (crew) continue;
+                        const PlacedInstance& pi2 = placed[v.placedIndex];
+                        if (pi2.modelIndex >= uniqueModels.size() || uniqueModels[pi2.modelIndex].solidTris.empty()) continue;
+                        const float dx = pi2.position.m_X - soldier.position.m_X, dz = pi2.position.m_Z - soldier.position.m_Z;
+                        const float d = dx * dx + dz * dz;
+                        if (d < bd) { bd = d; best = (int)vi; }
+                    }
+                    return best;
+                };
+                auto vhGeom = [&](int vi, float& cx, float& cy, float& cz, float& rad) -> bool
+                {
+                    cx = cy = cz = 0.0f; rad = 0.0f;
+                    if (vi < 0 || (size_t)vi >= g_vehicles.size()) return false;
+                    const VehicleState& v = g_vehicles[vi];
+                    if (v.placedIndex >= placed.size()) return false;
+                    const PlacedInstance& pi2 = placed[v.placedIndex];
+                    if (pi2.modelIndex >= uniqueModels.size()) return false;
+                    const ModelData& md2 = uniqueModels[pi2.modelIndex];
+                    if (md2.solidTris.empty()) return false;
+                    float mnx = 1e9f, mxx = -1e9f, mny = 1e9f, mxy = -1e9f, mnz = 1e9f, mxz = -1e9f;
+                    for (const CollisionFloorTri& t : md2.solidTris)
+                        for (const Vector3* q : { &t.localA, &t.localB, &t.localC })
+                        {
+                            const Vector3 w = QuatRotateVector(pi2.rotation, *q);
+                            const float wx = pi2.position.m_X + w.m_X, wy = pi2.position.m_Y + w.m_Y, wz = pi2.position.m_Z + w.m_Z;
+                            mnx = fminf(mnx, wx); mxx = fmaxf(mxx, wx);
+                            mny = fminf(mny, wy); mxy = fmaxf(mxy, wy);
+                            mnz = fminf(mnz, wz); mxz = fmaxf(mxz, wz);
+                        }
+                    cx = 0.5f * (mnx + mxx); cy = 0.5f * (mny + mxy); cz = 0.5f * (mnz + mxz);
+                    rad = fmaxf(mxx - mnx, mxz - mnz) * 0.5f;
+                    return true;
+                };
+                auto vhPen = [&](const rsc::V3& sp, float& pen, float& hd) -> const char*
+                {
+                    pen = 0.0f; hd = 1e9f; const char* nm = "-";
+                    if (s_vh < 0 || (size_t)s_vh >= g_vehicles.size()) return nm;
+                    const VehicleState& v = g_vehicles[s_vh];
+                    if (v.placedIndex >= placed.size()) return nm;
+                    const PlacedInstance& pi2 = placed[v.placedIndex];
+                    if (pi2.modelIndex >= uniqueModels.size()) return nm;
+                    const ModelData& md2 = uniqueModels[pi2.modelIndex];
+                    for (const CollisionFloorTri& t : md2.solidTris)
+                    {
+                        const Vector3 wa = QuatRotateVector(pi2.rotation, t.localA), wb = QuatRotateVector(pi2.rotation, t.localB), wc = QuatRotateVector(pi2.rotation, t.localC);
+                        const rsc::V3 a(pi2.position.m_X + wa.m_X, pi2.position.m_Y + wa.m_Y, pi2.position.m_Z + wa.m_Z);
+                        const rsc::V3 b(pi2.position.m_X + wb.m_X, pi2.position.m_Y + wb.m_Y, pi2.position.m_Z + wb.m_Z);
+                        const rsc::V3 c(pi2.position.m_X + wc.m_X, pi2.position.m_Y + wc.m_Y, pi2.position.m_Z + wc.m_Z);
+                        const rsc::V3 cp = rsc::ClosestOnTri(sp, a, b, c);
+                        const rsc::V3 d = sp - cp; const float p = rsc::kRadius - sqrtf(rsc::Dot(d, d));
+                        if (p > pen) { pen = p; nm = md2.debugName.c_str(); }
+                        const float hx = cp.x - sp.x, hz = cp.z - sp.z;
+                        const float h = sqrtf(hx * hx + hz * hz);
+                        if (h < hd) hd = h;
+                    }
+                    return nm;
+                };
+                if (s_vh == -2 && s_vhT >= 4.0f)
+                {
+                    s_vh = vhPick();
+                    if (s_vh < 0)
+                    {
+                        printf("VEHHULL: no parked vehicle with a collision mesh on this mission\n");
+                        for (size_t vi = 0; vi < g_vehicles.size() && vi < 40; ++vi)
+                        {
+                            const VehicleState& v = g_vehicles[vi];
+                            size_t mi = v.placedIndex < placed.size() ? placed[v.placedIndex].modelIndex : SIZE_MAX;
+                            printf("VEHHULL census #%u \"%s\" alive %d turret %d remote %d pilot %d g0 %d placed %d model %u tris %u cls\"%s\"\n",
+                                   (unsigned)vi, v.cls.c_str(), (int)v.alive, (int)v.isTurret, (int)v.isRemoteTerminal, v.pilot,
+                                   v.gunner[0], (int)v.placedIndex, (unsigned)mi,
+                                   (mi < uniqueModels.size()) ? (unsigned)uniqueModels[mi].solidTris.size() : 0u, v.cls.c_str());
+                        }
+                    }
+                    else
+                    {
+                        float cx, cy, cz, rad;
+                        vhGeom(s_vh, cx, cy, cz, rad);
+                        s_vhCx = cx; s_vhCy = cy; s_vhCz = cz; s_vhR = rad;
+                        g_autoPlayerNoDamage = true;
+                        printf("VEHHULL vehicle #%d \"%s\" hull centre (%.2f,%.2f,%.2f) half extent %.2f m | 8 bearings, %.0f s each\n",
+                               s_vh, g_vehicles[(size_t)s_vh].cls.c_str(), cx, cy, cz, rad, 8.0f * kVhSec);
+                    }
+                }
+                if (s_vh >= 0)
+                {
+                    if (s_vhLeg < 0 && s_vhT >= 4.0f)
+                    {
+                        s_vhLeg = 0; s_vhLegT = 0.0f;
+                        g_autoPlayerNoDamage = true;
+                    }
+                    if (s_vhLeg >= 0 && s_vhLeg < 8)
+                    {
+                        if (s_vhLegT == 0.0f)
+                        {
+                            float cx, cy, cz, rad;
+                            if (!vhGeom(s_vh, cx, cy, cz, rad)) { s_vhLeg = 8; }
+                            else
+                            {
+                                s_vhCx = cx; s_vhCy = cy; s_vhCz = cz; s_vhR = rad;
+                                const float a = (float)s_vhLeg * 0.7853982f;
+                                const float sx = cx + cosf(a) * (rad + 5.0f), sz = cz + sinf(a) * (rad + 5.0f);
+                                float gy = cy + 2.0f; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
+                                if (!GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, sx, cy + 3.0f, sz, hint, gy, gn)) gy = cy;
+                                soldier.position = Vector3(sx, gy + 0.05f, sz);
+                                StopVerticalMotion(soldier);
+                                soldier.yaw = atan2f(-(cx - sx), -(cz - sz));
+                                g_autoWalk = true; g_autoWalkX = cx; g_autoWalkZ = cz;
+                                s_vhStartC = sqrtf((sx - cx) * (sx - cx) + (sz - cz) * (sz - cz));
+                                s_vhMaxPen = 0.0f; s_vhMinC = 1e9f; s_vhFrames = 0; s_vhOver = 0; s_vhThrough = 0; s_vhMoved = 0;
+                                s_vhMinC = s_vhStartC;
+                                printf("VEHHULL leg %d/%d: start (%.1f,%.1f,%.1f) %.1f m from the hull centre -> centre\n",
+                                       s_vhLeg, 8, sx, gy + 0.05f, sz, s_vhStartC);
+                            }
+                        }
+                        if (s_vhLeg < 8)
+                        {
+                            ++s_vhFrames;
+                            float cx, cy, cz, rad;
+                            vhGeom(s_vh, cx, cy, cz, rad);
+                            s_vhCx = cx; s_vhCy = cy; s_vhCz = cz; s_vhR = rad;
+                            const float up = rsc::UpperY(ClassCollisionRootScale(soldier.loadoutClass), soldier.crouching);
+                            const Vector3 fwd = GetForward(soldier.yaw, 0.0f);
+                            const rsc::V3 lo(soldier.position.m_X + fwd.m_X * rsc::kForward, soldier.position.m_Y + rsc::kLowerY, soldier.position.m_Z + fwd.m_Z * rsc::kForward);
+                            const rsc::V3 hi(soldier.position.m_X + fwd.m_X * rsc::kForward, soldier.position.m_Y + up, soldier.position.m_Z + fwd.m_Z * rsc::kForward);
+                            float pl = 0.0f, pu = 0.0f, hl = 1e9f, hu = 1e9f;
+                            const char* nl = vhPen(lo, pl, hl);
+                            const char* nu = vhPen(hi, pu, hu);
+                            (void)nl; (void)nu;
+                            const float pen = fmaxf(pl, pu), hd = fminf(hl, hu);
+                            if (pen > 0.05f) ++s_vhOver;
+                            if (pen > s_vhMaxPen) s_vhMaxPen = pen;
+                            const float dc = sqrtf((soldier.position.m_X - cx) * (soldier.position.m_X - cx) + (soldier.position.m_Z - cz) * (soldier.position.m_Z - cz));
+                            if (dc < s_vhMinC) s_vhMinC = dc;
+                            if (dc < 0.35f * fmaxf(rad, 1.0f)) ++s_vhThrough;
+                            if (fabsf(g_vehicles[(size_t)s_vh].driveVelX) + fabsf(g_vehicles[(size_t)s_vh].driveVelZ) > 0.3f) ++s_vhMoved;
+                            s_vhLegT += deltaSec;
+                            if (s_vhLegT >= kVhSec)
+                            {
+                                printf("VEHHULL leg %d RESULT: frames %d (%.2f s) overlap(>0.05) %d maxpen %.3f m | closest to centre %.2f m (start %.1f, hull half extent %.2f) | inside(through) %d | vehicle moving %d/%d | end (%.1f,%.1f,%.1f)\n",
+                                       s_vhLeg, s_vhFrames, s_vhLegT, s_vhOver, s_vhMaxPen, s_vhMinC, s_vhStartC, rad, s_vhThrough, s_vhMoved, s_vhFrames,
+                                       soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
+                                ++s_vhLeg; s_vhLegT = 0.0f;
+                                if (s_vhLeg >= 8) { g_autoWalk = false; g_autoPlayerNoDamage = false; printf("VEHHULL RESULT done: 8 bearings into vehicle #%d\n", s_vh); }
 
+                            }
+                            RestorePlayerHealth(soldier);
+                        }
+                    }
+                }
+            }
             if (s_autoScript.find("spacewin2") != std::string::npos)
             {
                 static bool s_sawOver = false, s_second = false; static float s_after = 0.0f;
@@ -11389,11 +13179,9 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spacewin") != std::string::npos)
             {
                 static float s_swT = 0.0f; const float prevT = s_swT; s_swT += deltaSec;
-
                 if ((prevT < 10.0f && s_swT >= 10.0f) || (s_autoScript.find("spacewin2") != std::string::npos && prevT < 50.0f && s_swT >= 50.0f))
                 {
                     TeamInfo& t = GetOrAddTeam(1); t.score = (int)g_spaceAssaultScoreLimit; g_teamScoreActive = true;
@@ -11402,7 +13190,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (prevT < 30.0f && s_swT >= 30.0f) checkpointf("MATCHEND spacewin: 20 s later");
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("hangarstand") != std::string::npos)
             {
                 static float s_hsT = 0.0f; static Vector3 s_hsPos; static bool s_hsHave = false;
@@ -11423,7 +13210,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("HULLPUSHWALL hangarstand: player at (%.1f,%.1f,%.1f) in front of #%u \"%s\"", s_hsPos.m_X, s_hsPos.m_Y, s_hsPos.m_Z, (unsigned)vi, hv.cls.c_str());
                     }
                 }
-
                 g_autoPlayerNoDamage = s_hsHave;
                 if (s_hsHave && g_playerVehicle < 0 && !soldier.dying)
                 {
@@ -11490,7 +13276,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else s_rrHp = -1.0f;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("cisinf") != std::string::npos)
             {
                 g_dmHuntTrace = true;
@@ -11527,7 +13312,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_ciHave && s_ciT > 6.0f && s_ciT < 186.0f) s_ciHp = -1.0f;
                 {
-
                     static bool s_ciRoster = false;
                     if (!s_ciRoster && s_ciT >= 10.0f)
                     {
@@ -11565,7 +13349,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (a.haveCachedTarget && a.cachedTargetIsPlayer) ++tgtP;
                         if (d < nd) { nd = d; nk = k; }
                     }
-
                     int sees = 0, blind = 0, noScan = 0;
                     for (size_t k = 0; k < g_aiUnits.size(); ++k)
                     {
@@ -11654,7 +13437,6 @@ template <class C> static void AutotestPhase(C& c)
                                 s_ciSecs ? (float)g_cisInfShotsAtPlayer * 60.0f / (float)s_ciSecs : 0.0f,
                                 g_dmHuntOrders, g_dmHuntEnds, g_psHuntNoRoute, g_psHuntFlyer, soldier.health);
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("folcam") != std::string::npos)
             {
                 static float s_fT = 0.0f; static int s_pick = -1; const float prevT = s_fT; s_fT += deltaSec;
@@ -11738,7 +13520,6 @@ template <class C> static void AutotestPhase(C& c)
                 pair(18.0f, "sh2");
                 if (at(9.0f)) g_smDebugDraw = true;
                 if (at(11.5f)) g_smDebugDraw = false;
-
                 static uint32_t s_fr = 0; static float s_ft = 0.0f;
                 if (s_sT >= 20.0f && s_sT < 32.0f) { ++s_fr; s_ft += deltaSec; }
                 auto split = [&](float t, const char* what) {
@@ -11748,7 +13529,6 @@ template <class C> static void AutotestPhase(C& c)
                 split(28.0f, "map only");     if (at(28.0f)) { g_smSampleOff = false; g_smOk = false; }
                 split(32.0f, "off (projected)"); if (at(32.0f)) g_smOk = s_smWas;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("starsab") != std::string::npos)
             {
                 static float s_saT = 0.0f; static int s_saN = 0; static Vector3 s_saBase;
@@ -11776,7 +13556,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_saN == 5 && g_shotRequest.empty()) { g_starsDebugOff = false; g_kasFreeze = false; s_saN = 6; }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("sky_look") != std::string::npos)
             {
                 static float s_skyT = 0.0f; static int s_skyN = 0;
@@ -11791,7 +13570,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (k >= 9) s_skyN = 10;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spider_look") != std::string::npos)
             {
                 static float s_lookT = 0.0f; static int s_lookStep = 0; static int s_spider = -1;
@@ -11839,8 +13617,226 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (s_lookStep == 4 && s_lookT >= 11.0f) { debugCollisionOverlay = false; s_lookStep = 5; }
             }
-
-            if (s_autoState > 3 && !UiIsActive() && (s_autoScript.find("vehicle_drive") != std::string::npos || s_autoScript.find("vehicle_seats") != std::string::npos
+            if (s_autoState > 3 && !UiIsActive() && AutotestHas("spiderlegs"))
+            {
+                static float s_slT = 0.0f, s_slMinD = 1e9f, s_slLogT = 0.0f, s_slLodT = 0.0f;
+                static int s_slVeh = -1, s_slStep = 0, s_slSide = 1;
+                static Vector3 s_slPos, s_slRight; static Vector4 s_slRot;
+                s_slT += deltaSec;
+                if (s_slVeh < 0 && s_slT >= 5.0f)
+                {
+                    int best = -1; float bd = 1e18f;
+                    for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                    {
+                        const VehicleState& v = g_vehicles[vi];
+                        if (!v.alive || v.placedIndex >= placed.size() || v.cls.find("spider") == std::string::npos) continue;
+                        const float dx = placed[v.placedIndex].position.m_X - soldier.position.m_X;
+                        const float dz = placed[v.placedIndex].position.m_Z - soldier.position.m_Z;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 < bd) { bd = d2; best = (int)vi; }
+                    }
+                    if (best >= 0)
+                    {
+                        s_slVeh = best;
+                        const PlacedInstance& spi = placed[g_vehicles[(size_t)best].placedIndex];
+                        s_slPos = spi.position; s_slRot = spi.rotation;
+                        const Vector3 rr = QuatRotateVector(s_slRot, Vector3(1.0f, 0.0f, 0.0f));
+                        const float rl = sqrtf(rr.m_X * rr.m_X + rr.m_Z * rr.m_Z);
+                        s_slRight = (rl > 1e-3f) ? Vector3(rr.m_X / rl, 0.0f, rr.m_Z / rl) : Vector3(1.0f, 0.0f, 0.0f);
+                        const float sx = s_slPos.m_X + s_slRight.m_X * 12.0f, sz = s_slPos.m_Z + s_slRight.m_Z * 12.0f;
+                        float gy = s_slPos.m_Y; Vector3 gn; uint32_t gh = 0;
+                        s_slSide = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, sx, s_slPos.m_Y + 3.0f, sz, gh, gy, gn) ? 1 : -1;
+                        soldier.position = Vector3(s_slPos.m_X + s_slRight.m_X * 12.0f * (float)s_slSide, gy,
+                                                   s_slPos.m_Z + s_slRight.m_Z * 12.0f * (float)s_slSide);
+                        soldier.yaw = atan2f(-(s_slPos.m_X - soldier.position.m_X), -(s_slPos.m_Z - soldier.position.m_Z));
+                        const ModelData& vmd = uniqueModels[spi.modelIndex];
+                        auto rayModel = [&](const Vector3& o, const Vector3& d, float range, const char* tag)
+                        {
+                            float bestT = range; const char* what = "clear";
+                            char body[128] = {};
+                            for (size_t ci = 0; ci < vmd.collisionCircles.size(); ++ci)
+                            {
+                                const CollisionCircle& cc = vmd.collisionCircles[ci];
+                                if (cc.navOnly) continue;
+                                const Vector3 rc = QuatRotateVector(spi.rotation, cc.localCenter);
+                                const float ox = o.m_X - (spi.position.m_X + rc.m_X), oz = o.m_Z - (spi.position.m_Z + rc.m_Z);
+                                const float a = d.m_X * d.m_X + d.m_Z * d.m_Z;
+                                if (a < 1e-7f) continue;
+                                const float b = 2.0f * (ox * d.m_X + oz * d.m_Z);
+                                const float c = ox * ox + oz * oz - cc.radius * cc.radius;
+                                const float disc = b * b - 4.0f * a * c;
+                                if (disc < 0.0f) continue;
+                                const float t = (-b - sqrtf(disc)) / (2.0f * a);
+                                if (t < 0.0f || t >= bestT) continue;
+                                const float hy = o.m_Y + t * d.m_Y;
+                                if (hy < spi.position.m_Y + cc.localMinY || hy > spi.position.m_Y + cc.localMaxY) continue;
+                                bestT = t; what = "circle";
+                                snprintf(body, sizeof body, "circle#%u r %.2f local (%.2f,%.2f,%.2f)", (unsigned)ci, cc.radius,
+                                         cc.localCenter.m_X, cc.localCenter.m_Y, cc.localCenter.m_Z);
+                            }
+                            for (size_t ti = 0; ti < vmd.solidTris.size(); ++ti)
+                            {
+                                const CollisionFloorTri& tr = vmd.solidTris[ti];
+                                Vector3 ta = tr.localA, tb = tr.localB, tc = tr.localC;
+                                auto w = [&](const Vector3& p) { const Vector3 q = QuatRotateVector(spi.rotation, p);
+                                    return Vector3(spi.position.m_X + q.m_X, spi.position.m_Y + q.m_Y, spi.position.m_Z + q.m_Z); };
+                                ta = w(ta); tb = w(tb); tc = w(tc);
+                                const Vector3 e1 = Vec3Sub(tb, ta), e2 = Vec3Sub(tc, ta);
+                                const Vector3 pv(d.m_Y * e2.m_Z - d.m_Z * e2.m_Y, d.m_Z * e2.m_X - d.m_X * e2.m_Z, d.m_X * e2.m_Y - d.m_Y * e2.m_X);
+                                const float det = Vec3Dot(e1, pv);
+                                if (fabsf(det) < 1e-6f) continue;
+                                const float inv = 1.0f / det;
+                                const Vector3 tv = Vec3Sub(o, ta);
+                                const float u = Vec3Dot(tv, pv) * inv;
+                                if (u < 0.0f || u > 1.0f) continue;
+                                const Vector3 q(tv.m_Y * e1.m_Z - tv.m_Z * e1.m_Y, tv.m_Z * e1.m_X - tv.m_X * e1.m_Z, tv.m_X * e1.m_Y - tv.m_Y * e1.m_X);
+                                const float vv = Vec3Dot(d, q) * inv;
+                                if (vv < 0.0f || u + vv > 1.0f) continue;
+                                const float t = Vec3Dot(e2, q) * inv;
+                                if (t <= 0.0f || t >= bestT) continue;
+                                bestT = t; what = "tri";
+                                snprintf(body, sizeof body, "tri#%u local centre (%.2f,%.2f,%.2f)", (unsigned)ti,
+                                         (tr.localA.m_X + tr.localB.m_X + tr.localC.m_X) / 3.0f, (tr.localA.m_Y + tr.localB.m_Y + tr.localC.m_Y) / 3.0f,
+                                         (tr.localA.m_Z + tr.localB.m_Z + tr.localC.m_Z) / 3.0f);
+                            }
+                            checkpointf("SPIDERLEGS ray %s from (%.1f,%.1f,%.1f): %s at %.2f m | %s", tag, o.m_X, o.m_Y, o.m_Z,
+                                        what, bestT >= range ? -1.0f : bestT, body);
+                        };
+                        const Vector3 ctr(s_slPos.m_X, s_slPos.m_Y, s_slPos.m_Z);
+                        Vector3 dir(s_slPos.m_X - soldier.position.m_X, 0.0f, s_slPos.m_Z - soldier.position.m_Z);
+                        const float dl = sqrtf(dir.m_X * dir.m_X + dir.m_Z * dir.m_Z);
+                        if (dl > 1e-3f) { dir.m_X /= dl; dir.m_Z /= dl; }
+                        rayModel(Vector3(soldier.position.m_X, s_slPos.m_Y + 1.2f, soldier.position.m_Z), dir, 30.0f, "chest-1.2m");
+                        rayModel(Vector3(soldier.position.m_X, s_slPos.m_Y + 3.0f, soldier.position.m_Z), dir, 30.0f, "body-3.0m");
+                        {
+                            const Vector3 fw = QuatRotateVector(s_slRot, Vector3(0.0f, 0.0f, 1.0f));
+                            const float fl2 = sqrtf(fw.m_X * fw.m_X + fw.m_Z * fw.m_Z);
+                            const Vector3 fwd = (fl2 > 1e-3f) ? Vector3(fw.m_X / fl2, 0.0f, fw.m_Z / fl2) : Vector3(0.0f, 0.0f, 1.0f);
+                            float gy2 = s_slPos.m_Y; Vector3 gn2; uint32_t gh2 = 0;
+                            const bool ok2 = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, s_slPos.m_X + fwd.m_X * 12.0f,
+                                                                       s_slPos.m_Y + 3.0f, s_slPos.m_Z + fwd.m_Z * 12.0f, gh2, gy2, gn2);
+                            if (ok2)
+                            {
+                                soldier.position = Vector3(s_slPos.m_X + fwd.m_X * 12.0f, gy2, s_slPos.m_Z + fwd.m_Z * 12.0f);
+                                soldier.yaw = atan2f(-(s_slPos.m_X - soldier.position.m_X), -(s_slPos.m_Z - soldier.position.m_Z));
+                                checkpointf("SPIDERLEGS walk start on the +Z gap: player (%.1f,%.1f,%.1f) d %.1f",
+                                            soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                            sqrtf((soldier.position.m_X - s_slPos.m_X) * (soldier.position.m_X - s_slPos.m_X)
+                                                  + (soldier.position.m_Z - s_slPos.m_Z) * (soldier.position.m_Z - s_slPos.m_Z)));
+                            }
+                            else checkpointf("SPIDERLEGS walk: no floor on the +Z side - the +X start is kept");
+                        }
+                        checkpointf("SPIDERLEGS start: spider #%d \"%s\" at (%.1f,%.1f,%.1f), player (%.1f,%.1f,%.1f) d %.1f, side %d, bound %.2f, circles %u, tris %u",
+                                    s_slVeh, g_vehicles[(size_t)s_slVeh].cls.c_str(), s_slPos.m_X, s_slPos.m_Y, s_slPos.m_Z,
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, dl, s_slSide,
+                                    vmd.boundRadius, (unsigned)vmd.collisionCircles.size(), (unsigned)vmd.solidTris.size());
+                        {
+                            float ty0 = 9999.0f, ty1 = -9999.0f; int nLow = 0;
+                            for (const CollisionFloorTri& tr : vmd.solidTris)
+                            {
+                                const float ymn = fminf(tr.localA.m_Y, fminf(tr.localB.m_Y, tr.localC.m_Y));
+                                const float ymx = fmaxf(tr.localA.m_Y, fmaxf(tr.localB.m_Y, tr.localC.m_Y));
+                                ty0 = fminf(ty0, ymn); ty1 = fmaxf(ty1, ymx); if (ymn < 2.0f) ++nLow;
+                            }
+                            checkpointf("SPIDERLEGS solid Y range %.2f..%.2f, %d of %u tris dip under y 2.0", ty0, ty1, nLow, (unsigned)vmd.solidTris.size());
+                        }
+                        s_slStep = 1;
+                    }
+                }
+                if (s_slVeh >= 0)
+                {
+                    VehicleState& sv = g_vehicles[(size_t)s_slVeh];
+                    if (sv.placedIndex < placed.size()) { placed[sv.placedIndex].position = s_slPos; placed[sv.placedIndex].rotation = s_slRot; }
+                    if (s_slStep == 1)
+                    {
+                        const float dx = soldier.position.m_X - s_slPos.m_X, dz = soldier.position.m_Z - s_slPos.m_Z;
+                        const float d = sqrtf(dx * dx + dz * dz);
+                        if (d < s_slMinD) s_slMinD = d;
+                        s_slLogT += deltaSec;
+                        if (s_slLogT >= 0.5f)
+                        {
+                            s_slLogT = 0.0f;
+                            char hull[160] = { 0 };
+                            for (size_t vj = 0; vj < g_vehicles.size(); ++vj)
+                            {
+                                if (!g_vehicles[vj].alive) continue;
+                                Vector3 nn; float dd = 0.0f;
+                                if (DeepestVehicleContact((int)vj, Vector3(soldier.position.m_X, soldier.position.m_Y + 0.57f, soldier.position.m_Z), 0.57f, nn, dd))
+                                    snprintf(hull, sizeof hull, "veh#%u \"%s\" depth %.2f n(%.2f,%.2f,%.2f)", (unsigned)vj,
+                                             g_vehicles[vj].cls.c_str(), dd, nn.m_X, nn.m_Y, nn.m_Z);
+                            }
+                            const float fwdx = -sinf(soldier.yaw), fwdz = -cosf(soldier.yaw);
+                            float sd = 3.0f; Vector3 sp2; size_t spl = SIZE_MAX;
+                            const bool staticBlock = FireRayHitTest(Vector3(soldier.position.m_X, soldier.position.m_Y + 0.9f, soldier.position.m_Z),
+                                                                    Vector3(fwdx, 0.0f, fwdz), 3.0f, uniqueModels, placed, sd, sp2, SIZE_MAX, true, &spl);
+                            rsc::Contact rc0, rc1; bool c0 = false, c1 = false;
+                            c0 = rsc::DeepestContact(g_rscWorld, rsc::V3(soldier.position.m_X, soldier.position.m_Y + 0.57f, soldier.position.m_Z), 0.57f, nullptr, nullptr, rc0);
+                            c1 = rsc::DeepestContact(g_rscWorld, rsc::V3(soldier.position.m_X, soldier.position.m_Y + 1.48f, soldier.position.m_Z), 0.57f, nullptr, nullptr, rc1);
+                            checkpointf("SPIDERLEGS walk t %.1f: player (%.1f,%.1f,%.1f) d %.2f min %.2f | vf %.2f | resolve \"%s\" hits %d | push (%.2f,%.2f,%.2f) | hull %s | static %.2f \"%s\" | cap low %d %.3f n(%.2f,%.2f,%.2f) up %d %.3f n(%.2f,%.2f,%.2f)",
+                                        s_slT, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, d, s_slMinD,
+                                        soldier.velForward, g_resolveFirstName ? g_resolveFirstName : "-", g_resolveHits,
+                                        g_playerVehiclePush.m_X, g_playerVehiclePush.m_Y, g_playerVehiclePush.m_Z,
+                                        hull[0] ? hull : "none", staticBlock ? sd : -1.0f,
+                                        (staticBlock && spl < placed.size()) ? placed[spl].instName.c_str() : "-",
+                                        (int)c0, c0 ? rc0.depth : -1.0f, rc0.n.x, rc0.n.y, rc0.n.z,
+                                        (int)c1, c1 ? rc1.depth : -1.0f, rc1.n.x, rc1.n.y, rc1.n.z);
+                        }
+                        if (s_slT < 9.0f) { pad.lx = 128; pad.ly = 0; pad.rx = 128; pad.ry = 128; }
+                        else
+                        {
+                            pad.lx = 128; pad.ly = 128;
+                            checkpointf("SPIDERLEGS walk END: d %.2f min %.2f (start 12.00)", d, s_slMinD);
+                            s_slStep = 2;
+                        }
+                    }
+                    s_slLodT += deltaSec;
+                    if (s_slLodT >= 1.0f && !placed.empty())
+                    {
+                        s_slLodT = 0.0f;
+                        const PlacedInstance& spi = placed[sv.placedIndex];
+                        const ModelData& vmd = uniqueModels[spi.modelIndex];
+                        const ModelData* low = (vmd.lowdModelIndex < uniqueModels.size()) ? &uniqueModels[vmd.lowdModelIndex] : nullptr;
+                        float footPose = 999.0f, footBind = 999.0f, gMax = -9999.0f, gMin = 9999.0f;
+                        char feet[200] = { 0 };
+                        const std::vector<BoneWorldTransform> bw = ComputeBoneWorldTransforms(sv.poseBones);
+                        for (size_t b = 0; b < sv.poseBones.Size() && b < bw.size(); ++b)
+                        {
+                            const std::string bn = sv.poseBones[b].m_BoneName.Buffer();
+                            if (bn.find("foot") != std::string::npos)
+                            {
+                                footPose = fminf(footPose, bw[b].position.m_Y);
+                                const size_t cur = strlen(feet);
+                                snprintf(feet + cur, sizeof(feet) - cur, " %s(%.1f,%.1f)", bn.c_str(), bw[b].position.m_X, bw[b].position.m_Z);
+                            }
+                        }
+                        if (low != nullptr)
+                            for (size_t b = 0; b < low->bindBones.Size(); ++b)
+                                if (std::string(low->bindBones[b].m_BoneName.Buffer()).find("foot") != std::string::npos)
+                                    footBind = fminf(footBind, low->bindBones[b].m_Position.m_Y);
+                        for (size_t ci = 0; ci < vmd.collisionCircles.size(); ++ci)
+                        {
+                            const CollisionCircle& cc = vmd.collisionCircles[ci];
+                            if (cc.radius < 2.0f) continue;
+                            const Vector3 rc = QuatRotateVector(spi.rotation, cc.localCenter);
+                            float gy = spi.position.m_Y; Vector3 gn; uint32_t gh = 0;
+                            if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, spi.position.m_X + rc.m_X,
+                                                          spi.position.m_Y + 3.0f, spi.position.m_Z + rc.m_Z, gh, gy, gn))
+                            { gMax = fmaxf(gMax, gy); gMin = fminf(gMin, gy); }
+                        }
+                        const Vector3 bc = QuatRotateVector(spi.rotation, vmd.boundCenter);
+                        float cdx = spi.position.m_X + bc.m_X - camPos.m_X, cdy = spi.position.m_Y + bc.m_Y - camPos.m_Y,
+                              cdz = spi.position.m_Z + bc.m_Z - camPos.m_Z;
+                        const float surf = sqrtf(cdx * cdx + cdy * cdy + cdz * cdz);
+                        checkpointf("SPIDERLEGS lod t %.1f: d %.1f m surf %.1f lodSwitch %.1f | pose footY %.2f bindLow footY %.2f lowBoundMinY %.2f, origin Y %.2f boundMinY %.2f | ground at feet max %.2f min %.2f (origin %.2f) | low model %s",
+                                    s_slT, sqrtf((spi.position.m_X - soldier.position.m_X) * (spi.position.m_X - soldier.position.m_X)
+                                                 + (spi.position.m_Z - soldier.position.m_Z) * (spi.position.m_Z - soldier.position.m_Z)),
+                                    surf, vmd.lodSwitchDist, footPose, footBind, low ? low->boundMinY : -999.0f, spi.position.m_Y, vmd.boundMinY,
+                                    gMax, gMin, spi.position.m_Y, low ? low->debugName.c_str() : "none");
+                        checkpointf("SPIDERLEGS posed feet:%s", feet);
+                    }
+                }
+            }
+            if ((s_autoState > 3 || (s_autoState >= 1 && s_autoScript.find("atterig") != std::string::npos)) && !UiIsActive() && (s_autoScript.find("vehicle_drive") != std::string::npos || s_autoScript.find("vehicle_seats") != std::string::npos
                                                           || s_autoScript.find("vehicle_bait") != std::string::npos
                                                           || s_autoScript.find("vehicle_walk") != std::string::npos
                                                           || s_autoScript.find("vehicle_gun") != std::string::npos
@@ -11852,7 +13848,6 @@ template <class C> static void AutotestPhase(C& c)
                 static int s_driveStep = 0;
                 s_driveT += deltaSec;
                 static int s_target = -1;
-
                 if (s_driveStep == 1 && s_target >= 0 && s_target < (int)g_vehicles.size()
                     && s_autoScript.find("vehicle_fly") != std::string::npos)
                 {
@@ -11887,7 +13882,6 @@ template <class C> static void AutotestPhase(C& c)
                          && s_autoScript.find("vehicle_fly") != std::string::npos
                          && g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
                 {
-
                     VehicleState& fv = g_vehicles[(size_t)g_playerVehicle];
                     if (fv.placedIndex < placed.size())
                     {
@@ -11912,7 +13906,6 @@ template <class C> static void AutotestPhase(C& c)
                                         dit != g_vehicleClassDefs.end() ? dit->second.fovFxMax.m_Z : 0.0f,
                                         g_flyCamOldDbg ? " [flycamold]" : "");
                         }
-
                         static Vector3 s_fcBase; static float s_fcDist = 0.0f;
                         if (t < 0.05f || s_fcDist == 0.0f) { s_fcBase = hp.position; }
                         const float vMid = (dit != g_vehicleClassDefs.end()) ? dit->second.midSpeed : 0.0f;
@@ -11970,7 +13963,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_driveStep = 1;
                     s_driveT = 10.0f;
                 }
-
                 else if (s_driveStep == 1 && s_target >= 0 && s_target < (int)g_vehicles.size())
                 {
                     const VehicleState& v = g_vehicles[(size_t)s_target];
@@ -11987,7 +13979,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_driveStep == 1) s_driveStep = 2;
                 else if (s_driveStep == 2 && s_autoScript.find("vehicle_gun") != std::string::npos)
                 {
-
                     static bool moved = false;
                     if (!moved && s_driveT >= 11.0f && g_playerVehicle >= 0)
                     {
@@ -12032,7 +14023,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_driveStep == 2 && s_autoScript.find("vehicle_bait") != std::string::npos)
                 {
-
                     static bool moved = false;
                     if (!moved && s_driveT >= 12.0f && g_playerVehicle >= 0)
                     {
@@ -12050,7 +14040,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_driveStep == 2 && s_autoScript.find("atte_seats") != std::string::npos)
                 {
-
                     VehicleState* tv = (g_playerVehicle >= 0) ? &g_vehicles[(size_t)g_playerVehicle] : nullptr;
                     if ((s_driveT >= 11.0f && s_driveT < 11.05f) || (s_driveT >= 15.0f && s_driveT < 15.05f) || (s_driveT >= 19.0f && s_driveT < 19.05f))
                         pad.buttons |= SCE_CTRL_RIGHT;
@@ -12072,9 +14061,108 @@ template <class C> static void AutotestPhase(C& c)
                                     tv->gunPitch[0] * 57.2958f, tv->gunPitch[1] * 57.2958f, tv->pilot, tv->gunner[0], tv->gunner[1], tv->heat[2], tv->heat[3]);
                     }
                 }
+                else if (s_driveStep == 2 && s_autoScript.find("atterigspider") != std::string::npos)
+                {
+                    VehicleState* asv = (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
+                                        ? &g_vehicles[(size_t)g_playerVehicle] : nullptr;
+                    static int s_asTarget = -1;
+                    static float s_asLog = 0.0f;
+                    if (asv != nullptr && g_playerSeat == 0 && s_driveT >= 12.0f)
+                    {
+                        const Vector3 hp = placed[asv->placedIndex].position;
+                        if (s_asTarget < 0 || (size_t)s_asTarget >= g_vehicles.size() || !g_vehicles[(size_t)s_asTarget].alive)
+                        {
+                            float bd = 1e18f; s_asTarget = -1;
+                            for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                            {
+                                const VehicleState& vv = g_vehicles[vi];
+                                if (!vv.alive || vv.placedIndex >= placed.size() || vv.cls.find("spider") == std::string::npos) continue;
+                                const Vector3& p = placed[vv.placedIndex].position;
+                                const float d2 = (p.m_X - hp.m_X) * (p.m_X - hp.m_X) + (p.m_Z - hp.m_Z) * (p.m_Z - hp.m_Z);
+                                if (d2 < bd) { bd = d2; s_asTarget = (int)vi; }
+                            }
+                        }
+                        if (s_asTarget >= 0)
+                        {
+                            const Vector3 tp = placed[g_vehicles[(size_t)s_asTarget].placedIndex].position;
+                            const float dx = tp.m_X - hp.m_X, dz = tp.m_Z - hp.m_Z;
+                            float want = atan2f(-dx, -dz);
+                            float err = want - asv->yaw;
+                            while (err > 3.14159265f) err -= 6.2831853f;
+                            while (err < -3.14159265f) err += 6.2831853f;
+                            pad.rx = (err > 0.03f) ? 0 : (err < -0.03f ? 255 : 128);
+                            const float hd = sqrtf(dx * dx + dz * dz);
+                            const float wantPitch = atan2f(tp.m_Y + 1.0f - (hp.m_Y + 3.0f), fmaxf(1.0f, hd));
+                            const float perr = wantPitch - asv->aimPitch;
+                            pad.ry = (perr > 0.01f) ? 0 : (perr < -0.01f ? 255 : 128);
+                            pad.lx = pad.ly = 128;
+                            s_asLog += deltaSec;
+                            if (s_asLog >= 1.0f)
+                            {
+                                s_asLog = 0.0f;
+                                checkpointf("SPIDER2 ATTE t %.1f: seated %d, spider #%d at %.1f m (yaw %+.1f deg, pitch %+.1f deg), hull (%.1f,%.1f,%.1f)",
+                                            s_driveT, g_playerSeat, s_asTarget, hd, err * 57.2958f, perr * 57.2958f,
+                                            hp.m_X, hp.m_Y, hp.m_Z);
+                            }
+                            if (s_driveT >= 16.0f && s_driveT < 16.05f) g_shotRequest = "atterigspider16";
+                            else if (s_driveT >= 20.0f && s_driveT < 20.05f) g_shotRequest = "atterigspider20";
+                            else if (s_driveT >= 24.0f && s_driveT < 24.05f) g_shotRequest = "atterigspider24";
+                        }
+                    }
+                }
+                else if (s_driveStep == 2 && s_autoScript.find("atterig") != std::string::npos)
+                {
+                    static const float kAtDist[3] = { 30.0f, 60.0f, 120.0f };
+                    static int s_atK = 0, s_atFired = 0;
+                    static float s_atSettle = 0.0f, s_atWait = 0.0f, s_atBored = 0.0f;
+                    static uint32_t s_atHint = 0;
+                    static bool s_atScoped = false;
+                    const bool atScopeRun = s_autoScript.find("atterigscope") != std::string::npos;
+                    if (atScopeRun && !s_atScoped && s_driveT >= 12.0f) { s_atScoped = true; g_testZoomHeld = true; }
+                    VehicleState* atv = (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
+                                        ? &g_vehicles[(size_t)g_playerVehicle] : nullptr;
+                    if (atv != nullptr && g_playerSeat == 0 && s_atK < 3)
+                    {
+                        const Vector3 atAim = GetForward(atv->yaw + atv->aimYawOff, atv->aimPitch);
+                        const float atD = RayTerrainImpactDist(camPos, atAim, 400.0f, terrainData, s_atHint);
+                        const Vector3 atHull = placed[atv->placedIndex].position;
+                        const Vector3 atIp(camPos.m_X + atAim.m_X * atD, camPos.m_Y + atAim.m_Y * atD, camPos.m_Z + atAim.m_Z * atD);
+                        const float atHullD = sqrtf((atIp.m_X - atHull.m_X) * (atIp.m_X - atHull.m_X) + (atIp.m_Z - atHull.m_Z) * (atIp.m_Z - atHull.m_Z));
+                        if (s_atWait <= 0.0f)
+                        {
+                            s_atBored += deltaSec;
+                            const float tol = 1.0f + 0.02f * kAtDist[s_atK];
+                            const float err = atHullD - kAtDist[s_atK];
+                            if (fabsf(err) > tol) { pad.ry = (err > 0.0f) ? 255 : 0; s_atSettle = 0.0f; }
+                            else { pad.ry = 127; s_atSettle += deltaSec; }
+                            if (s_atSettle >= 0.30f || s_atBored >= 8.0f)
+                            {
+                                s_atSettle = 0.0f; s_atBored = 0.0f; s_atFired = 0; s_atWait = 1.6f;
+                                checkpointf("ATTAIM rig t %.1f: aimed for %.0f m - reticle ray meets the ground %.1f m from the hull (%.1f m from the eye, aimPitch %+.1f deg, pad.ry %d)",
+                                            s_driveT, kAtDist[s_atK], atHullD, atD, atv->aimPitch * 57.29578f, (int)pad.ry);
+                            }
+                        }
+                        else
+                        {
+                            s_atWait -= deltaSec;
+                            const float ft = 1.6f - s_atWait;
+                            pad.ry = 127;
+                            if (ft >= 0.05f && ft < 0.65f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                            if (ft >= 0.70f && ft < 1.45f) pad.buttons |= VehFire2Btn();
+                            if ((ft >= 0.15f && ft - deltaSec < 0.15f) || (ft >= 0.85f && ft - deltaSec < 0.85f))
+                            {
+                                char nb[64];
+                                snprintf(nb, sizeof(nb), "atte_%s%02d_%s", atScopeRun ? "s" : "u", (int)kAtDist[s_atK],
+                                         ft >= 0.80f ? "rec" : "las");
+                                g_shotRequest = nb;
+                            }
+                            if (s_atWait <= 0.0f) ++s_atK;
+                        }
+                    }
+                    else if (s_atK >= 3 && s_driveT >= 40.0f) { pad.buttons |= SCE_CTRL_TRIANGLE; s_driveStep = 3; }
+                }
                 else if (s_driveStep == 2 && s_autoScript.find("vehicle_seats") != std::string::npos)
                 {
-
                     if (s_driveT >= 11.0f && s_driveT < 11.05f) pad.buttons |= SCE_CTRL_RIGHT;
                     else if (s_driveT >= 11.5f && s_driveT < 14.0f) { pad.buttons |= SCE_CTRL_RTRIGGER; pad.rx = 255; }
                     else if (s_driveT >= 14.5f && s_driveT < 14.55f) pad.buttons |= SCE_CTRL_RIGHT;
@@ -12083,7 +14171,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_driveStep == 2 && s_autoScript.find("vehicle_flyps2") != std::string::npos)
                 {
-
                     const float t = s_driveT - 10.0f;
                     if (t >= 0.3f && t < 0.45f) pad.buttons |= SCE_CTRL_CROSS;
                     if (s_autoScript.find("vehicle_flyps2c") != std::string::npos)
@@ -12105,7 +14192,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_driveStep == 2 && s_autoScript.find("vehicle_flyorbit") != std::string::npos)
                 {
-
                     static int s_orbitAtat = -1; static float s_orbitA = 0.0f;
                     if (g_playerVehicle >= 0 && s_driveT >= 12.0f && s_driveT < 132.0f)
                     {
@@ -12140,13 +14226,10 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_driveStep == 2 && s_autoScript.find("vehicle_flyout") != std::string::npos)
                 {
-
                     pad.ly = (s_driveT < 20.0f) ? 0 : 128;
-
                     if (s_driveT >= 10.6f && s_driveT < 10.8f) pad.buttons |= SCE_CTRL_CROSS;
                     if (s_driveT >= 20.0f && s_driveT < 20.2f) pad.buttons |= SCE_CTRL_CROSS;
                     if (s_driveT >= 30.0f && s_driveT < 30.2f) { pad.buttons |= SCE_CTRL_CROSS; pad.ly = 0; }
-
                     if (s_driveT >= 11.5f && s_driveT < 13.0f && g_playerVehicle >= 0)
                     {
                         VehicleState& dv = g_vehicles[(size_t)g_playerVehicle];
@@ -12166,11 +14249,8 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_driveStep == 2 && s_driveT >= 11.0f && s_driveT < 16.0f)
                 {
                     pad.ly = 0;
-
                     if (s_autoScript.find("vehicle_fly") != std::string::npos && s_driveT < 11.3f) pad.buttons |= SCE_CTRL_CROSS;
-
                     if (s_driveT >= 12.2f && s_driveT < 12.35f) g_shotRequest = "fly_cam";
-
                     if (s_driveT >= 14.0f && s_driveT < 14.1f) pad.buttons |= SCE_CTRL_RIGHT;
                     if (s_driveT >= 14.6f && s_driveT < 15.3f) pad.buttons |= SCE_CTRL_RTRIGGER;
                     if (s_driveT >= 14.5f && s_driveT < 14.6f && g_playerVehicle >= 0)
@@ -12186,7 +14266,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_driveStep == 2 && s_driveT >= 16.0f && s_driveT < 19.0f) { pad.ly = 0; pad.rx = 255; }
                 else if (s_driveStep == 2 && s_driveT >= 19.5f) { pad.buttons |= SCE_CTRL_TRIANGLE; s_driveStep = 3; }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("hudpickrig") != std::string::npos)
             {
                 static float s_hpRigT = 0.0f, s_hpRigLog = 0.0f;
@@ -12264,7 +14343,6 @@ template <class C> static void AutotestPhase(C& c)
                             checkpointf("HUDPICK rig: lifted the player's hull to (%.1f,%.1f,%.1f)", pp.position.m_X, pp.position.m_Y, pp.position.m_Z);
                         }
                         const Vector3& hp = placed[fv.placedIndex].position;
-
                         const Vector3 aim = GetForward(fv.yaw + fv.aimYawOff, fv.aimPitch);
                         placed[ev.placedIndex].position = Vector3(hp.m_X + aim.m_X * 350.0f, hp.m_Y + aim.m_Y * 350.0f,
                                                                   hp.m_Z + aim.m_Z * 350.0f);
@@ -12289,7 +14367,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("arcbar") != std::string::npos)
             {
                 static float s_abT = 0.0f, s_abLog = 0.0f;
@@ -12338,13 +14415,11 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     else
                     {
-
                         VehicleState& av = g_vehicles[(size_t)s_abVeh];
                         av.hitPoints = 1.0e9f;
                         if (s_abT >= 0.4f && s_abT < 0.7f) pad.buttons |= SCE_CTRL_CROSS;
                         if (s_abT >= 4.0f)
                         {
-
                             placed[av.placedIndex].position.m_Y += 500.0f;
                             s_abT = 0.0f; s_abLog = 0.0f; s_abStage = 2;
                             checkpointf("ARCBAR rig: lifted 500 m to (%.1f,%.1f,%.1f), speed 0 - only the own hull is in front of the seat camera now",
@@ -12357,7 +14432,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (g_playerVehicle != s_abVeh) s_abStage = 3;
                     else
                     {
-
                         VehicleState& av = g_vehicles[(size_t)s_abVeh];
                         const Vector3 fwd = GetForward(av.yaw, 0.0f);
                         av.hitPoints = 1.0e9f;
@@ -12382,7 +14456,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spaceexit") != std::string::npos)
             {
                 static float s_seT = 0.0f, s_seLog = 0.0f;
@@ -12471,7 +14544,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("flycue") != std::string::npos)
             {
                 static float s_fcT = 0.0f, s_fcLog = 0.0f, s_fcNextPress = -1.0f;
@@ -12554,7 +14626,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                         if (s_fcTookOff && fv.flyState == 0 && s_fcT > 1.5f)
                         {
-
                             checkpointf("FLYSOUND3 rig: hull back in state %d at t %.1f - now TRIANGLE to get out", fv.flyState, s_fcT);
                             s_fcStep = 2; s_fcT = 0.0f;
                         }
@@ -12589,7 +14660,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("sysgun=") != std::string::npos)
             {
                 static float s_sgT = 0.0f, s_sgLog = 0.0f, s_sgFireT = 0.0f, s_sgShield0 = -1.0f;
@@ -12625,7 +14695,6 @@ template <class C> static void AutotestPhase(C& c)
                     else
                     {
                         const CriticalSystemState& cs = g_criticalSystems[(size_t)s_sgSys];
-
                         bool found = false;
                         for (int k = 0; k < 26 && !found; ++k)
                         {
@@ -12659,7 +14728,6 @@ template <class C> static void AutotestPhase(C& c)
                                 ResolveShieldObjs();
                                 for (ShieldObjState& o : g_shieldObjs) if (o.team == cs.team) { o.cur = 0.0f; o.add = 0.0f; }
                             }
-
                             if (s_autoScript.find("sysgunkillgen=") != std::string::npos && g_missionLuaState)
                             {
                                 const std::string gen = tokVal("sysgunkillgen=");
@@ -12713,7 +14781,6 @@ template <class C> static void AutotestPhase(C& c)
             }
             else if (s_autoScript.find("sysgun=") != std::string::npos)
             { static uint32_t s_sgUi = 0; if (s_sgUi++ % 300 == 0) checkpointf("SYSGUN idle: autoState %d ui %d", (int)s_autoState, (int)UiIsActive()); }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("landcapfly") != std::string::npos)
             {
                 static float s_lcT = 0.0f, s_lcLog = 0.0f;
@@ -12732,7 +14799,6 @@ template <class C> static void AutotestPhase(C& c)
                         const float dd = fabsf(vp.m_X - soldier.position.m_X) + fabsf(vp.m_Z - soldier.position.m_Z);
                         if (dd < bd) { bd = dd; best = (int)vi; }
                     }
-
                     s_lcRegion = -1;
                     for (size_t k = 0; k < g_landingRegions.size(); ++k)
                     {
@@ -12764,7 +14830,6 @@ template <class C> static void AutotestPhase(C& c)
                     VehicleState& fv = g_vehicles[(size_t)s_lcVeh];
                     PlacedInstance& pi = placed[fv.placedIndex];
                     const LandingRegionInfo& lr = g_landingRegions[(size_t)s_lcRegion];
-
                     const Vector3 mouth = QuatRotateVector(lr.rot, Vector3(0, 0, 1));
                     pi.position = Vector3(lr.pos.m_X + mouth.m_X * (lr.size.m_Z + 55.0f), lr.pos.m_Y,
                                           lr.pos.m_Z + mouth.m_Z * (lr.size.m_Z + 55.0f));
@@ -12797,7 +14862,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("flytrick") != std::string::npos)
             {
                 static float s_ftT = 0.0f, s_ftLog = 0.0f;
@@ -12868,7 +14932,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_ftT >= 1.0f && s_ftT < 1.15f) pad.buttons |= SCE_CTRL_CIRCLE;
                     const VehicleState& fv = g_vehicles[(size_t)s_ftVeh];
                     const Vector3& pp = placed[fv.placedIndex].position;
-
                     const float bank = atan2f(Vec3Dot(fv.flyR, Vector3(0, 1, 0)), Vec3Dot(fv.flyU, Vector3(0, 1, 0)));
                     float db = bank - s_ftPrevBank;
                     while (db > 3.14159265f) db -= 6.2831853f;
@@ -12891,7 +14954,6 @@ template <class C> static void AutotestPhase(C& c)
                                     g_flyTrickOldDbg ? "OLD" : "retail");
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("flyflip") != std::string::npos)
             {
                 static const char* kDirName[6] = { "FLIP_DOWN (nose down, turn-around)", "FLIP_UP (nose up)", "SIDE_ROLL right", "SIDE_ROLL left", "DOUBLE TAP + nose-down stick", "ROLL_STICK (no trick)" };
@@ -12899,7 +14961,6 @@ template <class C> static void AutotestPhase(C& c)
                 static int s_ffStep = 0, s_ffVeh = -1;
                 static float s_ffPrevBank = 0.0f, s_ffBankUn = 0.0f, s_ffMinE = 0.0f, s_ffMaxPitch = -9.0f, s_ffMinPitch = 9.0f;
                 static float s_ffPitchStart = 0.0f;
-
                 static std::string s_ffSel;
                 static bool s_ffSelRead = false;
                 if (!s_ffSelRead)
@@ -12948,13 +15009,11 @@ template <class C> static void AutotestPhase(C& c)
                         {
                             const LandingRegionInfo& lr = g_landingRegions[0];
                             const Vector3 mouth = QuatRotateVector(lr.rot, Vector3(0, 0, 1));
-
                             pi.position = Vector3(lr.pos.m_X + mouth.m_X * (lr.size.m_Z + 400.0f), lr.pos.m_Y,
                                                   lr.pos.m_Z + mouth.m_Z * (lr.size.m_Z + 400.0f));
                             fv.flyF = V3Norm(Vector3(-mouth.m_Z, 0.0f, mouth.m_X));
                             if (!s_ffSel.empty() || s_autoScript.find("vehcamrig") != std::string::npos)
                             {
-
                                 pi.position = Vector3(lr.pos.m_X + mouth.m_X * (lr.size.m_Z + 1200.0f), lr.pos.m_Y + 300.0f,
                                                       lr.pos.m_Z + mouth.m_Z * (lr.size.m_Z + 1200.0f));
                                 fv.flyF = V3Norm(Vector3(mouth.m_X, 0.0f, mouth.m_Z));
@@ -13004,13 +15063,10 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_ffStep >= 1 && s_ffStep <= (s_autoScript.find("vehcamrig") != std::string::npos ? 9 : 6) && s_ffVeh >= 0)
                 {
-
                     static const int kVcSeq[9] = { 3, 2, 1, 0, 3, 3, 3, 3, 3 };
                     const int dir = (s_autoScript.find("vehcamrig") != std::string::npos) ? kVcSeq[s_ffStep - 1] : s_ffStep - 1;
-
                     if (s_ffStepT <= deltaSec * 1.5f && s_ffStep <= 5 && s_autoScript.find("vehcamrig") != std::string::npos)
                     {
-
                         static Vector3 s_ffHome, s_ffHomeF; static bool s_ffHomeSet = false;
                         VehicleState& hv = g_vehicles[(size_t)s_ffVeh];
                         PlacedInstance& hpi = placed[hv.placedIndex];
@@ -13032,24 +15088,20 @@ template <class C> static void AutotestPhase(C& c)
                     pad.ry = 0;
                     pad.rx = 128;
                     pad.ly = 128; pad.lx = 128;
-
                     const bool ffVcRig = s_autoScript.find("vehcamrig") != std::string::npos;
                     const float ffT = s_ffStepT + ((ffVcRig && s_ffStep >= 6) ? 2.4f : 0.0f);
                     const bool ffStick = (ffT >= 3.40f && ffT < 3.60f);
-
                     if (dir == 5) { if (ffT >= 1.00f && ffT < 2.50f) pad.rx = 255; }
                     else if (dir == 0) { if (ffStick) pad.ly = 0; }
                     else if (dir == 1) { if (ffStick) pad.ly = 255; }
                     else if (dir == 2) { if (ffStick) pad.lx = 255; }
                     else if (dir == 3) { if (ffStick) pad.lx = 0; }
                     else if (dir == 4) { if (ffStick) pad.ly = 0; }
-
                     if (dir == 4) { if ((ffT >= 3.00f && ffT < 3.08f) || (ffT >= 3.20f && ffT < 3.28f))
                                         pad.buttons |= SCE_CTRL_CIRCLE; }
                     else if (dir != 5 && ffT >= 3.00f && ffT < 3.10f) pad.buttons |= SCE_CTRL_CIRCLE;
                     g_vehicles[(size_t)s_ffVeh].hitPoints = 1.0e9f;
                     const VehicleState& fv = g_vehicles[(size_t)s_ffVeh];
-
                     const Vector4 ffq = placed[fv.placedIndex].rotation;
                     const Vector3 ffR0 = QuatRotateVector(ffq, Vector3(1, 0, 0)), ffU = QuatRotateVector(ffq, Vector3(0, 1, 0)), ffN0 = QuatRotateVector(ffq, Vector3(0, 0, 1));
                     const bool ffOld = g_flyTrickFrameOldDbg;
@@ -13062,7 +15114,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (s_fcl2 >= 0.1f)
                         {
                             s_fcl2 = 0.0f;
-
                             checkpointf("FLYCAMROLL %s t %.2f: frame heading %+.1f deg, frame bank %+.1f deg | drawn bank %+.1f deg, drawn nose %+.1f deg, drawn U.y %+.2f | camera roll %+.1f deg | mRoll %+.0f deg | eye %.1f m, hull dpx %+.0f | cam i %+.2f d %.2f di %.2f yaw %+.1f pitch %+.1f roll %+.1f",
                                         kDirName[dir], ffT, fv.yaw * 57.29578f,
                                         atan2f(Vec3Dot(fv.flyR, Vector3(0, 1, 0)), Vec3Dot(fv.flyU, Vector3(0, 1, 0))) * 57.29578f,
@@ -13151,7 +15202,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_fiVeh = best;
                         soldier.position = placed[fv.placedIndex].position; soldier.dying = false;
                         const LandingRegionInfo& lr = g_landingRegions[(size_t)s_fiRegion];
-
                         const bool xLong = lr.size.m_X >= lr.size.m_Z;
                         const Vector3 ax = QuatRotateVector(lr.rot, Vector3(xLong ? 1.0f : 0.0f, 0.0f, xLong ? 0.0f : 1.0f));
                         const float half = fmaxf(lr.size.m_X, lr.size.m_Z);
@@ -13206,7 +15256,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("laatland") != std::string::npos)
             {
                 static float s_llT = 0.0f, s_llLog = 0.0f, s_llBestY = 0.0f, s_llBestF = 0.0f;
@@ -13259,7 +15308,6 @@ template <class C> static void AutotestPhase(C& c)
                             checkpointf("LAATSEAT scan hull y %.2f (region mid %+.1f m): factor %.4f", lr.pos.m_Y + dy, dy, f);
                         }
                         checkpointf("LAATSEAT BEST: factor %.4f at hull y %.2f - retail's landing gate needs > 0.99", s_llBestF, s_llBestY);
-
                         PlacedInstance& pi = placed[fv.placedIndex];
                         pi.position = Vector3(lr.pos.m_X, s_llBestY, lr.pos.m_Z);
                         fv.flyState = 2; fv.flyFrac = 1.0f; fv.flyBasisOk = true; fv.flying = true;
@@ -13270,7 +15318,6 @@ template <class C> static void AutotestPhase(C& c)
                         pi.rotation = QuatFromRows(fv.flyR, fv.flyU, fv.flyF);
                         checkpointf("LAATSEAT setup: player in #%d \"%s\" (team %d), FLYING at (%.1f,%.1f,%.1f) inside \"%s\"",
                                     best, fv.cls.c_str(), fv.team, pi.position.m_X, pi.position.m_Y, pi.position.m_Z, lr.name.c_str());
-
                         if (s_autoScript.find("landexit") != std::string::npos)
                         {
                             auto gdit = g_vehicleClassDefs.find(fv.cls);
@@ -13323,6 +15370,222 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("rdspaceveh") != std::string::npos)
+            {
+                const bool rsvLand = s_autoScript.find("rdspaceveh=land") != std::string::npos;
+                const bool rsvTurret = s_autoScript.find("rdspaceveh=turret") != std::string::npos || s_autoScript.find("rdspaceveh=ywing") != std::string::npos ||
+                                       s_autoScript.find("rdspaceveh=flyer") != std::string::npos;
+                static float s_rsT = 0.0f, s_rsLog = 0.0f; static int s_rsStep = 0, s_rsVeh = -1, s_rsRegion = -1;
+                static float s_rsYaw0 = 0.0f;
+                s_rsT += deltaSec;
+                if (s_rsStep == 0 && s_rsT >= 2.0f)
+                {
+                    if (rsvTurret)
+                    {
+                        int pick = -1;
+                        const bool rsvYwing = s_autoScript.find("rdspaceveh=ywing") != std::string::npos;
+                        const bool rsvAnyFlyer = s_autoScript.find("rdspaceveh=flyer") != std::string::npos;
+                        int wantSeat = 1;
+                        { const size_t at2 = s_autoScript.find("seat@");
+                          if (at2 != std::string::npos) wantSeat = atoi(s_autoScript.c_str() + at2 + 5); }
+                        if (rsvYwing)
+                            for (size_t vi = 0; vi < g_vehicles.size() && pick < 0; ++vi)
+                            {
+                                const VehicleState& v = g_vehicles[vi];
+                                if (!v.alive || v.placedIndex >= placed.size() || v.cls.find("ywing") == std::string::npos) continue;
+                                auto dit = g_vehicleClassDefs.find(v.cls);
+                                if (dit == g_vehicleClassDefs.end() || dit->second.gunSeats.empty()) continue;
+                                pick = (int)vi;
+                            }
+                        for (int pass = 0; pass < 2 && pick < 0 && !rsvAnyFlyer; ++pass)
+                        for (size_t vi = 0; vi < g_vehicles.size() && pick < 0; ++vi)
+                        {
+                            const VehicleState& v = g_vehicles[vi];
+                            if (!v.alive || v.placedIndex >= placed.size() || strncmp(v.cls.c_str(), "tur_bldg_spa_", 13) != 0) continue;
+                            const bool silent = v.cls.find("chaingun") != std::string::npos || v.cls.find("cannon") != std::string::npos;
+                            if (pass == 0 && !silent) continue;
+                            auto dit = g_vehicleClassDefs.find(v.cls);
+                            if (dit == g_vehicleClassDefs.end() || dit->second.gunSeats.empty()) continue;
+                            pick = (int)vi;
+                        }
+                        if (pick < 0)
+                            for (size_t vi = 0; vi < g_vehicles.size() && pick < 0; ++vi)
+                            {
+                                const VehicleState& v = g_vehicles[vi];
+                                if (!v.alive || v.team != soldier.team || v.placedIndex >= placed.size()) continue;
+                                auto dit = g_vehicleClassDefs.find(v.cls);
+                                if (dit == g_vehicleClassDefs.end() || !dit->second.IsFlyer() || dit->second.gunSeats.size() < (size_t)wantSeat) continue;
+                                pick = (int)vi;
+                            }
+                        if (pick < 0) { checkpointf("RDSPACEVEH turret: NO tur_bldg_spa_* hull gun on this map"); s_rsStep = 9; }
+                        else
+                        {
+                            VehicleState& fv = g_vehicles[(size_t)pick];
+                            if (fv.pilot >= 0 && (size_t)fv.pilot < g_aiUnits.size())
+                            {
+                                AIUnitState& oau = g_aiUnits[(size_t)fv.pilot];
+                                oau.vehicle = -1; oau.vehicleThinkSec = 15.0f; oau.vehPath.clear();
+                                if (oau.placedIndex < placed.size()) placed[oau.placedIndex].inVehicle = false;
+                            }
+                            fv.pilot = -2; fv.awake = true; g_playerVehicle = pick; g_playerSeat = wantSeat; s_rsVeh = pick;
+                            soldier.position = placed[fv.placedIndex].position; soldier.dying = false;
+                            checkpointf("RDSPACEVEH turret setup: player in #%d \"%s\" gun seat %d at (%.1f,%.1f,%.1f)",
+                                        pick, fv.cls.c_str(), wantSeat, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
+                            s_rsStep = 1; s_rsT = 0.0f;
+                        }
+                    }
+                    else
+                    {
+                    int best = -1; float bd = 1e30f;
+                    for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                    {
+                        const VehicleState& v = g_vehicles[vi];
+                        auto dit = g_vehicleClassDefs.find(v.cls);
+                        if (!v.alive || dit == g_vehicleClassDefs.end() || !dit->second.IsFlyer()) continue;
+                        if (v.team != soldier.team || v.placedIndex >= placed.size()) continue;
+                        const Vector3& vp = placed[v.placedIndex].position;
+                        const float dd = fabsf(vp.m_X - soldier.position.m_X) + fabsf(vp.m_Z - soldier.position.m_Z);
+                        if (dd < bd) { bd = dd; best = (int)vi; }
+                    }
+                    if (best < 0) { checkpointf("RDSPACEVEH: NO friendly flyer on this map - nothing to fly"); s_rsStep = 9; }
+                    else
+                    {
+                        VehicleState& fv = g_vehicles[(size_t)best];
+                        if (fv.pilot >= 0 && (size_t)fv.pilot < g_aiUnits.size())
+                        {
+                            AIUnitState& oau = g_aiUnits[(size_t)fv.pilot];
+                            oau.vehicle = -1; oau.vehicleThinkSec = 15.0f; oau.vehPath.clear();
+                            if (oau.placedIndex < placed.size()) placed[oau.placedIndex].inVehicle = false;
+                        }
+                        fv.pilot = -2; fv.awake = true; g_playerVehicle = best; g_playerSeat = 0; s_rsVeh = best;
+                        soldier.position = placed[fv.placedIndex].position; soldier.dying = false;
+                        if (rsvLand)
+                        {
+                            for (size_t k = 0; k < g_landingRegions.size(); ++k)
+                            {
+                                const std::string n = LowerStr(g_landingRegions[k].name);
+                                if ((soldier.team == 1 && n.find("rep") != std::string::npos) ||
+                                    (soldier.team == 2 && n.find("cis") != std::string::npos)) { s_rsRegion = (int)k; break; }
+                            }
+                            if (s_rsRegion < 0) { checkpointf("RDSPACEVEH land: NO own landing region - refusing to place the test"); s_rsStep = 9; }
+                            else
+                            {
+                                const LandingRegionInfo& lr = g_landingRegions[(size_t)s_rsRegion];
+                                const Vector3 mouth = QuatRotateVector(lr.rot, Vector3(0.0f, 0.0f, 1.0f));
+                                PlacedInstance& pi = placed[fv.placedIndex];
+                                pi.position = Vector3(lr.pos.m_X + mouth.m_X * (lr.size.m_Z + 300.0f), lr.pos.m_Y + 120.0f,
+                                                      lr.pos.m_Z + mouth.m_Z * (lr.size.m_Z + 300.0f));
+                                fv.flyState = 2; fv.flyFrac = 1.0f; fv.flyBasisOk = true; fv.flying = true;
+                                fv.flyF = Vector3(-mouth.m_X, 0.0f, -mouth.m_Z);
+                                fv.flyU = Vector3(0, 1, 0); fv.flyR = V3Norm(Vec3Cross(fv.flyU, fv.flyF));
+                                fv.flyVel = Vector3(0, 0, 0); fv.flyW = Vector3(0, 0, 0); fv.flyCmdSpeed = 0.0f;
+                                fv.flyTiltP = fv.flyTiltR = 0.0f;
+                                pi.rotation = QuatFromRows(fv.flyR, fv.flyU, fv.flyF);
+                                s_rsYaw0 = fv.yaw;
+                                checkpointf("RDSPACEVEH land setup: player in #%d \"%s\" (team %d), FLYING 300 m outboard of \"%s\" at (%.1f,%.1f,%.1f), factor %.2f",
+                                            best, fv.cls.c_str(), fv.team, lr.name.c_str(), pi.position.m_X, pi.position.m_Y, pi.position.m_Z,
+                                            LandingRegionFactor(pi.position, 0.01f, nullptr));
+                            }
+                        }
+                        else
+                        {
+                            Vector3& pp = placed[fv.placedIndex].position;
+                            fv.flyState = 0; fv.flyFrac = 0.0f; fv.flyBasisOk = true; fv.flying = false;
+                            fv.flyVel = Vector3(0, 0, 0); fv.flyW = Vector3(0, 0, 0); fv.flySpeed = 0.0f; fv.flyCmdSpeed = 0.0f;
+                            s_rsYaw0 = fv.yaw;
+                            checkpointf("RDSPACEVEH parked setup: player in #%d \"%s\" (team %d), PARKED (flyState 0) at (%.1f,%.1f,%.1f) yaw %.1f",
+                                        best, fv.cls.c_str(), fv.team, pp.m_X, pp.m_Y, pp.m_Z, fv.yaw * 57.29578f);
+                        }
+                        s_rsStep = 1; s_rsT = 0.0f;
+                    }
+                    }
+                }
+                else if (s_rsStep == 1 && s_rsVeh >= 0)
+                {
+                    VehicleState& fv = g_vehicles[(size_t)s_rsVeh];
+                    if (rsvTurret)
+                    {
+                        if (s_rsT >= 1.0f && s_rsT < 2.5f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                        s_rsLog += deltaSec;
+                        if (s_rsLog >= 0.5f)
+                        {
+                            s_rsLog = 0.0f;
+                            checkpointf("RDSPACEVEH turret t %.2f: playerVehicle %d seat %d awake %d | gun yaw %.2f pitch %.2f",
+                                        s_rsT, g_playerVehicle, g_playerSeat, (int)fv.awake, fv.gunYaw[0], fv.gunPitch[0]);
+                        }
+                        if (s_rsT > 4.0f)
+                        {
+                            checkpointf("RDSPACEVEH turret RESULT: %d shot(s) through \"%s\" in 1.5 s of held Fire", g_turretShots[(size_t)s_rsVeh], fv.cls.c_str());
+                            s_rsStep = 3;
+                        }
+                    }
+                    else if (rsvLand)
+                    {
+                        if (s_rsT >= 1.0f && s_rsT < 1.2f) { pad.buttons |= SCE_CTRL_CROSS; g_flyerTakeoffLand = true; }
+                        s_rsLog += deltaSec;
+                        if (s_rsLog >= 0.5f)
+                        {
+                            s_rsLog = 0.0f;
+                            const Vector3& pp = placed[fv.placedIndex].position;
+                            checkpointf("RDSPACEVEH land t %.2f: flyState %d (%s) | hull y %.1f | factor %.3f | speed %.1f",
+                                        s_rsT, fv.flyState, fv.flyState == 2 ? "FLYING" : fv.flyState == 3 ? "LANDING(sinking)" : fv.flyState == 0 ? "LANDED" : "other",
+                                        pp.m_Y, fv.flyLandFactor, fv.flySpeed);
+                        }
+                        if (s_rsT > 10.0f)
+                        {
+                            const Vector3& pp = placed[fv.placedIndex].position;
+                            checkpointf("RDSPACEVEH land RESULT (open space): flyState %d, y %.1f (placed at %.1f) after 9 s - %s",
+                                        fv.flyState, pp.m_Y, pp.m_Y, fv.flyState == 3 ? "the sink started" : "REFUSED / never entered LANDING");
+                            const LandingRegionInfo& lr = g_landingRegions[(size_t)s_rsRegion];
+                            placed[fv.placedIndex].position = lr.pos;
+                            fv.flyState = 2; fv.flyFrac = 1.0f; fv.flyVel = Vector3(0, 0, 0); fv.flyW = Vector3(0, 0, 0);
+                            placed[fv.placedIndex].rotation = QuatFromRows(fv.flyR, fv.flyU, fv.flyF);
+                            s_rsT = 0.0f; s_rsStep = 2;
+                            checkpointf("RDSPACEVEH land: second half inside \"%s\" centre, FLYING, Cross at +1 s", lr.name.c_str());
+                        }
+                    }
+                    else
+                    {
+                        if (s_rsT >= 0.5f && s_rsT < 4.0f) pad.rx = 255;
+                        else if (s_rsT >= 4.0f && s_rsT < 7.5f) { pad.rx = 255; pad.ry = 0; }
+                        s_rsLog += deltaSec;
+                        if (s_rsLog >= 0.5f)
+                        {
+                            s_rsLog = 0.0f;
+                            const Vector3& pp = placed[fv.placedIndex].position;
+                            checkpointf("RDSPACEVEH parked t %.2f: flyState %d (%s) | yaw %.2f deg (start %.2f, drift %+.2f) | thr stick %u | pos (%.2f,%.2f,%.2f)",
+                                        s_rsT, fv.flyState, fv.flyState == 0 ? "PARKED" : fv.flyState == 1 ? "TAKEOFF" : "moving",
+                                        fv.yaw * 57.29578f, s_rsYaw0 * 57.29578f,
+                                        AngleDiff(s_rsYaw0, fv.yaw) * 57.29578f, (unsigned)pad.ry, pp.m_X, pp.m_Y, pp.m_Z);
+                        }
+                        if (s_rsT > 8.0f)
+                        {
+                            checkpointf("RDSPACEVEH parked RESULT: flyState %d after 4 s of turn-only and 3.5 s of throttle+turn (yaw drift %+.2f deg)",
+                                        fv.flyState, AngleDiff(s_rsYaw0, fv.yaw) * 57.29578f);
+                            s_rsStep = 3;
+                        }
+                    }
+                }
+                else if (s_rsStep == 2 && s_rsVeh >= 0)
+                {
+                    VehicleState& fv = g_vehicles[(size_t)s_rsVeh];
+                    if (s_rsT >= 1.0f && s_rsT < 1.2f) { pad.buttons |= SCE_CTRL_CROSS; g_flyerTakeoffLand = true; }
+                    s_rsLog += deltaSec;
+                    if (s_rsLog >= 0.5f)
+                    {
+                        s_rsLog = 0.0f;
+                        const Vector3& pp = placed[fv.placedIndex].position;
+                        checkpointf("RDSPACEVEH land (inside) t %.2f: flyState %d | y %.1f | factor %.3f",
+                                    s_rsT, fv.flyState, pp.m_Y, fv.flyLandFactor);
+                    }
+                    if (s_rsT > 8.0f)
+                    {
+                        checkpointf("RDSPACEVEH land RESULT (inside the region): flyState %d after 7 s (%s)", fv.flyState,
+                                    fv.flyState == 3 || fv.flyState == 0 ? "landing allowed" : "NOT allowed (the gate is too strict)");
+                        s_rsStep = 3;
+                    }
+                }
+            }
 
             static Vector4 s_gcRot0(0.0f, 0.0f, 0.0f, 1.0f); static bool s_gcHaveRot = false;
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("guncamsweep") != std::string::npos)
@@ -13360,7 +15623,6 @@ template <class C> static void AutotestPhase(C& c)
                     VehicleState& fv = g_vehicles[(size_t)s_gsVeh];
                     placed[fv.placedIndex].position = s_gsPos;
                     fv.flyVel = Vector3(0, 0, 0); fv.flySpeed = 0.0f; fv.flyCmdSpeed = 0.0f; fv.flyState = 0;
-
                     {
                         const float p = s_gsSeatT; Vector4 q(0.0f, 0.0f, 0.0f, 1.0f);
                         if (p < 20.0f) { const float a = (p / 20.0f) * 3.14159265f; q = Vector4(0.0f, sinf(a), 0.0f, cosf(a)); }
@@ -13396,7 +15658,6 @@ template <class C> static void AutotestPhase(C& c)
                             oau.vehicle = -1; oau.vehicleThinkSec = 15.0f; oau.vehPath.clear();
                             if (oau.placedIndex < placed.size()) placed[oau.placedIndex].inVehicle = false;
                         }
-
                         fv.pilot = -2; fv.awake = true; fv.flying = false; fv.flyState = 0; fv.flyFrac = 0.0f;
                         fv.flyVel = Vector3(0, 0, 0); fv.flyW = Vector3(0, 0, 0); fv.flySpeed = 0.0f; fv.flyCmdSpeed = 0.0f;
                         auto cdit = g_vehicleClassDefs.find(fv.cls);
@@ -13430,7 +15691,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("vehcamseat") != std::string::npos)
             {
                 static float s_vsT = 0.0f, s_vsSeatT = 0.0f; static int s_vsVeh = -1, s_vsStep = 0;
@@ -13471,7 +15731,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("laatseats") != std::string::npos)
             {
                 static float s_lsT = 0.0f, s_lsP = 0.0f;
@@ -13539,14 +15798,12 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_lsStep == 1 && s_lsVeh >= 0)
                 {
                     VehicleState& fv = g_vehicles[(size_t)s_lsVeh];
-
                     placed[fv.placedIndex].position = s_lsPos;
                     fv.flyVel = Vector3(0, 0, 0); fv.flySpeed = 0.0f; fv.flyCmdSpeed = 0.0f;
                     fv.flyF = GetForward(fv.yaw, fv.aimPitch); fv.flyU = Vector3(0, 1, 0);
                     fv.flyR = V3Norm(Vec3Cross(fv.flyU, fv.flyF));
                     placed[fv.placedIndex].rotation = QuatFromRows(fv.flyR, fv.flyU, fv.flyF);
                     s_lsP += deltaSec;
-
                     if (s_lsSeat > 0 && s_lsP >= 0.0f && s_lsP < 0.07f)
                         pad.buttons |= (g_seatKeyOldDbg ? SCE_CTRL_CIRCLE : SCE_CTRL_RIGHT);
                     if (s_lsP >= 0.9f && s_lsP < 2.1f) pad.buttons |= SCE_CTRL_RTRIGGER;
@@ -13573,14 +15830,171 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
+            if (s_autoState >= 1 && s_autoScript.find("seatpauserig") != std::string::npos)
+            {
+                static float s_spT = 0.0f, s_spP = 0.0f;
+                static int s_spStep = 0, s_spSeatBefore = 0;
+                static int s_spPausedMoves = 0, s_spLiveMoves = 0, s_spLiveBeforePause = 0;
+                static bool s_spAfterResumeMoved = false;
+                static int s_spLoggedStep = -1;
+                static Vector3 s_spPos;
+                s_spT += deltaSec;
+                auto spFlush = [&]() {
+                    if (!g_pendingCheckpoints.empty()) { checkpointBatch(g_pendingCheckpoints); g_pendingCheckpoints.clear(); }
+                };
+                if (s_spStep != s_spLoggedStep) { s_spLoggedStep = s_spStep; checkpointf("SEATPAUSE step %d at t=%.2f (paused=%d)", s_spStep, s_spT, (int)UiPausesGame()); spFlush(); }
+                auto spBeat = [&](float t) { return s_spP - deltaSec < t && s_spP >= t; };
+                if (s_spStep == 0)
+                {
+                    if (s_spT >= 3.0f && !UiIsActive() && !soldier.dying && g_aiClock > 3.0f)
+                    {
+                        int best = -1;
+                        for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                        {
+                            const VehicleState& vv = g_vehicles[vi];
+                            if (!vv.alive || vv.cls != "rep_fly_gunship_sc" || vv.placedIndex >= placed.size()) continue;
+                            best = (int)vi; break;
+                        }
+                        if (best < 0) { spFlush(); checkpointf("SEATPAUSE setup: NO rep_fly_gunship_sc on the map"); s_spStep = 9; }
+                        else
+                        {
+                            VehicleState& fv = g_vehicles[(size_t)best];
+                            if (fv.pilot >= 0 && (size_t)fv.pilot < g_aiUnits.size())
+                            {
+                                AIUnitState& oau = g_aiUnits[(size_t)fv.pilot];
+                                oau.vehicle = -1; oau.vehicleThinkSec = 15.0f; oau.vehPath.clear();
+                                if (oau.placedIndex < placed.size()) placed[oau.placedIndex].inVehicle = false;
+                            }
+                            fv.pilot = -2; fv.awake = true; fv.flying = true; fv.flyState = 2; fv.flyFrac = 1.0f;
+                            fv.flyBasisOk = true; fv.yaw = 0.0f; fv.aimPitch = 0.0f;
+                            fv.flyF = GetForward(0.0f, 0.0f); fv.flyU = Vector3(0, 1, 0);
+                            fv.flyR = V3Norm(Vec3Cross(fv.flyU, fv.flyF));
+                            fv.flyVel = Vector3(0, 0, 0); fv.flyW = Vector3(0, 0, 0); fv.flyCmdSpeed = 0.0f; fv.flySpeed = 0.0f;
+                            s_spPos = Vector3(0.0f, 300.0f, 0.0f);
+                            placed[fv.placedIndex].position = s_spPos;
+                            placed[fv.placedIndex].rotation = QuatFromRows(fv.flyR, fv.flyU, fv.flyF);
+                            auto cdit = g_vehicleClassDefs.find(fv.cls);
+                            if (cdit != g_vehicleClassDefs.end()) fv.hitPoints = cdit->second.maxHealth;
+                            const int nSeats = (cdit != g_vehicleClassDefs.end()) ? 1 + (int)std::min(cdit->second.gunSeats.size(), (size_t)MAX_GUN_SEATS) : 1;
+                            g_playerVehicle = best; g_playerSeat = 0;
+                            soldier.position = s_spPos; soldier.dying = false;
+                            spFlush();
+                            checkpointf("SEATPAUSE setup: player in #%d \"%s\" seat 0 of %d, fixed pose (%.1f,%.1f,%.1f) | key %s | rule %s",
+                                        best, fv.cls.c_str(), nSeats, s_spPos.m_X, s_spPos.m_Y, s_spPos.m_Z,
+                                        g_seatKeyOldDbg ? "Circle (seatkeyold)" : "D-pad right/left",
+                                        g_seatPauseOldDbg ? "seatpauseold (buttons act while paused)" : "paused input swallowed");
+                            spFlush();
+                            s_spStep = 1; s_spP = 0.0f; s_spT = 0.0f;
+                        }
+                    }
+                }
+                else if (s_spStep == 1)
+                {
+                    s_spP += deltaSec;
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const float t = 0.5f + 0.7f * (float)k;
+                        if (spBeat(t)) { pad.buttons |= SCE_CTRL_RIGHT; s_spSeatBefore = g_playerSeat; }
+                        if (spBeat(t + 0.12f))
+                        {
+                            if (g_playerSeat != s_spSeatBefore) ++s_spLiveMoves;
+                            spFlush();
+                            checkpointf("SEATPAUSE unpaused #%d (paused=%d): D-pad RIGHT, seat %d -> %d%s",
+                                        k + 1, (int)UiPausesGame(), s_spSeatBefore, g_playerSeat,
+                                        g_playerSeat != s_spSeatBefore ? "" : " (NO CHANGE)");
+                            spFlush();
+                        }
+                    }
+                    if (s_spP >= 2.4f) { s_spStep = 2; s_spP = 0.0f; s_spLiveBeforePause = s_spLiveMoves; }
+                }
+                else if (s_spStep == 2)
+                {
+                    s_spP += deltaSec;
+                    if (spBeat(0.2f)) pad.buttons |= SCE_CTRL_START;
+                    if (spBeat(0.9f))
+                    {
+                        spFlush();
+                        checkpointf("SEATPAUSE pause open: UiPausesGame=%d depth=%u seat=%d",
+                                    (int)UiPausesGame(), (unsigned)g_uiStack.size(), g_playerSeat);
+                        spFlush();
+                        g_shotRequest = "seatpause_paused";
+                        s_spStep = 3; s_spP = 0.0f;
+                    }
+                }
+                else if (s_spStep == 3)
+                {
+                    g_pauseAllHoldPress = UiPausesGame();
+                    s_spP += deltaSec;
+                    for (int k = 0; k < 20; ++k)
+                    {
+                        const float t = 0.3f + 0.35f * (float)k;
+                        if (spBeat(t)) { pad.buttons |= (k < 10) ? SCE_CTRL_RIGHT : SCE_CTRL_LEFT; s_spSeatBefore = g_playerSeat; }
+                        if (spBeat(t + 0.15f))
+                        {
+                            const bool moved = g_playerSeat != s_spSeatBefore;
+                            if (moved) ++s_spPausedMoves;
+                            spFlush();
+                            checkpointf("SEATPAUSE paused #%d (paused=%d): D-pad %s, seat %d -> %d%s",
+                                        k + 1, (int)UiPausesGame(), k < 10 ? "RIGHT" : "LEFT", s_spSeatBefore, g_playerSeat,
+                                        moved ? " *** MOVED WHILE PAUSED" : "");
+                            spFlush();
+                        }
+                    }
+                    if (s_spP >= 7.8f) { s_spStep = 4; s_spP = 0.0f; }
+                }
+                else if (s_spStep == 4)
+                {
+                    s_spP += deltaSec;
+                    if (spBeat(0.3f)) pad.buttons |= SCE_CTRL_CROSS;
+                    if (!UiPausesGame() || s_spP >= 3.0f)
+                    {
+                        spFlush();
+                        checkpointf("SEATPAUSE resumed: UiPausesGame=%d depth=%u seat=%d at %.2f s after the Cross",
+                                    (int)UiPausesGame(), (unsigned)g_uiStack.size(), g_playerSeat, s_spP);
+                        spFlush();
+                        g_shotRequest = "seatpause_after";
+                        g_pauseAllHoldPress = false;
+                        s_spStep = 5; s_spP = 0.0f;
+                        s_spSeatBefore = g_playerSeat;
+                    }
+                }
+                else if (s_spStep == 5)
+                {
+                    s_spP += deltaSec;
+                    if (spBeat(0.5f)) pad.buttons |= SCE_CTRL_RIGHT;
+                    if (spBeat(0.8f))
+                    {
+                        s_spAfterResumeMoved = g_playerSeat != s_spSeatBefore;
+                        if (s_spAfterResumeMoved) ++s_spLiveMoves;
+                        spFlush();
+                        checkpointf("SEATPAUSE after resume #1 (paused=%d): D-pad RIGHT, seat %d -> %d%s",
+                                    (int)UiPausesGame(), s_spSeatBefore, g_playerSeat,
+                                    s_spAfterResumeMoved ? "" : " (NO CHANGE)");
+                        spFlush();
+                        s_spStep = 6; s_spP = 0.0f;
+                    }
+                }
+                else if (s_spStep == 6)
+                {
+                    s_spP += deltaSec;
+                    if (s_spP >= 0.3f)
+                    {
+                        spFlush();
+                        checkpointf("SEATPAUSE RESULT: unpaused presses before the pause changed the seat %d of 3; after Resume %s; paused presses changed it %d of 20%s",
+                                    s_spLiveBeforePause, s_spAfterResumeMoved ? "yes" : "NO",
+                                    s_spPausedMoves,
+                                    s_spPausedMoves == 0 ? " (retail: none)" : " *** the pause leaks input");
+                        spFlush();
+                        s_spStep = 9;
+                    }
+                }
+            }
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("ball_rig") != std::string::npos)
             {
                 static float s_lbT = 0.0f, s_lbP = 0.0f;
                 static int s_lbStep = 0, s_lbVeh = -1, s_lbTgt = -1, s_lbPass = 0;
                 static Vector3 s_lbPos, s_lbTgtPos;
                 static float s_lbYaw = 0.0f, s_lbHp0 = 0.0f;
-
                 auto lbTargetHp = [&](float& mx) -> float {
                     if (s_lbTgt < 0) return -1.0f;
                     const int ci = CriticalSystemByName(placed[(size_t)s_lbTgt].instName);
@@ -13622,7 +16036,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (placed[(size_t)s_lbTgt].modelIndex < uniqueModels.size())
                             s_lbTgtPos.m_Y += uniqueModels[placed[(size_t)s_lbTgt].modelIndex].boundCenter.m_Y;
                         s_lbPos = Vector3(s_lbTgtPos.m_X, s_lbTgtPos.m_Y, s_lbTgtPos.m_Z + 450.0f);
-
                         s_lbYaw = atan2f(-(s_lbTgtPos.m_X - s_lbPos.m_X), -(s_lbTgtPos.m_Z - s_lbPos.m_Z));
                         fv.yaw = s_lbYaw;
                         placed[fv.placedIndex].position = s_lbPos;
@@ -13698,7 +16111,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_lbStep == 2 && s_lbVeh >= 0)
                 {
-
                     VehicleState& fv = g_vehicles[(size_t)s_lbVeh];
                     placed[fv.placedIndex].position = s_lbPos;
                     s_lbP += deltaSec;
@@ -13714,7 +16126,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_lbP >= 2.2f) s_lbStep = 3;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("ballgunner") != std::string::npos)
             {
                 static float s_bgT = 0.0f, s_bgP = 0.0f, s_bgWait = 0.0f;
@@ -13800,12 +16211,9 @@ template <class C> static void AutotestPhase(C& c)
                     VehicleState& fv = g_vehicles[(size_t)s_bgVeh];
                     fv.flyVel = Vector3(0, 0, 0); fv.flySpeed = 0.0f; fv.flyCmdSpeed = 0.0f; fv.flyW = Vector3(0, 0, 0);
                     s_bgP += deltaSec;
-
                     g_playerSeat = s_bgSeat + 1;
-
                     if (s_bgP >= 0.5f && s_bgP < 5.5f) pad.rx = (uint8_t)((s_bgP - 0.5f) / 5.0f * 255.0f);
                     if (s_bgP >= 5.5f && s_bgP < 10.5f) pad.ry = (uint8_t)((s_bgP - 5.5f) / 5.0f * 255.0f);
-
                     if (s_bgSeat == 1)
                     {
                         if (s_bgP >= 0.4f && s_bgP - deltaSec < 0.4f && g_shotRequest.empty()) { g_shotRequest = "ballgunnerrest"; checkpointf("BALLGUNNER SHOTS: seat 2 at rest (ballgunnerrest), then swept (ballgunnerturn)"); }
@@ -13821,7 +16229,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("vehweap") != std::string::npos)
             {
                 static float s_vwT = 0.0f, s_vwP = 0.0f;
@@ -13841,7 +16248,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (e == std::string::npos) e = s_autoScript.size();
                         s_vwCls = s_autoScript.substr(b, e - b);
                     }
-
                     const size_t qh = s_autoScript.find("vehweaphold=");
                     if (qh != std::string::npos)
                     {
@@ -13884,7 +16290,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("VEHWEAP setup: player in #%d \"%s\" (%d seat(s)) fixed at (%.1f,%.1f,%.1f) %s",
                                     best, fv.cls.c_str(), s_vwN, s_vwPos.m_X, s_vwPos.m_Y, s_vwPos.m_Z,
                                     isFlyer ? "FLYING" : "on the ground");
-
                         if (cdit != g_vehicleClassDefs.end())
                         {
                             for (int s2 = 0; s2 < 2 + MAX_GUN_SEATS; ++s2)
@@ -13908,14 +16313,12 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_vwStep == 1 && s_vwVeh >= 0)
                 {
                     VehicleState& fv = g_vehicles[(size_t)s_vwVeh];
-
                     placed[fv.placedIndex].position = s_vwPos;
                     fv.flyVel = Vector3(0, 0, 0); fv.flySpeed = 0.0f; fv.flyCmdSpeed = 0.0f; fv.flyW = Vector3(0, 0, 0);
                     fv.flyF = GetForward(fv.yaw, 0.0f); fv.flyU = Vector3(0, 1, 0); fv.flyR = V3Norm(Vec3Cross(fv.flyU, fv.flyF));
                     placed[fv.placedIndex].rotation = QuatFromRows(fv.flyR, fv.flyU, fv.flyF);
                     s_vwP += deltaSec;
                     if (s_vwSeat > 0 && s_vwP < 0.07f) pad.buttons |= SCE_CTRL_RIGHT;
-
                     if (s_vwP >= 0.6f && s_vwP < 0.6f + s_vwHold)
                         pad.buttons |= (s_vwPass == 0) ? SCE_CTRL_RTRIGGER : VehFire2Btn();
                     const float passEnd = 0.6f + s_vwHold + (s_vwPass == 1 ? 0.4f : 0.6f);
@@ -13934,7 +16337,6 @@ template <class C> static void AutotestPhase(C& c)
                         ++s_vwPass;
                         if (s_vwSeat == 0 && s_vwPass == 1)
                         {
-
                         }
                         else
                         {
@@ -13949,7 +16351,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spacehitfx") != std::string::npos)
             {
                 static float s_hfT = 0.0f;
@@ -13970,7 +16371,6 @@ template <class C> static void AutotestPhase(C& c)
                         const float dd = fabsf(vp.m_X - soldier.position.m_X) + fabsf(vp.m_Z - soldier.position.m_Z);
                         if (dd < bd) { bd = dd; best = (int)vi; }
                     }
-
                     int sys = -1; float syD = 1e30f;
                     for (size_t si = 0; si < g_criticalSystems.size(); ++si)
                     {
@@ -13998,7 +16398,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_hfVeh = best; s_hfSys = sys;
                         PlacedInstance& pi = placed[fv.placedIndex];
                         const CriticalSystemState& s = g_criticalSystems[(size_t)sys];
-
                         const Vector3 kOff[6] = { Vector3(60,0,0), Vector3(-60,0,0), Vector3(0,60,0),
                                                   Vector3(0,-60,0), Vector3(0,0,60), Vector3(0,0,-60) };
                         Vector3 placePos = Vector3(s.aimPos.m_X + 60.0f, s.aimPos.m_Y, s.aimPos.m_Z);
@@ -14045,7 +16444,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("SPACEHITFX shot: system \"%s\" health %.0f -> %.0f (of %.0f), shield %.0f -> %.0f | hit marker R %.2f G %.2f B %.2f timer %.2f (system team %d, player team %d)",
                                     s.name.c_str(), s_hfSysHp0, s.sysHealth, s.sysMaxHealth, s_hfSysSh0, s.sysShield,
                                     g_reticuleHitR, g_reticuleHitG, g_reticuleHitB, g_reticuleHitTimer, s.team, soldier.team);
-
                         int en = -1; float ed = 1e30f;
                         for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                         {
@@ -14072,7 +16470,6 @@ template <class C> static void AutotestPhase(C& c)
                     const VehicleState& pv = g_vehicles[(size_t)s_hfVeh];
                     if (s_hfEnemy >= 0 && pv.placedIndex < placed.size())
                     {
-
                         VehicleState& ev = g_vehicles[(size_t)s_hfEnemy];
                         if (ev.alive && ev.placedIndex < placed.size())
                         {
@@ -14097,7 +16494,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("vehram") != std::string::npos)
             {
                 static float s_vcT = 0.0f, s_vcLog = 0.0f, s_vcHp0 = 0.0f, s_vcMinD = 1e30f, s_vcSpdMax = 0.0f;
@@ -14173,7 +16569,6 @@ template <class C> static void AutotestPhase(C& c)
                         const float dl = sqrtf(Vec3Dot(dir, dir));
                         dir = (dl > 1e-4f) ? Vec3Scale(dir, 1.0f / dl) : Vector3(0, 0, 1);
                         s_vcDir = dir;
-
                         const float cy = placed[fv.placedIndex].position.m_Y;
                         s_vcAnchor = g_mapBoundsValid ? Vector3(g_mapMinX + g_mapSizeX * 0.5f, cy, g_mapMinZ + g_mapSizeZ * 0.5f)
                                                       : placed[fv.placedIndex].position;
@@ -14205,7 +16600,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_vcStep == 1 && s_vcP >= 0)
                 {
                     pad.ry = 0;
-
                     {
                         VehicleState& pvT = g_vehicles[(size_t)s_vcP];
                         auto pdi = g_vehicleClassDefs.find(pvT.cls);
@@ -14240,7 +16634,6 @@ template <class C> static void AutotestPhase(C& c)
                             if (s_vcPass >= 3) { s_vcStep = 9; checkpoint("VEHRAM: three passes done"); }
                             else
                             {
-
                                 s_vcT = 0.0f; s_vcLog = 0.0f; s_vcMinD = 1e30f; s_vcSpdMax = 0.0f;
                                 VehicleState& pv2 = g_vehicles[(size_t)s_vcP];
                                 PlacedInstance& pp2 = placed[pv2.placedIndex];
@@ -14249,7 +16642,6 @@ template <class C> static void AutotestPhase(C& c)
                                 pv2.flyR = V3Norm(Vec3Cross(pv2.flyU, pv2.flyF));
                                 pv2.flyState = 2; pv2.flyFrac = 1.0f; pv2.flyBasisOk = true; pv2.flying = true;
                                 pv2.flyTiltP = pv2.flyTiltR = 0.0f;
-
                                 auto pdi = g_vehicleClassDefs.find(pv2.cls);
                                 if (pdi != g_vehicleClassDefs.end()) pv2.hitPoints = pdi->second.maxHealth;
                                 pp2.position = Vec3Sub(s_vcAnchor, Vec3Scale(s_vcDir, 160.0f));
@@ -14263,7 +16655,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("vehcrash") != std::string::npos)
             {
                 static float s_crT = 0.0f, s_crLog = 0.0f, s_crSpdMax = 0.0f, s_crHp0 = 0.0f, s_crDmg0 = 0.0f;
@@ -14285,10 +16676,8 @@ template <class C> static void AutotestPhase(C& c)
                         if (!v.alive || dit == g_vehicleClassDefs.end() || !dit->second.IsFlyer()) continue;
                         if (v.team != soldier.team || v.placedIndex >= placed.size()) continue;
                         const bool vw = v.cls.find("vwing") != std::string::npos;
-
                         const bool wantCls = g_laatAiDbg ? (v.cls.find("gunship") != std::string::npos) : vw;
                         const Vector3& vp = placed[v.placedIndex].position;
-
                         const float dd = (wantCls ? 0.0f : 1000.0f) + fabsf(vp.m_X - soldier.position.m_X) + fabsf(vp.m_Z - soldier.position.m_Z);
                         if (dd < bd) { bd = dd; best = (int)vi; }
                         if (dd < bd) { bd = dd; best = (int)vi; }
@@ -14305,7 +16694,6 @@ template <class C> static void AutotestPhase(C& c)
                         fv.pilot = -2; fv.awake = true; fv.alive = true;
                         g_playerVehicle = best; g_playerSeat = 0;
                         s_crV = best;
-
                         const Vector3 spawnPos = soldier.position;
                         int hull = -1; float hr = 0.0f, hscore = -1.0f;
                         for (size_t pi2 = 0; pi2 < placed.size(); ++pi2)
@@ -14323,7 +16711,6 @@ template <class C> static void AutotestPhase(C& c)
                         else
                         {
                             s_crHullPos = placed[hull].position;
-
                             {
                                 int top[3] = { -1, -1, -1 }; float tr[3] = { 0, 0, 0 };
                                 for (size_t pi2 = 0; pi2 < placed.size(); ++pi2)
@@ -14340,11 +16727,9 @@ template <class C> static void AutotestPhase(C& c)
                                                     placed[top[k]].position.m_X, placed[top[k]].position.m_Y, placed[top[k]].position.m_Z,
                                                     (top[k] == hull ? "  <- the ram target" : ""));
                             }
-
                             Vector3 out(spawnPos.m_X - s_crHullPos.m_X, 0.0f, spawnPos.m_Z - s_crHullPos.m_Z);
                             const float ol = sqrtf(Vec3Dot(out, out));
                             out = (ol > 1e-3f) ? Vec3Scale(out, 1.0f / ol) : Vector3(1, 0, 0);
-
                             float hd = 0.0f; Vector3 hp2(0, 0, 0);
                             const Vector3 farPt = Vec3Add(s_crHullPos, Vec3Scale(out, hr * 2.0f + 60.0f));
                             const bool surf = FireRayHitTest(farPt, Vec3Scale(out, -1.0f), hr * 2.0f + 60.0f, uniqueModels, placed, hd, hp2,
@@ -14355,7 +16740,6 @@ template <class C> static void AutotestPhase(C& c)
                             s_crDir = Vec3Scale(out, -1.0f);
                             PlacedInstance& pp = placed[g_vehicles[(size_t)s_crV].placedIndex];
                             pp.position = Vec3Add(surfPt, Vec3Scale(out, 140.0f));
-
                             if (g_mapBoundsValid)
                             {
                                 const float m = 60.0f;
@@ -14396,7 +16780,6 @@ template <class C> static void AutotestPhase(C& c)
                         {
                             if (!pv.alive)
                             {
-
                                 auto rdi = g_vehicleClassDefs.find(pv.cls);
                                 pv.alive = true; pv.decaying = false;
                                 pv.hitPoints = (rdi != g_vehicleClassDefs.end()) ? rdi->second.maxHealth : 1000.0f;
@@ -14413,12 +16796,10 @@ template <class C> static void AutotestPhase(C& c)
                             pv.flyTiltP = pv.flyTiltR = 0.0f;
                             const Vector3 surfPt = s_crSurf;
                             pp.position = s_crRam;
-
                             soldier.position = pp.position;
                             auto pdi = g_vehicleClassDefs.find(pv.cls);
                             if (pdi != g_vehicleClassDefs.end()) pv.hitPoints = pdi->second.maxHealth;
                             s_crHp0 = pv.hitPoints; s_crSpdMax = 0.0f; s_crHits0 = g_flyerCrashPlayerHits; s_crDmg0 = g_flyerCrashPlayerDmg;
-
                             {
                                 auto pdi = g_vehicleClassDefs.find(pv.cls);
                                 const float mn = (pdi != g_vehicleClassDefs.end() && pdi->second.minSpeed > 0.0f) ? pdi->second.minSpeed : 10.0f;
@@ -14437,7 +16818,6 @@ template <class C> static void AutotestPhase(C& c)
                             s_crT = 0.0f; s_crLog = 0.0f; s_crStep = 1;
                         }
                         pad.rx = 128; pad.lx = 128; pad.ly = 128; pad.ry = s_crRy[s_crPass];
-
                         {
                             const VehicleClassDef* pcd = nullptr;
                             auto pdi = g_vehicleClassDefs.find(pv.cls);
@@ -14473,7 +16853,6 @@ template <class C> static void AutotestPhase(C& c)
                                         g_flyerCrashPlayerHits - s_crHits0, sqrtf(Vec3Dot(pv.flyVel, pv.flyVel)));
                             if (!pv.alive)
                             {
-
                                 auto pdi = g_vehicleClassDefs.find(pv.cls);
                                 pv.alive = true; pv.decaying = false;
                                 pv.hitPoints = (pdi != g_vehicleClassDefs.end()) ? pdi->second.maxHealth : 1000.0f;
@@ -14488,7 +16867,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("bombgen") != std::string::npos)
             {
                 static float s_bgT = 0.0f; static int s_bgN = 0; s_bgT += deltaSec;
@@ -14520,7 +16898,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("rebrun") != std::string::npos)
             {
                 static float s_rrT = 0.0f, s_rrLife = 0.0f; static int s_rrStep = 0, s_rrV = -1, s_rrRuns = 0, s_rrReached = 0;
@@ -14626,7 +17003,6 @@ template <class C> static void AutotestPhase(C& c)
                         fv.pilot = -2; fv.awake = true; fv.alive = true;
                         g_playerVehicle = best; g_playerSeat = 0;
                         s_dgV = best;
-
                         const bool xLong = !g_mapBoundsValid || g_mapSizeX >= g_mapSizeZ;
                         s_dgDir = xLong ? Vector3(1, 0, 0) : Vector3(0, 0, 1);
                         const float cy = placed[fv.placedIndex].position.m_Y;
@@ -14674,7 +17050,6 @@ template <class C> static void AutotestPhase(C& c)
                         auto pdi = g_vehicleClassDefs.find(pv.cls);
                         if (pdi != g_vehicleClassDefs.end() && !g_dogfightVulnDbg) pv.hitPoints = pdi->second.maxHealth;
                         PlacedInstance& pp = placed[pv.placedIndex];
-
                         const float off = (pp.position.m_X - s_dgCentre.m_X) * s_dgDir.m_X + (pp.position.m_Z - s_dgCentre.m_Z) * s_dgDir.m_Z;
                         if (off > 700.0f)
                         {
@@ -14695,7 +17070,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("lockontest") != std::string::npos)
             {
                 static float s_ltT = 0.0f, s_ltLog = 0.0f;
@@ -14785,7 +17159,6 @@ template <class C> static void AutotestPhase(C& c)
                         VehicleState& tv = g_vehicles[(size_t)s_ltTgt];
                         if (tv.placedIndex < placed.size())
                         {
-
                             placed[tv.placedIndex].position = Vector3(pp.position.m_X + s_ltDir.m_X * 150.0f + pv.flyR.m_X * 25.0f,
                                                                       pp.position.m_Y,
                                                                       pp.position.m_Z + s_ltDir.m_Z * 150.0f + pv.flyR.m_Z * 25.0f);
@@ -14828,7 +17201,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_agN == 0 && s_agT >= 2.0f)
                 {
                     s_agT = 0.0f;
-
                     int shIdx = -1; float shD = 1e30f;
                     for (size_t pi = 0; pi < placed.size() && pi < uniqueModels.size(); ++pi)
                     {
@@ -14838,7 +17210,6 @@ template <class C> static void AutotestPhase(C& c)
                         const float dd = fabsf(placed[pi].position.m_X - soldier.position.m_X) + fabsf(placed[pi].position.m_Z - soldier.position.m_Z);
                         if (dd < shD) { shD = dd; shIdx = (int)pi; }
                     }
-
                     int best = -1; float bd = 1e30f;
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                     {
@@ -14859,7 +17230,6 @@ template <class C> static void AutotestPhase(C& c)
                     else
                     {
                         s_agShield = placed[(size_t)shIdx].position;
-
                         Vector3 d = Vec3Sub(s_agShield, soldier.position);
                         d.m_Y = 0.0f;
                         const float dl = sqrtf(Vec3Dot(d, d));
@@ -14894,7 +17264,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_agN >= 1 && s_agN <= 8 && s_agV >= 0)
                 {
-
                     VehicleState& fv = g_vehicles[(size_t)s_agV];
                     auto pdi = g_vehicleClassDefs.find(fv.cls);
                     if (pdi != g_vehicleClassDefs.end()) fv.hitPoints = pdi->second.maxHealth;
@@ -14911,7 +17280,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_agN == 1 && s_agT >= 1.5f) { g_kasFreeze = true; s_agN = 2; }
                     else if (s_agN >= 2 && g_shotRequest.empty())
                     {
-
                         static const int kHide[6] = { 0, 0, 1, 0, 1, 1 };
                         static const int kNoHdr[6] = { 0, 0, 0, 1, 1, 1 };
                         static const int kHull[6] = { 0, 0, 0, 0, 0, 1 };
@@ -14930,7 +17298,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spaceturret") != std::string::npos)
             {
                 static float s_stT = 0.0f, s_stLog = 0.0f, s_stElapsed = 0.0f;
@@ -14940,7 +17307,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_stStep == 0 && s_stT >= 2.0f)
                 {
                     s_stStep = 1; s_stT = 0.0f;
-
                     std::map<std::string, Vector3> anchors;
                     std::map<std::string, size_t> roomIdx;
                     for (size_t pi = 0; pi < placed.size(); ++pi)
@@ -14972,7 +17338,6 @@ template <class C> static void AutotestPhase(C& c)
                             for (const VehicleClassDef::GunSeat& gs : dit->second.gunSeats) if (gs.pilotType == "self") self = true;
                         }
                         if (self) ++selfN;
-
                         bool inRoom = false; float roomFloor = 0.0f; const char* roomWhy = "no command-room model";
                         auto rit = roomIdx.find(ship);
                         if (rit != roomIdx.end())
@@ -14997,7 +17362,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     checkpointf("SPACETURRET: %u placed turret(s), %u self-piloted, rule %s", n, selfN,
                                 g_turretOldDbg ? "OLD (turretold)" : "retail (PilotType self => auto)");
-
                     unsigned terms = 0, linked = 0;
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                     {
@@ -15035,7 +17399,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                         checkpointf("SPACETURRET %.0fs: %u shot(s) this 10 s window (%.1f shots/min), %u at a fighter (%.1f/min)%s",
                                     s_stElapsed, total, (float)total * 6.0f, veh, (float)veh * 6.0f, per.c_str());
-
                         if (s_autoScript.find("turretdiag") != std::string::npos)
                         {
                             for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
@@ -15060,7 +17423,6 @@ template <class C> static void AutotestPhase(C& c)
                                             g_turretAimFrames.count(vi) ? g_turretAimFrames[vi] : 0,
                                             g_turretLastDy.count(vi) ? g_turretLastDy[vi] : 0.0f, v.gunYaw[0],
                                             g_turDiagRays[vi], g_turDiagBlk[vi], g_turDiagBlkBy[vi].c_str(), g_turDiagBlkAt[vi]);
-
                                 if (s_stElapsed < 13.0f)
                                 {
                                     const std::string& nm = placed[v.placedIndex].instName;
@@ -15081,21 +17443,21 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && g_spaceAssaultOn
                 && (s_autoScript.find("spacebomb=") != std::string::npos || s_autoScript.find("spacekill=") != std::string::npos
-                    || s_autoScript.find("spacekillall=") != std::string::npos))
+                    || s_autoScript.find("spacekillall=") != std::string::npos || s_autoScript.find("modeaudit=") != std::string::npos))
             {
                 static float s_sbT = 0.0f, s_sbNext = 2.0f;
                 static int s_sbTgt = -2, s_sbN = 0, s_sbWi = -1;
                 static bool s_sbKilled = false;
                 const bool doKill = s_autoScript.find("spacekill=") != std::string::npos;
                 const bool killAll = s_autoScript.find("spacekillall=") != std::string::npos;
-                const bool playerThrow = !doKill && !killAll && s_autoScript.find("player") != std::string::npos;
+                const bool modeAudit = s_autoScript.find("modeaudit=") != std::string::npos;
+                const bool playerThrow = !doKill && !killAll && !modeAudit && s_autoScript.find("player") != std::string::npos;
                 s_sbT += deltaSec;
-                g_spaceBombDbg = !doKill && !killAll;
+                g_spaceBombDbg = !doKill && !killAll && !modeAudit;
                 if (!playerThrow && !killAll) g_spaceAssaultNextDamage = g_spaceAssaultNextKill = 1.0e9f;
-                if (!killAll && s_sbTgt == -2)
+                if (!killAll && !modeAudit && s_sbTgt == -2)
                 {
                     std::string key = doKill ? "spacekill=" : "spacebomb=";
                     size_t p = s_autoScript.find(key);
@@ -15108,7 +17470,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (g_criticalSystems[i].lower.find(want) != std::string::npos) { s_sbTgt = (int)i; break; }
                     if (s_sbTgt < 0) { checkpointf("SPACEDMG: no critical system matches \"%s\"", want.c_str()); s_sbWi = -2; s_sbKilled = true; }
                     else {
-
                     for (size_t w = 0; w < g_weaponTable.size(); ++w)
                         if (g_weaponTable[w].name == "rep_weap_inf_timebomb" || g_weaponTable[w].name == "cis_weap_inf_timebomb" ||
                             g_weaponTable[w].name == "all_weap_inf_timebomb" || g_weaponTable[w].name == "imp_weap_inf_timebomb")
@@ -15134,9 +17495,102 @@ template <class C> static void AutotestPhase(C& c)
                         KillCriticalSystem((size_t)s_sbTgt, 1, "spacekill instrument");
                     }
                 }
+                else if (modeAudit)
+                {
+                    static float s_maNext = 4.0f;
+                    static int s_maAtt = -1, s_maSys = 0, s_maVeh = 0, s_maMiss = 0;
+                    static bool s_maStage2 = false, s_maDone = false;
+                    static int s_maSysPts = 0, s_maKillPts = 0;
+                    static std::vector<std::string> s_maTable;
+                    static size_t s_maPrinted = 0;
+                    if (s_maAtt < 0)
+                    {
+                        const size_t p = s_autoScript.find("modeaudit=") + strlen("modeaudit=");
+                        size_t e = s_autoScript.find_first_of(" \n", p);
+                        std::string want = s_autoScript.substr(p, e == std::string::npos ? std::string::npos : e - p);
+                        for (char& ch : want) ch = (char)tolower((unsigned char)ch);
+                        s_maAtt = (want.rfind("rep", 0) == 0) ? 1 : 2;
+                        checkpointf("MODEAUDIT modeaudit=%s: team %d destroys every team %d system through the player's "
+                                    "damage entry, then downs team %d vehicles until the score reaches the limit",
+                                    want.c_str(), s_maAtt, 3 - s_maAtt, 3 - s_maAtt);
+                    }
+                    const int def = 3 - s_maAtt;
+                    if (!s_maDone && s_sbT >= s_maNext)
+                    {
+                        if (!s_maStage2)
+                        {
+                            int pick = -1;
+                            for (size_t i = 0; i < g_criticalSystems.size(); ++i)
+                                if (g_criticalSystems[i].alive && g_criticalSystems[i].team == def) { pick = (int)i; break; }
+                            if (pick >= 0)
+                            {
+                                const CriticalSystemState& s0 = g_criticalSystems[(size_t)pick];
+                                const std::string sName = s0.name;
+                                const float sPoints = s0.points;
+                                const int before = GetOrAddTeam(s_maAtt).score;
+                                s_maNext = s_sbT + 3.0f;
+                                ++s_maSys;
+                                CampPlayKillSystem((size_t)pick, "player fire");
+                                const int delta = GetOrAddTeam(s_maAtt).score - before;
+                                s_maSysPts += delta;
+                                char row[192];
+                                snprintf(row, sizeof(row), "MODEAUDIT system %d: \"%s\" script %.0f pts -> team %d paid %+d (t=%.1f)",
+                                         s_maSys, sName.c_str(), sPoints, s_maAtt, delta, s_sbT);
+                                s_maTable.push_back(row);
+                            }
+                            else
+                            {
+                                s_maStage2 = true; s_maNext = s_sbT + 1.0f;
+                                for (; s_maPrinted < s_maTable.size(); ++s_maPrinted) checkpoint(s_maTable[s_maPrinted].c_str());
+                                checkpointf("MODEAUDIT stage 1 done: %d system hit(s) paying %d point(s) for team %d (score %d of limit %d) - "
+                                            "now downing team %d vehicles", s_maSys, s_maSysPts, s_maAtt,
+                                            GetOrAddTeam(s_maAtt).score, (int)g_spaceAssaultScoreLimit, def);
+                            }
+                        }
+                        else if (GetOrAddTeam(s_maAtt).score >= (int)g_spaceAssaultScoreLimit)
+                        {
+                            s_maDone = true;
+                            for (; s_maPrinted < s_maTable.size(); ++s_maPrinted) checkpoint(s_maTable[s_maPrinted].c_str());
+                            checkpointf("MODEAUDIT stage 2 done: %d vehicle kill(s) paying %d point(s); team %d score %d >= limit %d at t=%.1f",
+                                        s_maVeh, s_maKillPts, s_maAtt, GetOrAddTeam(s_maAtt).score, (int)g_spaceAssaultScoreLimit, s_sbT);
+                        }
+                        else if (s_maVeh < 240)
+                        {
+                            int pick = -1, fallback = -1;
+                            for (size_t v = 0; v < g_vehicles.size(); ++v)
+                            {
+                                const VehicleState& vs = g_vehicles[v];
+                                if (!vs.alive || vs.team != def) continue;
+                                if (fallback < 0) fallback = (int)v;
+                                if (vs.pilot >= 0) { pick = (int)v; break; }
+                            }
+                            if (pick < 0) pick = fallback;
+                            s_maNext = s_sbT + 1.2f;
+                            if (pick >= 0)
+                            {
+                                ++s_maVeh;
+                                const std::string vCls = g_vehicles[(size_t)pick].cls;
+                                const int vPilot = g_vehicles[(size_t)pick].pilot;
+                                const int before = GetOrAddTeam(s_maAtt).score;
+                                const int sh = g_vehicleShooter; const char* ps = g_damageSource;
+                                g_vehicleShooter = (s_maAtt == 1) ? -1 : -(100 + s_maAtt);
+                                g_damageSource = "player fire";
+                                ApplyDamageToVehicle((size_t)pick, 1.0e7f, const_cast<std::vector<PlacedInstance>&>(*g_placedForScripts), g_damageSource);
+                                g_vehicleShooter = sh; g_damageSource = ps;
+                                const int delta = GetOrAddTeam(s_maAtt).score - before;
+                                s_maKillPts += delta;
+                                char row[192];
+                                snprintf(row, sizeof(row), "MODEAUDIT vehicle %d: \"%s\" pilot %d -> team %d paid %+d (t=%.1f)",
+                                         s_maVeh, vCls.c_str(), vPilot, s_maAtt, delta, s_sbT);
+                                s_maTable.push_back(row);
+                            }
+                            else if (++s_maMiss <= 3)
+                                checkpointf("MODEAUDIT stage 2: no live team %d vehicle this tick (t=%.1f)", def, s_sbT);
+                        }
+                    }
+                }
                 else if (killAll)
                 {
-
                     static float s_kaT = 0.0f, s_kaNext = 4.0f;
                     static int s_kaTeam = -1, s_kaKilled = 0;
                     if (s_kaTeam < 0)
@@ -15167,7 +17621,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (playerThrow && s_sbWi >= 0 && s_sbTgt >= 0)
                 {
-
                     static int s_pbSet = 0, s_pbThrown = 0, s_pbBlasts = 0, s_pbLost = 0;
                     static unsigned s_pbDetAtThrow = 0;
                     static float s_pbNext = 3.0f, s_pbLog = 0.0f, s_pbAwayUntil = -1.0f, s_pbYaw0 = 0.0f;
@@ -15200,7 +17653,6 @@ template <class C> static void AutotestPhase(C& c)
                             soldier.pitch = 0.0f;
                             s_pbYaw0 = soldier.yaw;
                         }
-
                         int slot = -1;
                         auto lo = g_unitClassLoadout.find(soldier.loadoutClass);
                         if (lo != g_unitClassLoadout.end())
@@ -15214,7 +17666,6 @@ template <class C> static void AutotestPhase(C& c)
                                     s_sbWi >= 0 ? g_weaponTable[(size_t)s_sbWi].name.c_str() : "?",
                                     (unsigned)MAX_ACTIVE_ORDNANCE, g_ordPoolOldDbg ? "old oldest-gives-way" : "no cap (retail)");
                     }
-
                     s_pbLog += deltaSec;
                     const bool bombLive = [&]{ for (const ActiveOrdnance& o : g_activeOrdnance) if (o.id == s_pbId) return true; return false; }();
                     float fuse = 0.0f; bool stuck = false;
@@ -15233,7 +17684,6 @@ template <class C> static void AutotestPhase(C& c)
                                     fuse, (int)stuck, s0.sysHealth, s0.sysMaxHealth, (int)s0.alive,
                                     (s_pbAwayUntil > s_sbT) ? "looking AWAY" : "looking at it");
                     }
-
                     if (s_pbId != 0 && !bombLive && g_ordDetonations == s_pbDetAtThrow)
                     {
                         ++s_pbLost;
@@ -15242,7 +17692,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_pbId = 0;
                     }
                     else if (s_pbId != 0 && !bombLive) s_pbId = 0;
-
                     if (bombLive && stuck && s_pbAwayUntil < 0.0f)
                     {
                         const Vector3 p = soldier.position;
@@ -15257,7 +17706,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     if (s_pbAwayUntil >= 0.0f && s_sbT >= s_pbAwayUntil)
                     { soldier.yaw = s_pbYaw0; s_pbAwayUntil = -1.0f; }
-
                     if (!s0.alive && s_pbThrown > 0)
                     {
                         if (s_pbSet != 2)
@@ -15271,7 +17719,6 @@ template <class C> static void AutotestPhase(C& c)
                     else if (s_sbT >= s_pbNext && s_pbSet == 1)
                     {
                         s_pbNext = s_sbT + 9.0f;
-
                         const size_t si = (size_t)soldier.offhandSlot;
                         if (si < soldier.slotClip.size()) soldier.slotClip[si] = 1;
                         if (si < soldier.slotReserve.size()) soldier.slotReserve[si] = 9;
@@ -15286,7 +17733,6 @@ template <class C> static void AutotestPhase(C& c)
                                     (s_sbWi >= 0) ? g_weaponTable[(size_t)s_sbWi].name.c_str() : "?",
                                     s0.sysHealth, s0.sysMaxHealth);
                     }
-
                     if (s_pbId == 0)
                         for (const ActiveOrdnance& o : g_activeOrdnance)
                             if (o.weaponIndex == s_sbWi && o.fromPlayer && o.id > s_pbLastSeenId)
@@ -15313,7 +17759,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && g_spaceAssaultOn && s_autoScript.find("damagestages=") != std::string::npos
                 && s_autoScript.find("damagestages=veh:") == std::string::npos)
             {
@@ -15369,7 +17814,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && g_spaceAssaultOn && s_autoScript.find("damagestages=veh:") != std::string::npos)
             {
                 static float s_dvT = 0.0f, s_dvNext = 4.0f, s_dvLog = 0.0f;
@@ -15428,17 +17872,110 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("spacedraw") != std::string::npos)
+            {
+                static float s_sdT = 0.0f; static int s_sdStep = 0;
+                s_sdT += deltaSec;
+                auto drawnName = [&](size_t pi) -> std::string
+                {
+                    if (pi >= placed.size()) return "<none>";
+                    const size_t mi = placed[pi].modelIndex;
+                    if (mi == MODEL_LOAD_FAILED || mi >= uniqueModels.size()) return "<removed>";
+                    return uniqueModels[mi].debugName;
+                };
+                auto dumpFx = [&](const char* when) -> unsigned
+                {
+                    unsigned stillDrawn = 0;
+                    for (size_t pi = 0; pi < placed.size(); ++pi)
+                    {
+                        const std::string& nm = placed[pi].instName;
+                        const size_t hashPos = nm.rfind("#fxgeom");
+                        if (hashPos == std::string::npos) continue;
+                        const std::string owner = nm.substr(0, hashPos);
+                        bool ownerDead = false;
+                        for (const PlacedDestructibleState& b : g_placedDestructibles)
+                            if (strcasecmp(b.name.c_str(), owner.c_str()) == 0 && !b.alive) { ownerDead = true; break; }
+                        for (const CriticalSystemState& s : g_criticalSystems)
+                            if (strcasecmp(s.name.c_str(), owner.c_str()) == 0 && !s.alive) { ownerDead = true; break; }
+                        const bool isDrawn = !(placed[pi].modelIndex == MODEL_LOAD_FAILED || placed[pi].modelIndex >= uniqueModels.size());
+                        if (ownerDead && isDrawn) ++stillDrawn;
+                        checkpointf("SPACEDRAW %s fxgeom \"%s\" owner \"%s\" owner dead %d drawn %d | model \"%s\"",
+                                    when, nm.c_str(), owner.c_str(), (int)ownerDead, (int)isDrawn, drawnName(pi).c_str());
+                    }
+                    checkpointf("SPACEDRAW %s: %u fx-geometry instance(s) still drawn for a DEAD owner", when, stillDrawn);
+                    return stillDrawn;
+                };
+                auto dumpTable = [&](const char* when)
+                {
+                    for (size_t i = 0; i < g_criticalSystems.size(); ++i)
+                    {
+                        const CriticalSystemState& s = g_criticalSystems[i];
+                        checkpointf("SPACEDRAW %s system \"%s\" class \"%s\" team %d placed %d alive %d hp %.0f | draws \"%s\" | destroyed model \"%s\"",
+                                    when, s.name.c_str(), s.className.c_str(), s.team, s.placed == SIZE_MAX ? -1 : (int)s.placed,
+                                    (int)s.alive, s.sysHealth, s.placed == SIZE_MAX ? "?" : drawnName(s.placed).c_str(),
+                                    s.deadGeometry.empty() ? "-" : s.deadGeometry.c_str());
+                    }
+                    for (size_t i = 0; i < g_placedDestructibles.size(); ++i)
+                    {
+                        const PlacedDestructibleState& b = g_placedDestructibles[i];
+                        checkpointf("SPACEDRAW %s building \"%s\" class \"%s\" team %d placed %d alive %d hp %.0f/%.0f | draws \"%s\"",
+                                    when, b.name.c_str(), b.cls.c_str(), b.team, (int)b.placed, (int)b.alive, b.hp, b.maxHp,
+                                    drawnName(b.placed).c_str());
+                    }
+                };
+                if (s_sdStep == 0 && s_sdT >= 2.0f)
+                {
+                    s_sdStep = 1;
+                    g_spaceAssaultNextDamage = g_spaceAssaultNextKill = 1.0e9f;
+                    ResolvePlacedDestructibles();
+                    dumpFx("before");
+                    for (PlacedDestructibleState& b : g_placedDestructibles)
+                        if (b.alive && b.maxHp > 0.0f && b.name.find("shield") != std::string::npos)
+                        { ApplyPlacedDestructibleDamage(b.placed, b.maxHp * 0.5f, b.team == 1 ? 2 : 1, "spacedraw instrument", nullptr, true); break; }
+                }
+                else if (s_sdStep == 1 && s_sdT >= 2.5f)
+                {
+                    s_sdStep = 2;
+                    checkpointf("SPACEDRAW mid-health: the team 2 shield generator at 50 %%");
+                    dumpFx("mid");
+                }
+                else if (s_sdStep == 2 && s_sdT >= 3.0f)
+                {
+                    s_sdStep = 3;
+                    unsigned kSys = 0, kBld = 0;
+                    for (size_t i = 0; i < g_criticalSystems.size(); ++i)
+                    {
+                        CriticalSystemState& s = g_criticalSystems[i];
+                        if (!s.alive) continue;
+                        g_sysHitByPlayer = true;
+                        DamageCriticalSystemIndex(i, s.sysHealth + s.sysShield + 1000.0f, s.team == 1 ? 2 : 1, "spacedraw instrument");
+                        g_sysHitByPlayer = false;
+                        ++kSys;
+                    }
+                    for (size_t i = 0; i < g_placedDestructibles.size(); ++i)
+                    {
+                        PlacedDestructibleState& b = g_placedDestructibles[i];
+                        if (!b.alive) continue;
+                        ApplyPlacedDestructibleDamage(b.placed, b.hp + 1000.0f, b.team == 1 ? 2 : 1, "spacedraw instrument", nullptr, true);
+                        ++kBld;
+                    }
+                    checkpointf("SPACEDRAW: destroyed %u system(s) and %u building(s) through the player's damage entry", kSys, kBld);
+                }
+                else if (s_sdStep == 3 && s_sdT >= 4.5f)
+                {
+                    s_sdStep = 4;
+                    dumpTable("after");
+                    dumpFx("after");
+                }
+            }
             if (s_autoState > 3 && g_lifeFxDbg && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_lfT = 0.0f, s_lfNext = 5.0f;
                 static int s_lfStep = 0;
                 static bool s_lfTable = false;
                 s_lfT += deltaSec;
-
                 static const char* kParts[] = { "cis_cap1_liquidgen", "cis_cap1_life_int", "cis_cap1_life_ext",
                                                 "rep_cap2_liquidgen", "rep_cap2_life_int", "rep_cap2_life_ext",
-
                                                 "cis_cap1_engine_int", "rep_cap2_engine_int" };
                 auto partAt = [&](const char* nm) -> const PlacedInstance* {
                     for (const PlacedInstance& pi : placed)
@@ -15460,7 +17997,6 @@ template <class C> static void AutotestPhase(C& c)
                         for (size_t s = 0; s < md.segments.size(); ++s)
                         {
                             const SegmentData& sd = md.segments[s];
-
                             const char* pass = sd.transparent ? "pass2 BLENDED (alpha)"
                                              : sd.hardedged ? "pass2 CUTOUT (alpha test)"
                                              : "pass0 OPAQUE";
@@ -15472,7 +18008,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                     }
                 }
-
                 if (s_lfStep == 0 && s_lfT > 3.0f)
                 {
                     const PlacedInstance* pi = partAt(s_autoScript.find("shieldfx") != std::string::npos ? "cis_cap1_shieldgen" : "cis_cap1_liquidgen");
@@ -15503,7 +18038,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_lfStep = 2;
                     }
                 }
-
                 if (s_lfStep == 2 && s_lfT > 22.0f)
                 {
                     const PlacedInstance* pi = partAt("cis_cap1_life_ext");
@@ -15518,7 +18052,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_lfStep = 3;
                     }
                 }
-
                 if (s_lfStep == 2 && s_lfT > 20.0f)
                 {
                     const PlacedInstance* pi = partAt("cis_cap1_engine_int");
@@ -15547,7 +18080,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_lfStep = 4;
                     }
                 }
-
                 if (s_lfStep == 4 && s_lfT > 32.0f)
                 {
                     const PlacedInstance* pi = partAt("cis_cap1_life_ext");
@@ -15562,7 +18094,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_lfStep = 5;
                     }
                 }
-
                 if (s_lfT >= s_lfNext)
                 {
                     s_lfNext = s_lfT + 1.0f;
@@ -15595,7 +18126,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && g_shieldTubeDbg && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_stT = 0.0f, s_stNext = 0.0f;
@@ -15648,7 +18178,6 @@ template <class C> static void AutotestPhase(C& c)
                                     st.worldFx < g_worldFx.size() ? g_worldFx[st.worldFx].pos.m_Z : 0.0f);
                     }
                 }
-
                 if (s_stStep == 1 && s_stT > 8.0f && s_stCis >= 0)
                 {
                     const Vector3 p = placed[(size_t)s_stCis].position;
@@ -15672,7 +18201,6 @@ template <class C> static void AutotestPhase(C& c)
                         d = sqrtf(dx * dx + dy * dy + dz * dz); near = d < 50.0f;
                         en = w.enabled ? 1 : 0; lv = w.live ? 1 : 0; wx = w.pos.m_X; wy = w.pos.m_Y; wz = w.pos.m_Z;
                     }
-
                     int found = 0, particles = 0, stopped = 0, culled = 0;
                     for (const FxInstance& fx : g_fxLive)
                     {
@@ -15686,7 +18214,6 @@ template <class C> static void AutotestPhase(C& c)
                                 en, lv, d, near ? 1 : 0, (unsigned)enabled, (unsigned)g_worldFx.size(), (unsigned)live,
                                 (unsigned)g_fxLive.size(), found, stopped, culled, particles);
                 }
-
                 if (s_stStep == 2 && s_stT > 14.0f && s_stHaveSpawn)
                 {
                     s_stStep = 3;
@@ -15706,7 +18233,6 @@ template <class C> static void AutotestPhase(C& c)
                     soldier.position = Vector3(p.m_X + 6.0f, p.m_Y + 0.2f, p.m_Z);
                     checkpointf("SHIELDTUBE2 return: back at the tube - the effect must already be there");
                 }
-
                 if (s_stStep == 4 && s_stT > 27.0f && s_stCis >= 0 && !s_stHalf)
                 {
                     s_stHalf = true;
@@ -15735,7 +18261,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && g_lifeSupDbg && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_lsT = 0.0f;
@@ -15757,7 +18282,6 @@ template <class C> static void AutotestPhase(C& c)
                     {
                         s_lsView = 0;
                         g_lifeSupView = 0;
-
                         static const char* const kTubes[2] = { "cis_cap1_liquidgen", "rep_cap2_liquidgen" };
                         for (int r = 0; r < 2; ++r)
                         {
@@ -15787,7 +18311,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else
                 {
-
                     static const char* const kTubes[2] = { "cis_cap1_liquidgen", "rep_cap2_liquidgen" };
                     static const char* const kSide[3] = { "east", "south", "west" };
                     static const float kDirX[3] = { 1.0f, 0.0f, -1.0f }, kDirZ[3] = { 0.0f, 1.0f, 0.0f };
@@ -15799,7 +18322,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_lsT += deltaSec;
                         if (!s_lsPoseSet)
                         {
-
                             const PlacedInstance* pi = lsPart(kTubes[room]);
                             float px = 0.0f, pz = 0.0f, py = 0.0f, used = 0.0f;
                             const char* usedSide = kSide[side];
@@ -15826,7 +18348,6 @@ template <class C> static void AutotestPhase(C& c)
                                             s_lsView, room, room == 0 ? "CIS" : "REP", usedSide, px, py, pz,
                                             ok ? "yes" : "NONE", used, kTubes[room],
                                             pi->position.m_X, pi->position.m_Y, pi->position.m_Z);
-
                                 for (const LevelOmniLight& L : g_levelOmniLights)
                                 {
                                     const float dx2 = L.pos.m_X - px, dy2 = L.pos.m_Y - py, dz2 = L.pos.m_Z - pz;
@@ -15843,7 +18364,6 @@ template <class C> static void AutotestPhase(C& c)
                             s_lsPitch = -0.06f;
                             s_lsPoseSet = true;
                         }
-
                         soldier.position = s_lsPos;
                         soldier.yaw = s_lsYaw; soldier.pitch = s_lsPitch;
                         soldier.dying = false;
@@ -15851,7 +18371,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                     else
                     {
-
                         soldier.position = s_lsPos;
                         soldier.yaw = s_lsYaw; soldier.pitch = s_lsPitch;
                         soldier.dying = false;
@@ -15873,7 +18392,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && g_sysDamageDbg && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_sdT = 0.0f;
@@ -15884,7 +18402,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (strcasecmp(placed[i].instName.c_str(), nm) == 0) return i;
                     return SIZE_MAX;
                 };
-
                 auto sdFindLive = [&](const char* nm) -> size_t {
                     size_t first = SIZE_MAX;
                     for (size_t i = 0; i < placed.size(); ++i)
@@ -15936,7 +18453,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (ci >= 0) { hp = g_criticalSystems[(size_t)ci].sysHealth; mx = g_criticalSystems[(size_t)ci].sysMaxHealth; bar = CriticalHealthFraction(ci); kind = "system"; team = g_criticalSystems[(size_t)ci].team; }
                         else if (vi >= 0) { auto d = g_vehicleClassDefs.find(g_vehicles[(size_t)vi].cls); mx = (d != g_vehicleClassDefs.end()) ? d->second.maxHealth : 0.0f; hp = g_vehicles[(size_t)vi].hitPoints; bar = (mx > 0.0f) ? hp / mx : -1.0f; kind = g_vehicles[(size_t)vi].isTurret ? "turret" : "vehicle"; team = g_vehicles[(size_t)vi].team; }
                         else if (di >= 0) { hp = g_placedDestructibles[(size_t)di].hp; mx = g_placedDestructibles[(size_t)di].maxHp; bar = hp / mx; kind = "building"; team = g_placedDestructibles[(size_t)di].team; }
-
                         Vector3 aim = p.position;
                         if (ci >= 0) aim = g_criticalSystems[(size_t)ci].aimPos;
                         else if (modelOk) { const Vector3 cc = QuatRotateVector(p.rotation, c0); aim = Vector3(p.position.m_X + cc.m_X, p.position.m_Y + cc.m_Y, p.position.m_Z + cc.m_Z); }
@@ -15957,13 +18473,11 @@ template <class C> static void AutotestPhase(C& c)
                                     (unsigned)drawn, (unsigned)tri, team, kind, hp, mx, bar, raysHit, nearest < 1.0e8f ? nearest : -1.0f, hitName.c_str());
                     }
                 }
-
                 static int s_sdRoomStep = 0;
                 if (s_sdStage == 1 && s_sdT > 5.5f && s_sdRoomStep == 0)
                 {
                     s_sdRoomStep = 1;
                     soldier.position = Vector3(-960.0f, -143.5f, 152.0f);
-
                     const size_t de = sdFindLive("cis_cap1_defense");
                     const Vector3 lookAt = (de != SIZE_MAX) ? placed[de].position : Vector3(-972.1f, -144.5f, 169.2f);
                     soldier.dying = false;
@@ -16003,7 +18517,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("SYSDAMAGE view REP \"%s\": model \"%s\", %u seg(s), DRAWN %u of them this frame", nm, md.debugName.c_str(), (unsigned)md.segments.size(), (unsigned)drawn);
                     }
                 }
-
                 if (s_sdStage == 1 && s_sdT > 8.0f)
                 {
                     s_sdStage = 2;
@@ -16015,7 +18528,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("SYSDAMAGE mainframe cis_cap1_liquidgen: 400 x build-scale damage %s, hp %.0f -> %.0f, marker team %d",
                                 hit ? "APPLIED" : "no effect", hp0, (di >= 0) ? g_placedDestructibles[(size_t)di].hp : -1.0f, hitTeam);
                 }
-
                 static int s_sdKill = 0;
                 if (s_sdStage == 2 && s_sdT > 12.0f && s_sdKill < 2)
                 {
@@ -16036,7 +18548,6 @@ template <class C> static void AutotestPhase(C& c)
                     ++s_sdKill;
                     s_sdT = 12.0f;
                 }
-
                 if (s_sdStage == 2 && s_sdKill >= 2 && s_sdT > 20.0f)
                 {
                     s_sdStage = 3;
@@ -16054,7 +18565,6 @@ template <class C> static void AutotestPhase(C& c)
                                     nm, vi, v.team, hp0, mx, v.hitPoints, (mx > 0) ? hp0 / mx : -1.0f, (mx > 0) ? v.hitPoints / mx : -1.0f, (int)v.alive);
                     }
                 }
-
                 if (s_sdStage == 3 && s_sdT > 24.0f)
                 {
                     s_sdStage = 4;
@@ -16073,7 +18583,6 @@ template <class C> static void AutotestPhase(C& c)
                                 teamOf("cis_cap1_tur1"), teamOf("cis_cap1_tur3"), teamOf("cis_cap1_biggun3"));
                 }
             }
-
             if (s_autoState > 3 && g_shieldHitDbg && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_shT = 0.0f;
@@ -16121,7 +18630,6 @@ template <class C> static void AutotestPhase(C& c)
                                 tag, idx, origin.m_X, origin.m_Y, origin.m_Z, nm.c_str(), (int)hpi, hd, len,
                                 hit ? hd - len : -1.0f, dmg, (int)sys, (int)sh, (int)bld, pool0, pool1);
                 };
-
                 auto shFanInside = [&](const char* tag, const Vector3& centre) {
                     int n = 0;
                     for (int r = 0; r < 5; ++r)
@@ -16132,7 +18640,6 @@ template <class C> static void AutotestPhase(C& c)
                             const Vector3 d(cosf(el) * cosf(az), sinf(el), cosf(el) * sinf(az));
                             shCast(centre, Vector3(centre.m_X + d.m_X * 300.0f, centre.m_Y + d.m_Y * 300.0f, centre.m_Z + d.m_Z * 300.0f), tag, n++);                        }
                 };
-
                 auto shFan = [&](const char* tag, const Vector3& centre, float hx, float hy, float hz, bool fromAbove) {
                     const Vector3 origin = fromAbove ? Vector3(centre.m_X, centre.m_Y + 2.0f * hy + 200.0f, centre.m_Z)
                                                      : Vector3(centre.m_X, centre.m_Y, centre.m_Z + hz + 200.0f);
@@ -16219,7 +18726,6 @@ template <class C> static void AutotestPhase(C& c)
                         shFan("C", centre, md.boundHalfX, md.boundHalfY, md.boundHalfZ, true);
                     }
                 }
-
                 if (s_shStage == 4 && s_shT > 8.0f)
                 {
                     static int s_shPose = 0;
@@ -16240,7 +18746,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && g_turretHpDbg && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_thpT = 0.0f;
@@ -16286,7 +18791,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("TURRETHP weapon: \"%s\" MaxDamage %.1f FinalDamage %.1f, VehicleScale %.2f, BuildingScale %.2f",
                                 g_playerWeaponValid ? g_playerWeapon.name.c_str() : "-", PlayerWeapon().maxDamage, PlayerWeapon().finalDamage,
                                 PlayerWeapon().ordVehicleScale, PlayerWeapon().ordBuildingScale);
-
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                         if (g_vehicles[vi].isTurret && g_vehicles[vi].cls == "tur_bldg_chaingun_roof") s_thpOrder.push_back(vi);
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
@@ -16301,7 +18805,6 @@ template <class C> static void AutotestPhase(C& c)
                         {
                             s_thpCur = s_thpOrder[s_thpPos++]; s_thpOn = 0.0f; s_thpHaveSpot = false; s_thpHits = 0; s_thpShots = 0;
                             s_thpHp0 = g_vehicles[s_thpCur].hitPoints; s_thpClipPrev = -1;
-
                             soldier.weaponHeat = 0.0f; soldier.overheated = false; soldier.reloading = false;
                             soldier.fireCooldown = 0.0f; soldier.salvoRemaining = 0;
                             if (soldier.ammoInClip < 20) soldier.ammoInClip = 60;
@@ -16315,7 +18818,6 @@ template <class C> static void AutotestPhase(C& c)
                         s_thpOn += deltaSec;
                         if (!s_thpHaveSpot)
                         {
-
                             std::vector<std::pair<float, Vector3>> cand;
                             for (int a = 0; a < 24; ++a)
                                 for (float r : { 2.5f, 3.5f, 5.0f, 7.0f, 10.0f, 13.0f })
@@ -16325,7 +18827,6 @@ template <class C> static void AutotestPhase(C& c)
                                     float gy = aim.m_Y + 2.0f; Vector3 gn(0, 1, 0); uint32_t hint = 0;
                                     if (!GetGroundUnderFootprint(terrainData, uniqueModels, placed, sx, aim.m_Y + 2.0f, sz, hint, gy, gn,
                                                                  SIZE_MAX, false, false, nullptr)) continue;
-
                                     {
                                         bool flat = true;
                                         for (int c = 0; c < 4 && flat; ++c)
@@ -16338,7 +18839,6 @@ template <class C> static void AutotestPhase(C& c)
                                         }
                                         if (!flat) continue;
                                     }
-
                                     const Vector3 eye(sx, gy + 1.6f, sz);
                                     const Vector3 d(aim.m_X - eye.m_X, aim.m_Y - eye.m_Y, aim.m_Z - eye.m_Z);
                                     const float dl = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
@@ -16368,9 +18868,7 @@ template <class C> static void AutotestPhase(C& c)
                         }
                         if (s_thpHaveSpot && s_thpCur != SIZE_MAX)
                         {
-
                             soldier.position = s_thpStand;
-
                             if (!soldier.grounded && s_thpOn > 0.25f) ResetSoldierTransientState(soldier);
                             RestorePlayerHealth(soldier);
                             soldier.dying = false;
@@ -16385,7 +18883,6 @@ template <class C> static void AutotestPhase(C& c)
                             }
                             if (s_thpClipPrev < 0 || soldier.ammoInClip > s_thpClipPrev) s_thpClipPrev = soldier.ammoInClip;
                             else if (soldier.ammoInClip < s_thpClipPrev) { s_thpShots += s_thpClipPrev - soldier.ammoInClip; s_thpClipPrev = soldier.ammoInClip; }
-
                             if (!soldier.grounded && s_thpOn > 0.5f)
                             {
                                 if (s_thpSpotIdx + 1 < s_thpSpots.size())
@@ -16430,7 +18927,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && s_autoScript.find("turbar") != std::string::npos && g_spaceAssaultOn && !UiIsActive())
             {
                 static float s_tbT = 0.0f, s_tbPhaseT = 0.0f, s_tbLogT = 0.0f;
@@ -16438,9 +18934,7 @@ template <class C> static void AutotestPhase(C& c)
                 static std::vector<size_t> s_tbList; static std::vector<Vector3> s_tbSpots; static size_t s_tbSpotIdx = 0;
                 static Vector3 s_tbStand, s_tbAim; static bool s_tbHave = false; static std::string s_tbName;
                 static const float kOff[6] = { 0.0f, 2.0f, 5.0f, 10.0f, 15.0f, 20.0f };
-
                 static const bool s_tbHold = s_autoScript.find("turbarhold") != std::string::npos;
-
                 static const bool s_tbSwing = s_autoScript.find("turbarswing") != std::string::npos;
                 static Vector3 s_tbAimB; static std::string s_tbNameB; static size_t s_tbViB = SIZE_MAX;
                 static int s_tbOnA = 0, s_tbOnB = 0, s_tbSwingFrames = 0; static float s_tbHpA0 = -1.0f, s_tbHpB0 = -1.0f;
@@ -16490,7 +18984,6 @@ template <class C> static void AutotestPhase(C& c)
                         const Vector3 rc = QuatRotateVector(p.rotation, c);
                         s_tbAim = Vector3(p.position.m_X + rc.m_X, p.position.m_Y + rc.m_Y, p.position.m_Z + rc.m_Z);
                         s_tbName = p.instName;
-
                         s_tbViB = SIZE_MAX; s_tbNameB = "-";
                         if (s_tbSwing && s_tbIdx + 1 < (int)s_tbList.size())
                         {
@@ -16507,9 +19000,7 @@ template <class C> static void AutotestPhase(C& c)
                                 { s_tbAimB = baim; s_tbNameB = bp.instName; s_tbViB = s_tbList[(size_t)s_tbIdx + 1]; }
                             }
                         }
-
                         std::vector<std::pair<float, Vector3>> cand;
-
                         const int kRingN = s_tbSwing ? 32 : 24;
                         for (int a = 0; a < kRingN; ++a)
                             for (float r : (s_tbSwing ? std::initializer_list<float>{ 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 10.0f, 14.0f }
@@ -16551,7 +19042,6 @@ template <class C> static void AutotestPhase(C& c)
                                 cand.push_back(std::make_pair(r, Vector3(sx, gy, sz)));
                             }
                         std::sort(cand.begin(), cand.end(), [](const std::pair<float, Vector3>& x, const std::pair<float, Vector3>& y) { return x.first < y.first; });
-
                         if (s_tbSwing) std::reverse(cand.begin(), cand.end());
                         s_tbSpots.clear(); s_tbSpotIdx = 0;
                         for (const auto& cc : cand) s_tbSpots.push_back(cc.second);
@@ -16587,9 +19077,7 @@ template <class C> static void AutotestPhase(C& c)
                         RestorePlayerHealth(soldier);
                         soldier.dying = false;
                         if (s_tbHp0 < 0) s_tbHp0 = (int)tv.hitPoints;
-
                         const Vector3 eye = s_tbSwing ? camPos : Vector3(s_tbStand.m_X, s_tbStand.m_Y + 1.6f, s_tbStand.m_Z);
-
                         const bool swingB = s_tbSwing && s_tbFrames >= 45;
                         const Vector3 aimNow = swingB ? s_tbAimB : s_tbAim;
                         Vector3 d(aimNow.m_X - eye.m_X, aimNow.m_Y - eye.m_Y, aimNow.m_Z - eye.m_Z);
@@ -16598,7 +19086,6 @@ template <class C> static void AutotestPhase(C& c)
                         {
                             d = Vector3(d.m_X / dl, d.m_Y / dl, d.m_Z / dl);
                             const float off = kOff[s_tbOffIdx] * 0.017453292f;
-
                             Vector3 side(-d.m_Z, 0.0f, d.m_X);
                             const float sl = sqrtf(side.m_X * side.m_X + side.m_Z * side.m_Z);
                             if (sl > 1e-4f) { side = Vector3(side.m_X / sl, 0.0f, side.m_Z / sl); d = Vector3(d.m_X * cosf(off) + side.m_X * sinf(off), d.m_Y, d.m_Z * cosf(off) + side.m_Z * sinf(off)); }
@@ -16607,14 +19094,11 @@ template <class C> static void AutotestPhase(C& c)
                         }
                         soldier.weaponHeat = 0.0f; soldier.overheated = false;
                         if (soldier.ammoInClip < 5) soldier.ammoInClip = 60;
-
                         if (fmodf(s_tbPhaseT, 1.0f) < 0.75f) pad.buttons |= SCE_CTRL_RTRIGGER;
                         ++s_tbFrames;
-
                         if (g_thpDbgHudKind == 2 && g_thpDbgHudVeh == (int)vi) ++s_tbOn;
                         if (s_tbSwing)
                         {
-
                             std::string drawnInst = "-";
                             float drawnFrac = g_thpDbgHudFrac, drawnHp = g_thpDbgHudHp, drawnMax = g_thpDbgHudMaxHp;
                             if (g_thpDbgHudVeh >= 0 && (size_t)g_thpDbgHudVeh < g_vehicles.size())
@@ -16638,7 +19122,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                         else if (s_tbHold)
                         {
-
                             std::string drawnInst = "-";
                             if (g_thpDbgHudVeh >= 0 && (size_t)g_thpDbgHudVeh < g_vehicles.size())
                             {
@@ -16746,7 +19229,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else
                 {
-
                     const float prev = s_fpT;
                     s_fpT += deltaSec;
                     auto at = [&](float t) { return prev < t && s_fpT >= t; };
@@ -16787,7 +19269,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState >= 1 && s_autoScript.find("selpause") != std::string::npos)
             {
                 static float s_spT = 0.0f;
@@ -16933,7 +19414,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_paPhase == 3)
                 {
-
                     g_pauseAllGyroDbg = 0.0f;
                     if (!UiIsActive()) { g_pauseAllHoldPress = false; s_paT = 0.0f; s_paLog = 0.0f; s_paPhase = 4; }
                     else if (s_paT >= 0.35f)
@@ -16946,7 +19426,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_paPhase == 4)
                 {
-
                     s_paT += deltaSec;
                     s_paLog += deltaSec;
                     if (s_paLog >= 0.5f) { s_paLog = 0.0f; paLog("AFTER"); }
@@ -16962,7 +19441,6 @@ template <class C> static void AutotestPhase(C& c)
                 s_hlT += deltaSec;
                 if (s_hlStep == 0 && s_hlT > (s_hlIdx == 0 ? 6.0f : 1.2f))
                 {
-
                     static std::vector<int> s_list;
                     if (s_list.empty())
                     {
@@ -17009,7 +19487,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("endplatform") != std::string::npos && !soldier.dying)
             {
                 static float s_epT = 0.0f, s_epLog = 0.0f; static bool s_epOn = false, s_epDone = false; static Vector3 s_epStart;
@@ -17038,14 +19515,12 @@ template <class C> static void AutotestPhase(C& c)
                     {
                         const PlacedInstance& pp = placed[(size_t)best];
                         const ModelData& pmd = uniqueModels[pp.modelIndex];
-
                         const float edge = fmaxf(1.0f, pmd.boundRadius * 0.75f);
                         float gy = 0.0f; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
                         if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, pp.position.m_X + edge, pp.position.m_Y + 40.0f, pp.position.m_Z,
                                                       hint, gy, gn))
                             soldier.position = Vector3(pp.position.m_X + edge, gy + 0.4f, pp.position.m_Z);
                         s_epStart = soldier.position;
-
                         {
                             soldier.yaw = atan2f(-1.0f, 0.0f);
                         }
@@ -17056,11 +19531,9 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (s_epOn)
                 {
-
                     if (s_epT >= 10.0f && s_epT < 11.0f) { pad.rx = 90; pad.ly = 128; }
                     else if (s_epT >= 15.0f && s_epT < 16.0f) { pad.rx = 90; pad.ly = 128; }
                     else pad.ly = (s_epT < 22.0f) ? 0 : 128;
-
                     if (s_epT < 15.0f && fmodf(s_epT - 5.0f, 2.0f) < 0.15f) g_autoJumpHold = true;
                     else if (fmodf(s_epT - 5.0f, 2.0f) > 0.3f) g_autoJumpHold = false;
                     s_epLog += deltaSec;
@@ -17086,7 +19559,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && !soldier.dying && g_scorePopupSampleDbg)
             {
                 static float s_popT = 0.0f; static int s_popN = 0;
@@ -17098,7 +19570,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("POPSAMPLE kill %d awarded", s_popN);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("medaltest") != std::string::npos && !soldier.dying)
             {
                 static float s_mtT = 0.0f; s_mtT += deltaSec;
@@ -17110,7 +19581,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_mtT > 4.5f && s_mtT < 4.6f) g_shotRequest = "medal_a";
                 if (s_mtT > 5.4f && s_mtT < 5.5f) g_shotRequest = "medal_b";
             }
-
             if (s_autoState > 3 && !UiIsActive() && !soldier.dying && s_autoScript.find("shotpos:") != std::string::npos)
             {
                 static float s_spT = 0.0f; static bool s_spDone = false;
@@ -17148,7 +19618,83 @@ template <class C> static void AutotestPhase(C& c)
                 if (!s_spA && s_spT > 0.8f) { s_spA = true; g_shotRequest = "shotpos_a"; }
                 if (!s_spB && s_spT > 1.8f) { s_spB = true; g_shotRequest = "shotpos_b"; }
             }
-
+            if (g_playerGunDbg && s_autoState > 3 && !UiIsActive() && !soldier.dying
+                && s_autoScript.find("pgthrow") != std::string::npos)
+            {
+                static float s_pgt = 0.0f; s_pgt += deltaSec;
+                if (s_pgt > 2.0f && s_pgt < 2.05f) { g_autoTouchOffhand = true; checkpoint("PLAYERGUN2 throw: offhand tapped"); }
+                if (s_pgt > 2.10f && s_pgt < 2.15f) g_shotRequest = "pgthrow_a";
+                if (s_pgt > 2.40f && s_pgt < 2.45f) g_shotRequest = "pgthrow_b";
+                if (s_pgt > 2.75f && s_pgt < 2.80f) g_shotRequest = "pgthrow_c";
+            }
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("targcam") != std::string::npos)
+            {
+                static int s_tcIdx = -1; static float s_tcLog = 0.0f;
+                float tcD = 3.0f;
+                if (const char* td = strstr(s_autoScript.c_str(), "targcam=")) { const float v = (float)atof(td + 8); if (v > 0.5f) tcD = v; }
+                std::string tcWant;
+                if (const char* tc2 = strstr(s_autoScript.c_str(), "targclass="))
+                {
+                    size_t e = 10; while (tc2[e] != 0 && tc2[e] != ' ' && tc2[e] != '\n' && tc2[e] != '\r') ++e;
+                    tcWant.assign(tc2 + 10, e - 10);
+                }
+                int tcWantPose = -1;
+                if (const char* tp = strstr(s_autoScript.c_str(), "targpose="))
+                {
+                    char* endp = nullptr; const long v = strtol(tp + 9, &endp, 10);
+                    if (endp != tp + 9 && v >= 0 && v < AIPOSE_COUNT) tcWantPose = (int)v;
+                }
+                const bool tcLock = s_autoScript.find("targcamlock") != std::string::npos;
+                bool valid = s_tcIdx >= 0 && (size_t)s_tcIdx < g_aiUnits.size()
+                             && g_aiUnits[(size_t)s_tcIdx].life == AI_LIFE_ALIVE
+                             && g_aiUnits[(size_t)s_tcIdx].placedIndex < placed.size()
+                             && (tcWant.empty() || placed[g_aiUnits[(size_t)s_tcIdx].placedIndex].unitClass == tcWant)
+                             && (tcWantPose < 0 || (int)g_aiUnits[(size_t)s_tcIdx].currentPose == tcWantPose);
+                { static float s_tcRe = 0.0f; s_tcRe += deltaSec; if (s_tcRe >= 1.0f) { s_tcRe = 0.0f; if (!(tcLock && s_tcIdx >= 0)) valid = false; } }
+                if (!valid)
+                {
+                    float best = 1e30f; s_tcIdx = -1; int emptyIdx = -1;
+                    for (size_t i = 0; i < g_aiUnits.size(); ++i)
+                    {
+                        const AIUnitState& au2 = g_aiUnits[i];
+                        if (au2.life != AI_LIFE_ALIVE || au2.placedIndex >= placed.size()) continue;
+                        const PlacedInstance& p2i = placed[au2.placedIndex];
+                        if (p2i.inVehicle) continue;
+                        if (!tcWant.empty() && p2i.unitClass != tcWant) continue;
+                        if (tcWantPose >= 0 && (int)au2.currentPose != tcWantPose) continue;
+                        if (emptyIdx < 0 && p2i.modelIndex < uniqueModels.size()
+                            && uniqueModels[p2i.modelIndex].gpuSkin && uniqueModels[p2i.modelIndex].bonePalette.empty())
+                            emptyIdx = (int)i;
+                        const Vector3& p2 = p2i.position;
+                        const float dx = p2.m_X - soldier.position.m_X, dz = p2.m_Z - soldier.position.m_Z;
+                        if (dx * dx + dz * dz < best) { best = dx * dx + dz * dz; s_tcIdx = (int)i; }
+                    }
+                    if (emptyIdx >= 0) s_tcIdx = emptyIdx;
+                }
+                if (valid && s_tcIdx >= 0)
+                {
+                    const AIUnitState& au2 = g_aiUnits[(size_t)s_tcIdx];
+                    const PlacedInstance& tp = placed[au2.placedIndex];
+                    Vector3 f = QuatRotateVector(tp.rotation, Vector3(0.0f, 0.0f, 1.0f));
+                    const float fl = sqrtf(f.m_X * f.m_X + f.m_Z * f.m_Z);
+                    if (fl > 1e-3f) { f.m_X /= fl; f.m_Z /= fl; } else { f = Vector3(0, 0, 1); }
+                    const Vector3 eye(tp.position.m_X - f.m_X * tcD, tp.position.m_Y + 1.45f, tp.position.m_Z - f.m_Z * tcD);
+                    const Vector3 look(tp.position.m_X - eye.m_X, tp.position.m_Y + 1.05f - eye.m_Y, tp.position.m_Z - eye.m_Z);
+                    const float n = sqrtf(look.m_X * look.m_X + look.m_Y * look.m_Y + look.m_Z * look.m_Z);
+                    g_testCamOn = true; g_testCamEye = eye;
+                    g_testCamPitch = asinf(look.m_Y / fmaxf(n, 1e-4f));
+                    g_testCamYaw = atan2f(-look.m_X, -look.m_Z);
+                    s_tcLog += deltaSec;
+                    if (s_tcLog >= 1.0f)
+                    {
+                        s_tcLog = 0.0f;
+                        const ModelData& tmd = (tp.modelIndex < uniqueModels.size()) ? uniqueModels[tp.modelIndex] : uniqueModels[0];
+                        checkpointf("ARMPOSE targcam u%d \"%s\" d %.1f m model %u \"%s\" gpu %d pal %u",
+                                    s_tcIdx, tp.unitClass.c_str(), tcD, (unsigned)tp.modelIndex, tmd.debugName.c_str(),
+                                    (int)tmd.gpuSkin, (unsigned)tmd.bonePalette.size());
+                    }
+                }
+            }
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("cgtest") != std::string::npos)
             {
                 static float s_cgT = 0.0f; s_cgT += deltaSec;
@@ -17170,7 +19716,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (s_cgT > 1.0f && s_cgT < 5.0f) pad.buttons |= SCE_CTRL_RTRIGGER;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("scopetest") != std::string::npos)
             {
                 static float s_stT = 0.0f; s_stT += deltaSec;
@@ -17198,7 +19743,70 @@ template <class C> static void AutotestPhase(C& c)
                                 (int)g_scopeView, g_camTiltDeg, camPos.m_X, camPos.m_Y, camPos.m_Z, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
                 }
             }
-
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("gyrozoom") != std::string::npos)
+            {
+                static float s_gzT = 0.0f; s_gzT += deltaSec;
+                static bool s_gzEq = false;
+                static float s_gzLog = 0.0f, s_gzT0 = 0.0f, s_gzP0 = 0.0f, s_gzPPrev = 0.0f, s_gzTPrev = 0.0f;
+                static const char* s_gzWin = "1x";
+                if (!s_gzEq)
+                {
+                    s_gzEq = true;
+                    for (size_t wi = 0; wi < g_weaponTable.size(); ++wi)
+                        if (g_weaponTable[wi].name.find("weap_inf_sniper_rifle") != std::string::npos && g_weaponTable[wi].zoomFirstPerson)
+                        {
+                            g_playerWeapon = g_weaponTable[wi]; g_playerWeaponValid = true; g_playerWeaponIndex = (int)wi;
+                            checkpointf("PT1201AIM gyrozoom: equipped %s, zoom %.1f..%.1f, gyro mode %s, rig pitch %+.1f deg/s",
+                                        g_playerWeapon.name.c_str(), g_playerWeapon.zoomMin, g_playerWeapon.zoomMax,
+                                        kGyroModeName[g_optGyroMode], g_gyroRigPitchRate * 57.29578f);
+                            break;
+                        }
+                }
+                static bool s_gzW1 = false, s_gzW2 = false, s_gzW3 = false, s_gzZ1 = false, s_gzZ2 = false;
+                g_testZoomHeld = false;
+                if (!s_gzZ1 && s_gzT >= 4.05f) { s_gzZ1 = true; g_testZoomHeld = true; }
+                if (!s_gzZ2 && s_gzT >= 7.55f) { s_gzZ2 = true; g_testZoomHeld = true; }
+                const bool w1 = (!s_gzW1 && s_gzT >= 1.0f), w2 = (!s_gzW2 && s_gzT >= 4.6f), w3 = (!s_gzW3 && s_gzT >= 8.1f);
+                if (w1 || w2 || w3)
+                {
+                    s_gzW1 |= w1; s_gzW2 |= w2; s_gzW3 |= w3;
+                    soldier.pitch = 0.0f;
+                    s_gzP0 = 0.0f; s_gzPPrev = 0.0f; s_gzT0 = s_gzT; s_gzTPrev = s_gzT; s_gzLog = 0.0f;
+                    s_gzWin = w1 ? "1x" : (w2 ? "ZoomMin" : "ZoomMax");
+                }
+                s_gzLog += deltaSec;
+                if (s_gzLog >= 0.25f && s_gzT > s_gzTPrev)
+                {
+                    const float wdt = s_gzT - s_gzTPrev;
+                    checkpointf("PT1201AIM gyrozoom %s: t %.2f pitch %.4f rad | rate over %.2fs %+.3f deg/s (window mean %+.3f) | zoomed %d factor %.2f camera %.2f%s",
+                                s_gzWin, s_gzT, soldier.pitch, wdt, (soldier.pitch - s_gzPPrev) * 57.29578f / fmaxf(wdt, 1e-4f),
+                                (soldier.pitch - s_gzP0) * 57.29578f / fmaxf(s_gzT - s_gzT0, 1e-4f),
+                                (int)soldier.zoomed, soldier.zoomFactor, g_camZoomFactor,
+                                g_gyroZoomOldDbg ? " [gzold]" : "");
+                    s_gzLog = 0.0f; s_gzPPrev = soldier.pitch; s_gzTPrev = s_gzT;
+                }
+            }
+            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("gyroaim") != std::string::npos
+                && g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
+            {
+                static float s_gaT = 0.0f; s_gaT += deltaSec;
+                static float s_gaLog = 0.0f, s_gaT0 = 0.0f, s_gaP0 = 0.0f;
+                static bool s_gaZoom = false;
+                if (!s_gaZoom && s_gaT >= 1.2f) { s_gaZoom = true; g_testZoomHeld = true; }
+                const VehicleState& gv = g_vehicles[(size_t)g_playerVehicle];
+                if (s_gaT0 == 0.0f) { s_gaT0 = s_gaT; s_gaP0 = gv.aimPitch; }
+                s_gaLog += deltaSec;
+                if (s_gaLog >= 0.25f)
+                {
+                    const float wdt = s_gaT - s_gaT0;
+                    checkpointf("PT1201AIM gyroaim veh \"%s\" seat %d: t %.2f aimPitch %.3f deg, slope %+.3f deg/s, aimYaw %.3f deg | gyro pitch rate %+.3f deg/s scope %d%s",
+                                gv.cls.c_str(), g_playerSeat, s_gaT, gv.aimPitch * 57.29578f,
+                                (gv.aimPitch - s_gaP0) * 57.29578f / fmaxf(wdt, 1e-4f), gv.aimYawOff * 57.29578f,
+                                g_vehGyroPitch * 57.29578f / fmaxf(deltaSec, 1e-4f), (int)g_vehScope,
+                                g_vehGyroPitchOldDbg ? " [walkgyroold]" : "");
+                    s_gaLog = 0.0f; s_gaP0 = gv.aimPitch; s_gaT0 = s_gaT;
+                }
+            }
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("droidtest") != std::string::npos)
             {
                 static float s_dtT = 0.0f; s_dtT += deltaSec;
@@ -17219,7 +19827,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("doorlock") != std::string::npos)
             {
                 static float s_dlT = 0.0f; static int s_dlStep = 0, s_dlDoor = -1;
@@ -17269,7 +19876,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_dlStep = 3;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && !soldier.dying && s_autoScript.find("awardtest") != std::string::npos)
             {
                 static float s_at = 0.0f; static bool s_atDone = false;
@@ -17286,7 +19892,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (!s_atA && s_at > 4.15f) { s_atA = true; g_shotRequest = "award_a"; }
                 if (!s_atB && s_at > 5.1f) { s_atB = true; g_shotRequest = "award_b"; }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("grntest") != std::string::npos && !soldier.dying)
             {
                 static float s_gt = 0.0f; static bool s_gtDone = false; s_gt += deltaSec;
@@ -17300,11 +19905,9 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("GRNTEST weapon index %d", wi);
                     if (wi >= 0)
                     {
-
                         const float fx = sinf(soldier.yaw), fz = cosf(soldier.yaw);
                         const Vector3 o(soldier.position.m_X + fx * 0.7433f, soldier.position.m_Y + 1.8183f,
                                         soldier.position.m_Z + fz * 0.7433f);
-
                         const float el = g_weaponTable[(size_t)wi].shotElevate;
                         const Vector3 d(fx * cosf(el), sinf(el), fz * cosf(el));
                         const uint32_t id = SpawnRealOrdnance(o, d, wi, true, SIZE_MAX, 0.0f);
@@ -17314,7 +19917,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             {
                 const size_t wtp = s_autoScript.find("weaptest=");
                 if (wtp != std::string::npos && s_autoState > 3 && !UiIsActive() && !soldier.dying)
@@ -17327,7 +19929,6 @@ template <class C> static void AutotestPhase(C& c)
                         const size_t b = wtp + 9, e = s_autoScript.find_first_of(" \t\r\n", b);
                         s_wtName = s_autoScript.substr(b, e == std::string::npos ? std::string::npos : e - b);
                         s_wtIdx = -1;
-
                         for (size_t wi = 0; wi < g_weaponTable.size(); ++wi)
                             if (GlobMatch(s_wtName.c_str(), g_weaponTable[wi].name.c_str())) { s_wtIdx = (int)wi; s_wtName = g_weaponTable[wi].name; break; }
                     }
@@ -17382,7 +19983,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_atStep == 1 && s_atT > 7.0f) { g_autoTouchOffhand = true; checkpoint("AUTOTURRET test: tapped offhand"); s_atStep = 2; }
                 if (s_atStep == 2 && s_atT > 8.0f && s_atT < 11.5f)
                 {
-
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                     {
                         VehicleState& v = g_vehicles[vi];
@@ -17443,7 +20043,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_atStep = 5;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("award") != std::string::npos && !soldier.dying)
             {
                 static float s_awT = 0.0f; static int s_awStep = 0;
@@ -17464,7 +20063,6 @@ template <class C> static void AutotestPhase(C& c)
                                 g_playerWeaponValid ? g_playerWeapon.name.c_str() : "-", (int)(g_awardUnlocked.count(soldier.loadoutClass) ? g_awardUnlocked[soldier.loadoutClass] : false));
                 (void)s_awStep;
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("remote") != std::string::npos && !soldier.dying)
             {
                 static float s_rdT = 0.0f; static int s_rdStep = 0;
@@ -17504,7 +20102,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("bounds") != std::string::npos
                 && s_autoScript.find("boundsai") == std::string::npos && g_playerVehicle < 0)
             {
@@ -17518,7 +20115,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (g_boundaryShapes.empty()){ checkpoint("BOUNDS test: this map has NO boundary path (bnd_ resolved nothing) - nothing to test"); }
                     else
                     {
-
                         const std::vector<Vector3>& sh = g_boundaryShapes[0];
                         const Vector3& a = sh[0]; const Vector3& b = sh[1 % sh.size()];
                         const float mx = 0.5f * (a.m_X + b.m_X), mz = 0.5f * (a.m_Z + b.m_Z);
@@ -17537,7 +20133,6 @@ template <class C> static void AutotestPhase(C& c)
                 else
                 {
                     s_bT += deltaSec;
-
                     if (!s_bBack && !soldier.dying && IsOutsideBattlefield(soldier.position.m_X, soldier.position.m_Z))
                     {
                         soldier.position.m_Y = s_bY;
@@ -17565,8 +20160,7 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
-            if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("ctxwin") != std::string::npos)
+            if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("ctxwin") != std::string::npos)
             {
                 static float s_ctT = 0.0f, s_ctLog = 0.0f; static bool s_ctDone = false;
                 static bool s_ctCancelled = false;
@@ -17594,7 +20188,6 @@ template <class C> static void AutotestPhase(C& c)
                 else
                 {
                     s_ctT += deltaSec;
-
                     if (s_autoScript.find("ctxwincancel") != std::string::npos && !s_ctCancelled && s_ctT >= 10.0f
                         && g_hudTimerSlot.timerIdx >= 0)
                     {
@@ -17624,7 +20217,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("bwalk") != std::string::npos)
             {
                 static float s_blT = 0.0f, s_blClock = 0.0f;
@@ -17649,7 +20241,6 @@ template <class C> static void AutotestPhase(C& c)
                                 (int)blOut, g_boundsWarnT, soldier.health, (int)soldier.dying, (int)blHud, g_boundsKillsPlayer);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("boundsai") != std::string::npos)
             {
                 static int s_ba = -1;
@@ -17698,7 +20289,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("foglook") != std::string::npos)
             {
                 static float s_flT = 0.0f; s_flT += deltaSec;
@@ -17710,7 +20300,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_flT < 14.0f)              { soldier.pitch =  0.35f; if (s_flShot > 0.5f) { g_shotRequest = "fog_up2"; s_flShot = 0.0f; } }
                 else
                 {
-
                     static int s_flTurn = 0;
                     static float s_flYaw0 = 0.0f;
                     if (s_flT < 15.0f && s_flTurn == 0) { s_flYaw0 = soldier.yaw; s_flTurn = 1; }
@@ -17718,7 +20307,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_flT >= 17.0f && s_flTurn == 2) { soldier.yaw = s_flYaw0 + 1.5707963f; s_flTurn = 3; }
                     if (s_flT >= 19.0f && s_flTurn == 3) { soldier.yaw = s_flYaw0 + 4.7123889f; s_flTurn = 4; }
                     if (s_flT >= 21.0f && s_flTurn == 4) { soldier.yaw = s_flYaw0; s_flTurn = 5; }
-
                     soldier.pitch = 1.00f;
                     if (s_flShot > 1.0f)
                     {
@@ -17727,7 +20315,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("yodalook") != std::string::npos && !soldier.dying)
             {
                 static float s_yT = 0.0f; s_yT += deltaSec;
@@ -17747,14 +20334,12 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_yoda >= 0 && (size_t)s_yoda < g_aiUnits.size() && g_aiUnits[(size_t)s_yoda].placedIndex < placed.size())
                 {
                     PlacedInstance& yp = placed[g_aiUnits[(size_t)s_yoda].placedIndex];
-
                     static bool s_yStaged = false;
                     static Vector3 s_yStage, s_yPF(0.0f, 0.0f, 1.0f);
                     if (!s_yStaged)
                     {
                         s_yStaged = true;
                         s_yPF = GetForward(soldier.yaw, 0.0f);
-
                         s_yStage = Vector3(soldier.position.m_X, soldier.position.m_Y + 0.05f, soldier.position.m_Z);
                         checkpointf("YODA test: staged on the player (%.1f,%.1f,%.1f)", s_yStage.m_X, s_yStage.m_Y, s_yStage.m_Z);
                     }
@@ -17775,7 +20360,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("vehicle_tow") != std::string::npos)
             {
                 static int s_ss = -1, s_at = -1; static float s_tt = 0.0f, s_ang = 0.0f; static bool s_fired = false;
@@ -17811,7 +20395,6 @@ template <class C> static void AutotestPhase(C& c)
                             s_fired = true;
                             Vector3 aimAt = ap;
                             {
-
                                 Vector3 legs[4]; float topY = 0.0f; float bd = 1e18f;
                                 if (TowLegColumns(av, placed[av.placedIndex], uniqueModels, legs, topY))
                                     for (int q = 0; q < 4; ++q)
@@ -17836,7 +20419,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("vehicle_shoot") != std::string::npos)
             {
                 static float s_shootT = 0.0f; static int s_shootStep = 0; static int s_shootVeh = -1;
@@ -17877,7 +20459,6 @@ template <class C> static void AutotestPhase(C& c)
                         g_vehicles[(size_t)s_shootVeh].hitPoints, (int)g_vehicles[(size_t)s_shootVeh].alive);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("aibeam") != std::string::npos && g_playerVehicle < 0)
             {
                 static float s_bmT = 0.0f;
@@ -17926,7 +20507,6 @@ template <class C> static void AutotestPhase(C& c)
                             FireVehicleSection((size_t)bvi, dit->second.weapons[(size_t)s_bmSec[s_bmWhich]], cd, barrel, cam, dir,
                                                uniqueModels, placed, bv.team, 20.0f);
                         };
-
                         static const float kSide[4][2] = {{10.0f, 0.0f}, {-10.0f, 0.0f}, {0.0f, 10.0f}, {0.0f, -10.0f}};
                         float bestClear = -1.0f; Vector3 bestA(0.0f, 0.0f, 0.0f); Vector3 lastD(1.0f, 0.0f, 0.0f);
                         int bestSide = 0;
@@ -17939,7 +20519,6 @@ template <class C> static void AutotestPhase(C& c)
                             const float tl = sqrtf(toP.m_X * toP.m_X + toP.m_Z * toP.m_Z);
                             toP = (tl > 0.01f) ? Vector3(toP.m_X / tl, 0.0f, toP.m_Z / tl) : Vector3(1.0f, 0.0f, 0.0f);
                             const Vector3 rgt(-toP.m_Z, 0.0f, toP.m_X);
-
                             Vector3 dEye(P.m_X - eye.m_X, P.m_Y - eye.m_Y, P.m_Z - eye.m_Z);
                             const float dEl = sqrtf(dEye.m_X * dEye.m_X + dEye.m_Y * dEye.m_Y + dEye.m_Z * dEye.m_Z);
                             dEye = (dEl > 0.01f) ? Vector3(dEye.m_X / dEl, dEye.m_Y / dEl, dEye.m_Z / dEl) : toP;
@@ -17948,7 +20527,6 @@ template <class C> static void AutotestPhase(C& c)
                             size_t aiIdx = SIZE_MAX; float aiD = 60.0f; bool aiHead = false;
                             if (!FireRayHitAIUnit(eye, dEye, 60.0f, placed, aiIdx, aiD, aiHead, SIZE_MAX)) aiD = 60.0f;
                             const float clear = fminf(wd, aiD);
-
                             const Vector3 probe(P.m_X + rgt.m_X * 6.0f, P.m_Y + rgt.m_Y * 6.0f, P.m_Z + rgt.m_Z * 6.0f);
                             Vector3 d0(probe.m_X - eye.m_X, probe.m_Y - eye.m_Y, probe.m_Z - eye.m_Z);
                             const float dl0 = sqrtf(d0.m_X * d0.m_X + d0.m_Y * d0.m_Y + d0.m_Z * d0.m_Z);
@@ -17962,7 +20540,6 @@ template <class C> static void AutotestPhase(C& c)
                             if (clear > bestClear) { bestClear = clear; bestA = a; bestSide = k; haveA = true; }
                             if (clear > 30.0f) break;
                         }
-
                         bp.position = Vector3(P.m_X + kSide[bestSide][0], P.m_Y - 1.0f, P.m_Z + kSide[bestSide][1]);
                         s_bmHpBefore = soldier.health;
                         s_bmAi = -1;
@@ -17980,7 +20557,6 @@ template <class C> static void AutotestPhase(C& c)
                                 checkpointf("HAILFIRE aibeam: shot ray is %.1f m to the body; world hit %d at %.1f m, body hit %d at %.1f m",
                                             dl1, (int)hw, wd, (int)ha, aiD2);
                             }
-
                             s_bmAi = -1;
                             if (isBeam)
                             {
@@ -18022,7 +20598,6 @@ template <class C> static void AutotestPhase(C& c)
                     ++s_bmWhich; s_bmStep = 1; s_bmT = 0.0f;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("doorbolt") != std::string::npos)
             {
                 static float s_dbT = 0.0f;
@@ -18091,7 +20666,6 @@ template <class C> static void AutotestPhase(C& c)
                                         (int)oh, od, (int)opl, opl < placed.size() ? placed[opl].instName.c_str() : "-",
                                         opl == (size_t)s_dbPlaced ? "STILL THE DOOR (bug)" : "past the door");
                             d.t = 0.0f; d.frame = 0; g_rscWorld.SetObjectCollision((int32_t)s_dbPlaced, true);
-
                             soldier.position = Vector3(s_dbOrg.m_X, s_dbOrg.m_Y - 0.5f, s_dbOrg.m_Z);
                             checkpointf("DOORBOLT: player parked at (%.1f,%.1f,%.1f), %.1f m from door placed %d (trigger r %.1f)",
                                         soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, reach, s_dbPlaced, d.radius);
@@ -18114,19 +20688,44 @@ template <class C> static void AutotestPhase(C& c)
                     s_dbStep = 2;
                 }
             }
-
+            {
+                static bool s_rrInit = false, s_rrFired = false;
+                static float s_rrAt = -1.0f, s_rrT = 0.0f;
+                static int s_rrSet = -1;
+                const bool rrAt = s_autoScript.find("restartat=") != std::string::npos;
+                const bool rrSet = s_autoScript.find("restartset=") != std::string::npos;
+                if (!s_rrInit && (rrAt || rrSet))
+                {
+                    s_rrInit = true;
+                    if (rrAt) s_rrAt = (float)atof(s_autoScript.c_str() + s_autoScript.find("restartat=") + 10);
+                    if (rrSet) s_rrSet = atoi(s_autoScript.c_str() + s_autoScript.find("restartset=") + 11);
+                    checkpointf("RESTARTRELOAD test tooling: restart at %.1f s / objective set %d%s", s_rrAt, s_rrSet,
+                                g_restartedRun ? " (this process came from a restart - rig off)" : "");
+                }
+                if (s_rrInit && !s_rrFired && !g_restartedRun && s_autoState >= 1 && !UiIsActive())
+                {
+                    if (s_rrAt >= 0.0f) s_rrT += deltaSec;
+                    const bool due = (s_rrAt >= 0.0f && s_rrT >= s_rrAt) || (s_rrSet >= 0 && g_campPlay.activeSet == s_rrSet);
+                    if (due)
+                    {
+                        s_rrFired = true;
+                        checkpointf("RESTARTRELOAD test tooling: restart pressed now (%.1f s played, campaign objective set %d)",
+                                    s_rrT, g_campPlay.activeSet);
+                        restartMatch();
+                    }
+                }
+            }
             if (s_autoState > 3 && s_autoScript.find("restart_test") != std::string::npos)
             {
                 static float s_rt = 0.0f; static int s_rstep = 0;
                 if (!UiIsActive()) s_rt += deltaSec;
                 if (s_rstep == 0 && s_rt >= 40.0f)
                 {
-
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                         if (g_vehicles[vi].alive && g_vehicles[vi].pilot == -1) { g_vehicles[vi].pilot = -2; g_playerVehicle = (int)vi; g_playerSeat = 0; break; }
                     checkpointf("M447 restart_test: before restart energy %.0f vehicle %d ordnance %u tracers %u", soldier.energy, g_playerVehicle,
                         (unsigned)g_activeOrdnance.size(), (unsigned)g_activeTracers.size());
-                    restartMatch();
+                    restartMatch(false);
                     s_rstep = 1; s_rt = 0.0f;
                 }
                 else if (s_rstep == 1 && s_rt >= 5.0f)
@@ -18137,7 +20736,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_rstep = 2;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("skyring") != std::string::npos)
             {
                 static float s_srT = 0.0f; static int s_srN = 0; static Vector3 s_srPos;
@@ -18150,7 +20748,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_srT >= 13.0f + 0.6f * (float)(s_srN - 1)) { g_shotRequest = "ring" + std::to_string(s_srN - 1); ++s_srN; }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("knockrig") != std::string::npos && !soldier.dying)
             {
                 static float s_krT = 0.0f; s_krT += deltaSec;
@@ -18175,7 +20772,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("walkswingshot") != std::string::npos)
             {
                 static float s_wsT = 0.0f, s_wsNext = 8.0f; static int s_wsN = 0; s_wsT += deltaSec;
@@ -18199,7 +20795,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("lookdown") != std::string::npos)
             {
                 static float s_ldT = 0.0f; static int s_ldN = 0; static Vector3 s_ldPos;
@@ -18211,7 +20806,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_ldT >= 10.5f + 0.1f * (float)(s_ldN - 1)) { g_shotRequest = "look" + std::to_string(s_ldN - 1); ++s_ldN; }
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("goto=") != std::string::npos)
             {
                 static float s_gtT = 0.0f; static bool s_gtDone = false;
@@ -18242,7 +20836,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_gtDone = true;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("bothan") != std::string::npos && !soldier.dying)
             {
                 static float s_bt = 0.0f; const float pv = s_bt; s_bt += deltaSec;
@@ -18261,40 +20854,55 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_bt >= 24.0f && s_bt < 24.1f) pad.buttons |= SCE_CTRL_LEFT;
                 if (at(25.5f)) g_shotRequest = "b_timebomb";
             }
-
             if (s_autoState > 3 && s_autoScript.find("animtrace") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 g_heroAnimTraceOn = true;
                 static float s_hat = 0.0f, s_hanext = 0.0f; s_hat += deltaSec;
                 if (soldier.health < 1000.0f) RestorePlayerHealth(soldier);
-
                 if (s_autoScript.find("move") != std::string::npos && s_hat >= 0.5f && s_hat < 8.0f) pad.ly = 0;
                 if (s_hat >= 0.5f && s_hat < 6.0f && s_hat >= s_hanext)
                 {
                     pad.buttons |= SCE_CTRL_RTRIGGER;
                     s_hanext = s_hat + 0.34f;
                 }
-
                 if (s_autoScript.find("animshots") != std::string::npos)
                 {
                     static int s_asN = 0;
                     if (s_asN < 6 && s_hat >= 1.2f + 0.3f * (float)s_asN) { g_shotRequest = "atk" + std::to_string(s_asN); ++s_asN; }
                 }
             }
-
             if (s_autoState > 3 && s_autoScript.find("saberhit") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static int s_target = -1; static float s_ht = 0.0f, s_hnext = 0.0f;
-
                 static float s_standOff = -1.0f;
                 if (s_standOff < 0.0f)
                 {
                     s_standOff = 1.6f;
                     const size_t sp = s_autoScript.find("saberhit=");
                     if (sp != std::string::npos) { const float v = (float)atof(s_autoScript.c_str() + sp + 9); if (v > 0.3f) s_standOff = v; }
-                    checkpointf("SABERHIT: stand-off %.2f m", s_standOff);
+                    checkpointf("SABERHIT: stand-off %.2f m, player class \"%s\" hero %d weapon \"%s\" (%u combo states)",
+                                s_standOff, g_playerLoadoutClass.c_str(), (int)g_playerIsHero,
+                                g_playerWeaponValid ? g_playerWeapon.name.c_str() : "?",
+                                (unsigned)(g_playerWeaponValid ? g_playerWeapon.jedi.states.size() : 0));
                 }
                 s_ht += deltaSec;
+                static int s_pin = -2;
+                if (s_pin == -2)
+                {
+                    s_pin = -1;
+                    const size_t up = s_autoScript.find("saberhitunit=");
+                    if (up != std::string::npos) s_pin = atoi(s_autoScript.c_str() + up + 14);
+                }
+                if (s_target < 0 && s_ht > 2.0f && s_pin >= 0 && (size_t)s_pin < g_aiUnits.size())
+                {
+                    const AIUnitState& o = g_aiUnits[(size_t)s_pin];
+                    if (o.life == AI_LIFE_ALIVE && o.placedIndex < placed.size() && o.health > 0.0f
+                        && IsHostile(soldier.team, placed[o.placedIndex].team))
+                    {
+                        s_target = s_pin;
+                        checkpointf("SABERHIT: pinned target AI %d \"%s\"", s_pin, placed[o.placedIndex].unitClass.c_str());
+                    }
+                }
                 if (s_target < 0 && s_ht > 2.0f)
                 {
                     float best = 1e9f; size_t bi = SIZE_MAX;
@@ -18325,7 +20933,613 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
+            if (s_autoState > 3 && s_autoScript.find("padsaber") != std::string::npos && !UiIsActive() && !soldier.dying
+                && g_playerWeaponValid && g_playerWeapon.isMelee)
+            {
+                static int s_psTgt = -1, s_psKills = 0, s_psSide = 0;
+                static float s_psFire = 0.0f, s_psLog = 0.0f, s_psHp = -1.0f, s_psT = 0.0f, s_psStall = 0.0f;
+                static Vector3 s_psLast(0.0f, 0.0f, 0.0f);
+                static std::string s_psName;
+                s_psT += deltaSec;
+                s_psLog += deltaSec;
+                if (s_psFire > 0.0f) s_psFire -= deltaSec;
+                auto psNearest = [&]() -> int {
+                    float best = 1e9f; int bi = -1;
+                    for (size_t i = 0; i < g_aiUnits.size(); ++i) {
+                        const AIUnitState& o = g_aiUnits[i];
+                        if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size() || o.health <= 0.0f) continue;
+                        if (!IsHostile(soldier.team, placed[o.placedIndex].team)) continue;
+                        const Vector3& p = placed[o.placedIndex].position;
+                        const float d = (p.m_X - soldier.position.m_X) * (p.m_X - soldier.position.m_X)
+                                      + (p.m_Z - soldier.position.m_Z) * (p.m_Z - soldier.position.m_Z);
+                        if (d < best) { best = d; bi = (int)i; }
+                    }
+                    return bi;
+                };
+                if (s_psTgt >= 0 && ((size_t)s_psTgt >= g_aiUnits.size() || g_aiUnits[(size_t)s_psTgt].life != AI_LIFE_ALIVE))
+                {
+                    if (s_psHp >= 0.0f) checkpointf("PADSABER KILL: target AI %d \"%s\" went down (health %.0f -> 0) by \"%s\"; kills %d",
+                                                    s_psTgt, s_psName.c_str(), s_psHp, g_playerWeapon.name.c_str(), ++s_psKills);
+                    s_psTgt = -1;
+                }
+                if (s_psTgt < 0) { s_psTgt = psNearest(); if (s_psTgt >= 0) { s_psHp = -1.0f; s_psName = placed[g_aiUnits[(size_t)s_psTgt].placedIndex].unitClass;
+                    checkpointf("PADSABER target AI %d \"%s\"", s_psTgt, s_psName.c_str()); } }
+                if (s_psTgt >= 0)
+                {
+                    const AIUnitState& o = g_aiUnits[(size_t)s_psTgt];
+                    const Vector3 op = placed[o.placedIndex].position;
+                    const float dx = op.m_X - soldier.position.m_X, dz = op.m_Z - soldier.position.m_Z;
+                    const float dist = sqrtf(dx * dx + dz * dz);
+                    const float wantYaw = atan2f(-dx, -dz);
+                    const float rel = AngleDiff(camYaw, wantYaw);
+                    pad.rx = (rel > 0.03f) ? 30 : (rel < -0.03f ? 226 : 128); pad.ry = 128;
+                    const bool walk = dist > 1.9f;
+                    pad.lx = (!walk || fabsf(rel) < 0.35f) ? 128 : (rel > 0.0f ? 56 : 200);
+                    pad.ly = (walk && fabsf(rel) < 0.35f) ? 0 : 128;
+                    if (walk && fabsf(rel) < 0.20f) pad.buttons |= SCE_CTRL_LTRIGGER;
+                    const float moved = sqrtf((soldier.position.m_X - s_psLast.m_X) * (soldier.position.m_X - s_psLast.m_X)
+                                            + (soldier.position.m_Z - s_psLast.m_Z) * (soldier.position.m_Z - s_psLast.m_Z));
+                    if (walk && moved < 0.05f) s_psStall += deltaSec; else s_psStall = 0.0f;
+                    if (s_psStall > 0.30f) { pad.lx = (s_psSide++ % 60 < 30) ? 0 : 255; pad.ly = 0; pad.buttons |= SCE_CTRL_LTRIGGER; }
+                    s_psLast = soldier.position;
+                    if (dist < 2.6f && fabsf(rel) < 0.5f && s_psFire <= 0.0f && s_psHp >= 0.0f)
+                    { pad.buttons |= SCE_CTRL_RTRIGGER; s_psFire = 0.34f; }
+                    if (s_psLog >= 1.0f)
+                    {
+                        s_psLog = 0.0f;
+                        checkpointf("PADSABER t=%.1f cls \"%s\" wep \"%s\" target AI %d \"%s\" dist %.2f rel %+.2f hp %.0f pad l(%d,%d) r(%d,%d) kills %d | player (%.1f,%.1f,%.1f) vf %.1f target (%.1f,%.1f,%.1f)",
+                                    s_psT, g_playerLoadoutClass.c_str(), g_playerWeapon.name.c_str(), s_psTgt, s_psName.c_str(),
+                                    dist, rel, o.health, (int)pad.lx, (int)pad.ly, (int)pad.rx, (int)pad.ry, s_psKills,
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, soldier.velForward,
+                                    op.m_X, op.m_Y, op.m_Z);
+                    }
+                    if (o.health != s_psHp) { if (s_psHp >= 0.0f) checkpointf("PADSABER hit: \"%s\" health %.0f -> %.0f", s_psName.c_str(), s_psHp, o.health); s_psHp = o.health; }
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("rocketpad") != std::string::npos && !UiIsActive()
+                && !soldier.dying && g_playerVehicle < 0 && g_playerWeaponValid && !g_playerWeapon.isMelee)
+            {
+                static float s_rpT = 0.0f, s_rpLog = 0.0f, s_rpNext = 0.0f, s_rpSwitch = 0.0f;
+                static float s_rpStall = 0.0f, s_rpHold = 0.0f, s_rpHp = -1.0f;
+                static int s_rpTgt = -1, s_rpStep = 0, s_rpShot = 0, s_rpSide = 0;
+                static bool s_rpArmed = false;
+                static Vector3 s_rpLast(0.0f, 0.0f, 0.0f);
+                static Vector3 s_rpTgtPrev(0.0f, 0.0f, 0.0f);
+                static float s_rpTgtSpeed = 0.0f;
+                static std::string s_rpName;
+                s_rpT += deltaSec; s_rpLog += deltaSec; s_rpSwitch -= deltaSec;
+                if (s_rpHold > 0.0f) s_rpHold -= deltaSec;
+                if (!s_rpArmed)
+                {
+                    s_rpArmed = true;
+                    checkpointf("ROCKETPAD armed t=%.1f class \"%s\" weapon \"%s\" slot %d", s_rpT,
+                                g_playerLoadoutClass.c_str(), g_playerWeapon.name.c_str(), soldier.weaponSlot);
+                }
+                auto rpNearest = [&]() -> int {
+                    float best = 1e9f; int bi = -1;
+                    for (size_t i = 0; i < g_aiUnits.size(); ++i) {
+                        const AIUnitState& o = g_aiUnits[i];
+                        if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size() || o.health <= 0.0f) continue;
+                        if (!IsHostile(soldier.team, placed[o.placedIndex].team)) continue;
+                        const Vector3& p = placed[o.placedIndex].position;
+                        const float d = (p.m_X - soldier.position.m_X) * (p.m_X - soldier.position.m_X)
+                                      + (p.m_Z - soldier.position.m_Z) * (p.m_Z - soldier.position.m_Z);
+                        if (d < best) { best = d; bi = (int)i; }
+                    }
+                    return bi;
+                };
+                if (s_rpTgt >= 0 && ((size_t)s_rpTgt >= g_aiUnits.size() || g_aiUnits[(size_t)s_rpTgt].life != AI_LIFE_ALIVE))
+                {
+                    checkpointf("ROCKETPAD target AI %d \"%s\" went down (shots %d)", s_rpTgt, s_rpName.c_str(), s_rpShot);
+                    s_rpTgt = -1; s_rpHp = -1.0f;
+                }
+                if (s_rpTgt < 0) {
+                    s_rpTgt = rpNearest();
+                    if (s_rpTgt >= 0) {
+                        s_rpName = placed[g_aiUnits[(size_t)s_rpTgt].placedIndex].unitClass;
+                        s_rpHp = g_aiUnits[(size_t)s_rpTgt].health;
+                        const Vector3& tp = placed[g_aiUnits[(size_t)s_rpTgt].placedIndex].position;
+                        s_rpTgtPrev = tp; s_rpTgtSpeed = 0.0f;
+                        checkpointf("ROCKETPAD target AI %d \"%s\" hp %.0f at %.1f m", s_rpTgt, s_rpName.c_str(), s_rpHp,
+                                    sqrtf((tp.m_X - soldier.position.m_X) * (tp.m_X - soldier.position.m_X)
+                                        + (tp.m_Z - soldier.position.m_Z) * (tp.m_Z - soldier.position.m_Z)));
+                    }
+                }
+                if (s_rpTgt >= 0)
+                {
+                    const AIUnitState& o = g_aiUnits[(size_t)s_rpTgt];
+                    const Vector3 op = placed[o.placedIndex].position;
+                    const float dx = op.m_X - soldier.position.m_X, dz = op.m_Z - soldier.position.m_Z;
+                    const float dist = sqrtf(dx * dx + dz * dz);
+                    const float wantYaw = atan2f(-dx, -dz);
+                    const float rel = AngleDiff(camYaw, wantYaw);
+                    const float wantPitch = atan2f((op.m_Y + 1.0f) - (soldier.position.m_Y + 2.36f), fmaxf(1.0f, dist));
+                    const float perr = wantPitch - soldier.pitch;
+                    const float tdx = op.m_X - s_rpTgtPrev.m_X, tdz = op.m_Z - s_rpTgtPrev.m_Z;
+                    s_rpTgtSpeed = sqrtf(tdx * tdx + tdz * tdz) / fmaxf(0.001f, deltaSec);
+                    s_rpTgtPrev = op;
+                    const bool still = s_rpTgtSpeed < 1.2f;
+                    const float pMoved = sqrtf((soldier.position.m_X - s_rpLast.m_X) * (soldier.position.m_X - s_rpLast.m_X)
+                                             + (soldier.position.m_Z - s_rpLast.m_Z) * (soldier.position.m_Z - s_rpLast.m_Z));
+                    const bool pStill = pMoved < 0.02f;
+                    const bool band = s_autoScript.find("rocketpadclose") != std::string::npos
+                                    ? (dist > 3.0f && dist < 8.0f) : (dist > 26.0f && dist < 55.0f);
+                    float losD = dist + 3.0f; Vector3 losP; size_t losPl = SIZE_MAX;
+                    const bool losHit = FireRayHitTest(Vector3(soldier.position.m_X, soldier.position.m_Y + 1.6f, soldier.position.m_Z),
+                                                       GetForward(soldier.yaw, soldier.pitch), dist + 3.0f,
+                                                       uniqueModels, placed, losD, losP, SIZE_MAX, true, &losPl);
+                    const bool clear = !losHit || losD > dist - 1.0f;
+                    pad.rx = (fabsf(rel) > 0.06f) ? (rel > 0.0f ? 30 : 226) : (fabsf(rel) > 0.015f ? (rel > 0.0f ? 90 : 166) : 128);
+                    pad.ry = (fabsf(perr) > 0.02f) ? (perr > 0.0f ? 80 : 176) : 128;
+                    if (!band && dist >= 55.0f)
+                    {
+                        pad.lx = (fabsf(rel) < 0.35f) ? 128 : (rel > 0.0f ? 56 : 200);
+                        pad.ly = (fabsf(rel) < 0.35f) ? 0 : 128;
+                        if (fabsf(rel) < 0.20f) pad.buttons |= SCE_CTRL_LTRIGGER;
+                        const float moved = sqrtf((soldier.position.m_X - s_rpLast.m_X) * (soldier.position.m_X - s_rpLast.m_X)
+                                                + (soldier.position.m_Z - s_rpLast.m_Z) * (soldier.position.m_Z - s_rpLast.m_Z));
+                        if (moved < 0.05f) s_rpStall += deltaSec; else s_rpStall = 0.0f;
+                        if (s_rpStall > 0.30f) { pad.lx = (s_rpSide++ % 60 < 30) ? 0 : 255; pad.ly = 0; pad.buttons |= SCE_CTRL_LTRIGGER; }
+                    }
+                    else if (!band && dist < (s_autoScript.find("rocketpadclose") != std::string::npos ? 3.0f : 26.0f))
+                    {
+                        pad.lx = 128; pad.ly = 255;
+                    }
+                    else if (band && !clear)
+                    {
+                        pad.lx = (s_rpSide++ % 60 < 30) ? 0 : 255; pad.ly = 0;
+                    }
+                    else if (band && (s_rpStep % 3) == 1 && dist > 30.5f && s_autoScript.find("rocketpadclose") == std::string::npos)
+                    {
+                        pad.lx = 128; pad.ly = (fabsf(rel) < 0.30f) ? 0 : 128;
+                    }
+                    s_rpLast = soldier.position;
+                    const bool aimed = fabsf(rel) < 0.02f && fabsf(perr) < 0.012f && clear && still && pStill;
+                    if (band && aimed && s_rpSwitch <= 0.0f && s_rpHold <= 0.0f)
+                    {
+                        const int want = (s_rpStep % 3 == 0) ? 0 : 1;
+                        if (s_rpStep % 3 == 2)
+                        {
+                            g_autoTouchOffhand = true;
+                            ++s_rpShot;
+                            s_rpHold = 2.4f;
+                            checkpointf("ROCKETPAD shot %d t=%.1f step offhand weapon \"%s\" slot %d target AI %d \"%s\" dist %.1f hp %.0f",
+                                        s_rpShot, s_rpT, g_playerWeapon.name.c_str(), soldier.weaponSlot, s_rpTgt, s_rpName.c_str(), dist, s_rpHp);
+                            s_rpStep = (s_rpStep + 1) % 3;
+                        }
+                        else if (soldier.weaponSlot != want)
+                        {
+                            pad.buttons |= SCE_CTRL_RIGHT; s_rpSwitch = 0.35f;
+                        }
+                        else
+                        {
+                            pad.buttons |= SCE_CTRL_RTRIGGER;
+                            ++s_rpShot;
+                            s_rpHold = 2.2f;
+                            checkpointf("ROCKETPAD shot %d t=%.1f step %d weapon \"%s\" slot %d target AI %d \"%s\" dist %.1f hp %.0f",
+                                        s_rpShot, s_rpT, s_rpStep % 3, g_playerWeapon.name.c_str(), soldier.weaponSlot,
+                                        s_rpTgt, s_rpName.c_str(), dist, s_rpHp);
+                            s_rpStep = (s_rpStep + 1) % 3;
+                        }
+                    }
+                    if (s_rpLog >= 1.0f)
+                    {
+                        s_rpLog = 0.0f;
+                        checkpointf("ROCKETPAD t=%.1f weapon \"%s\" slot %d target AI %d \"%s\" dist %.1f rel %+.2f perr %+.2f tvel %.2f clear %d hp %.0f pad l(%d,%d) r(%d,%d) shots %d",
+                                    s_rpT, g_playerWeapon.name.c_str(), soldier.weaponSlot, s_rpTgt, s_rpName.c_str(),
+                                    dist, rel, perr, s_rpTgtSpeed, (int)clear, o.health, (int)pad.lx, (int)pad.ly, (int)pad.rx, (int)pad.ry, s_rpShot);
+                    }
+                    if (o.health < s_rpHp) { checkpointf("ROCKETPAD hit: AI %d \"%s\" hp %.0f -> %.0f", s_rpTgt, s_rpName.c_str(), s_rpHp, o.health); s_rpHp = o.health; }
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("droidpad") != std::string::npos && !UiIsActive() && !soldier.dying
+                && g_playerVehicle < 0)
+            {
+                static float s_dpT = 0.0f, s_dpLog = 0.0f;
+                static int s_dpSt = -1;
+                static Vector3 s_dpFrom(0.0f, 0.0f, 0.0f);
+                s_dpT += deltaSec; s_dpLog += deltaSec;
+                if (s_dpT > 1.0f && s_dpT < 1.25f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                if (s_dpSt < 0 || (size_t)s_dpSt >= g_stations.size() || !g_stations[(size_t)s_dpSt].alive)
+                {
+                    float best = 1e9f; s_dpSt = -1;
+                    for (size_t si = 0; si < g_stations.size(); ++si)
+                    {
+                        const PowerupStationState& st = g_stations[si];
+                        if (!st.alive || st.soldierAmmo <= 0.0f) continue;
+                        const float dd = (st.position.m_X - soldier.position.m_X) * (st.position.m_X - soldier.position.m_X)
+                                       + (st.position.m_Z - soldier.position.m_Z) * (st.position.m_Z - soldier.position.m_Z);
+                        if (dd < best) { best = dd; s_dpSt = (int)si; }
+                    }
+                    if (s_dpSt >= 0) { s_dpFrom = soldier.position;
+                        checkpointf("DROIDPAD target ammo droid #%d \"%s\" at %.1f m (%.1f,%.1f,%.1f), player (%.1f,%.1f,%.1f)",
+                                    s_dpSt, g_stations[(size_t)s_dpSt].cls.c_str(), sqrtf(best),
+                                    g_stations[(size_t)s_dpSt].position.m_X, g_stations[(size_t)s_dpSt].position.m_Y, g_stations[(size_t)s_dpSt].position.m_Z,
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z); }
+                }
+                if (s_dpSt >= 0 && s_dpT > 2.0f)
+                {
+                    const Vector3 sp = g_stations[(size_t)s_dpSt].position;
+                    const float dx = sp.m_X - soldier.position.m_X, dz = sp.m_Z - soldier.position.m_Z;
+                    const float wantYaw = atan2f(-dx, -dz);
+                    const float rel = AngleDiff(camYaw, wantYaw);
+                    pad.rx = (rel > 0.03f) ? 30 : (rel < -0.03f ? 226 : 128); pad.ry = 128;
+                    pad.lx = 128; pad.ly = (fabsf(rel) < 0.5f) ? 0 : 128;
+                    if (s_dpT > 1.0f && sqrtf(dx * dx + dz * dz) > 8.0f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                    static float s_dpBack = -1.0f;
+                    static int s_dpServes = 0;
+                    static float s_dpShotT = -1.0f;
+                    static int s_dpShotN = 0;
+                    static float s_dpStallT = 0.0f;
+                    static Vector3 s_dpLastPos(0.0f, 0.0f, 0.0f);
+                    static int s_dpSide = 0;
+                    if (g_playerPowerupServes != s_dpServes)
+                    {
+                        s_dpServes = g_playerPowerupServes; s_dpBack = 0.0f;
+                        if (s_dpShotN < 2) { s_dpShotT = 0.0f; s_dpShotN = 0; }
+                    }
+                    if (s_dpShotT >= 0.0f)
+                    {
+                        s_dpShotT += deltaSec;
+                        if (s_dpShotN == 0 && s_dpShotT >= 0.15f) { g_shotRequest = "pup_ring_a"; s_dpShotN = 1; }
+                        else if (s_dpShotN == 1 && s_dpShotT >= 0.55f) { g_shotRequest = "pup_ring_b"; s_dpShotN = 2; s_dpShotT = -1.0f; }
+                    }
+                    if (s_dpBack >= 0.0f && s_dpBack < 1.5f) { s_dpBack += deltaSec; pad.rx = 128; pad.ly = 255; }
+                    else if (s_dpBack >= 1.5f) s_dpBack = -1.0f;
+                    const float movedNow = sqrtf((soldier.position.m_X - s_dpLastPos.m_X) * (soldier.position.m_X - s_dpLastPos.m_X)
+                                               + (soldier.position.m_Z - s_dpLastPos.m_Z) * (soldier.position.m_Z - s_dpLastPos.m_Z));
+                    if (s_dpBack < 0.0f && movedNow < 0.02f) s_dpStallT += deltaSec; else s_dpStallT = 0.0f;
+                    s_dpLastPos = soldier.position;
+                    if (s_dpStallT > 0.5f) { pad.lx = (s_dpSide++ % 80 < 40) ? 0 : 255; pad.ly = 0; }
+                    if (s_dpLog >= 0.5f)
+                    {
+                        s_dpLog = 0.0f;
+                        checkpointf("DROIDPAD t=%.1f dist %.1f m rel %+.2f pad (%d,%d) back %.1f player (%.1f,%.1f,%.1f) moved %.1f m",
+                                    s_dpT, sqrtf(dx * dx + dz * dz), rel, (int)pad.lx, (int)pad.ly, fmaxf(s_dpBack, 0.0f),
+                                    soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                    sqrtf((soldier.position.m_X - s_dpFrom.m_X) * (soldier.position.m_X - s_dpFrom.m_X)
+                                        + (soldier.position.m_Z - s_dpFrom.m_Z) * (soldier.position.m_Z - s_dpFrom.m_Z)));
+                    }
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("crouchfire") != std::string::npos && !UiIsActive() && !soldier.dying
+                && g_playerVehicle < 0)
+            {
+                static float s_cfT = 0.0f, s_cfLog = 0.0f;
+                static bool s_cfCrouched = false, s_cfFired = false, s_cfShotA = false, s_cfShotB = false;
+                static std::set<uint64_t> s_cfSeen;
+                s_cfT += deltaSec; s_cfLog += deltaSec;
+                if (s_cfT >= 0.30f && s_cfT < 0.35f) pad.buttons |= SCE_CTRL_CIRCLE;
+                if (s_cfT >= 1.20f && s_cfT < 4.20f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                if (!s_cfCrouched && soldier.crouching)
+                {
+                    s_cfCrouched = true;
+                    checkpointf("CROUCHFIRE crouched at t=%.2f cls \"%s\" wep \"%s\" (animBank \"%s\")",
+                                s_cfT, g_playerLoadoutClass.c_str(), g_playerWeaponValid ? g_playerWeapon.name.c_str() : "-",
+                                g_playerWeaponValid ? g_playerWeapon.animBank.c_str() : "-");
+                }
+                if (!s_cfFired && soldier.layer1Active && soldier.crouching)
+                {
+                    s_cfFired = true;
+                    checkpointf("CROUCHFIRE first crouched shot t=%.2f base %08x layer1 %08x scope %d blend %.2f frames %u",
+                                s_cfT, (unsigned)soldier.currentAnim, (unsigned)soldier.layer1Anim,
+                                (int)soldier.layer1Scope, soldier.layer1BlendTime, g_pgFrames);
+                }
+                if (s_cfT >= 2.0f && !s_cfShotA) { s_cfShotA = true; if (g_shotRequest.empty()) g_shotRequest = "crouchfire_a"; }
+                if (s_cfT >= 3.5f && !s_cfShotB) { s_cfShotB = true; if (g_shotRequest.empty()) g_shotRequest = "crouchfire_b"; }
+                if (s_cfLog >= 0.10f && s_cfT >= 0.35f && s_cfT < 4.5f)
+                {
+                    s_cfLog = 0.0f;
+                    const uint64_t key = ((uint64_t)(unsigned)soldier.currentAnim << 20) ^ (unsigned)soldier.layer1Anim;
+                    if (s_cfSeen.insert(key).second || (s_cfT >= 1.2f && s_cfT < 4.2f))
+                        checkpointf("CROUCHFIRE t %.2f crouch %d grounded %d base %08x l1 %08x act %d scope %d bw %.2f lower %.2f l1t %.2f | resolved crc %08x state \"%s\" cat %d posture %d wt %d scope %d bank \"%s\"",
+                                    s_cfT, (int)soldier.crouching, (int)soldier.grounded, (unsigned)soldier.currentAnim,
+                                    (unsigned)soldier.layer1Anim, (int)soldier.layer1Active, (int)soldier.layer1Scope,
+                                    soldier.layer1BlendWeight, soldier.layer1LowerWeight, soldier.layer1BlendTime,
+                                    g_pgCrc, g_pgStateName.c_str(), g_pgCat, g_pgPosture, g_pgWt, g_pgScope, g_pgBankName.c_str());
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("rollreload") != std::string::npos && !UiIsActive() && !soldier.dying
+                && g_playerVehicle < 0)
+            {
+                static float s_rrT = 0.0f, s_rrLog = 0.0f;
+                static bool s_rrWasRel = false, s_rrWasRoll = false;
+                static int s_rrLines = 0;
+                s_rrT += deltaSec; s_rrLog += deltaSec;
+                if (s_rrT >= 0.10f && s_rrT < 0.55f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                if (s_rrT >= 0.90f && s_rrT < 0.95f) pad.buttons |= SCE_CTRL_DOWN;
+                if (s_rrT >= 1.45f && s_rrT < 1.52f) { pad.buttons |= SCE_CTRL_CIRCLE; pad.lx = 128; pad.ly = 0; }
+                if (s_rrT >= 7.50f && s_rrT < 8.10f) pad.buttons |= SCE_CTRL_RTRIGGER;
+                if (s_rrT >= 8.40f && s_rrT < 8.47f) { pad.buttons |= SCE_CTRL_CIRCLE; pad.lx = 128; pad.ly = 0; }
+                if (s_rrT >= 8.65f && s_rrT < 8.70f) pad.buttons |= SCE_CTRL_DOWN;
+                if (!s_rrWasRel && soldier.reloading)
+                {
+                    s_rrWasRel = true;
+                    checkpointf("ROLLRELOAD t=%.2f RELOAD START rolling=%d timer=%.2f clip %d base %08x l1act %d l1 %08x",
+                                s_rrT, (int)soldier.rolling, soldier.reloadTimer, soldier.ammoInClip,
+                                (unsigned)soldier.currentAnim, (int)soldier.layer1Active, (unsigned)soldier.layer1Anim);
+                }
+                else if (s_rrWasRel && !soldier.reloading)
+                {
+                    s_rrWasRel = false;
+                    checkpointf("ROLLRELOAD t=%.2f RELOAD END clip %d rolling=%d base %08x l1act %d l1 %08x",
+                                s_rrT, soldier.ammoInClip, (int)soldier.rolling,
+                                (unsigned)soldier.currentAnim, (int)soldier.layer1Active, (unsigned)soldier.layer1Anim);
+                }
+                if (!s_rrWasRoll && soldier.rolling)
+                {
+                    s_rrWasRoll = true;
+                    checkpointf("ROLLRELOAD t=%.2f ROLL START reloading=%d timer=%.2f base %08x l1act %d l1 %08x",
+                                s_rrT, (int)soldier.reloading, soldier.reloadTimer,
+                                (unsigned)soldier.currentAnim, (int)soldier.layer1Active, (unsigned)soldier.layer1Anim);
+                }
+                else if (s_rrWasRoll && !soldier.rolling)
+                {
+                    s_rrWasRoll = false;
+                    checkpointf("ROLLRELOAD t=%.2f ROLL END reloading=%d timer=%.2f base %08x l1act %d l1 %08x",
+                                s_rrT, (int)soldier.reloading, soldier.reloadTimer,
+                                (unsigned)soldier.currentAnim, (int)soldier.layer1Active, (unsigned)soldier.layer1Anim);
+                }
+                if (s_rrLog >= 0.10f && s_rrT >= 0.50f && s_rrT < 10.60f && s_rrLines < 260)
+                {
+                    s_rrLog = 0.0f; ++s_rrLines;
+                    checkpointf("ROLLRELOAD t %.2f roll %d reload %d rt %.2f base %08x l1act %d l1 %08x scope %d clk %.2f bw %.2f ammo %d",
+                                s_rrT, (int)soldier.rolling, (int)soldier.reloading, soldier.reloadTimer,
+                                (unsigned)soldier.currentAnim, (int)soldier.layer1Active, (unsigned)soldier.layer1Anim,
+                                (int)soldier.layer1Scope, soldier.layer1ClockSec, soldier.layer1BlendWeight, soldier.ammoInClip);
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("saberworldrig") != std::string::npos && !UiIsActive() && !soldier.dying
+                && g_playerIsHero && g_playerWeaponValid && g_playerWeapon.isMelee)
+            {
+                static int s_swVeh = -1; static float s_swT = 0.0f, s_swNext = 0.0f, s_swHp0 = 0.0f;
+                static bool s_swThrown = false, s_swDone = false;
+                s_swT += deltaSec;
+                if (s_swVeh < 0 && s_swT > 2.0f)
+                {
+                    float best = 1e9f;
+                    for (size_t i = 0; i < g_vehicles.size(); ++i)
+                    {
+                        const VehicleState& v = g_vehicles[i];
+                        if (!v.alive || v.placedIndex >= placed.size()) continue;
+                        if (!IsHostile(soldier.team, v.team)) continue;
+                        const Vector3& p = placed[v.placedIndex].position;
+                        const float dd = (p.m_X - soldier.position.m_X) * (p.m_X - soldier.position.m_X)
+                                       + (p.m_Z - soldier.position.m_Z) * (p.m_Z - soldier.position.m_Z);
+                        if (dd < best) { best = dd; s_swVeh = (int)i; }
+                    }
+                    if (s_swVeh < 0) { checkpoint("SABERWORLD: no hostile vehicle alive"); s_swDone = true; }
+                    else
+                    {
+                        const VehicleState& v = g_vehicles[(size_t)s_swVeh];
+                        s_swHp0 = v.hitPoints;
+                        checkpointf("SABERWORLD target vehicle %d \"%s\" team %d hp %.0f/%.0f at %.1f m (turret %d)",
+                                    s_swVeh, v.cls.c_str(), v.team, v.hitPoints, v.maxHpOverride, sqrtf(best), (int)v.isTurret);
+                    }
+                }
+                if (s_swVeh >= 0 && !s_swDone)
+                {
+                    VehicleState& v = g_vehicles[(size_t)s_swVeh];
+                    if (!v.alive || v.placedIndex >= placed.size())
+                    { checkpointf("SABERWORLD vehicle %d is gone: hp0 %.0f -> 0", s_swVeh, s_swHp0); s_swDone = true; }
+                    else
+                    {
+                        const Vector3 op = placed[v.placedIndex].position;
+                        const float dx = op.m_X - soldier.position.m_X, dz = op.m_Z - soldier.position.m_Z;
+                        const float dl = sqrtf(dx * dx + dz * dz);
+                        if (dl > 2.2f) { soldier.position = Vector3(op.m_X - (dx / dl) * 2.2f, op.m_Y, op.m_Z - (dz / dl) * 2.2f); }
+                        soldier.yaw = atan2f(-(op.m_X - soldier.position.m_X), -(op.m_Z - soldier.position.m_Z));
+                        RestorePlayerHealth(soldier);
+                        if (s_swT < 6.0f) { if (s_swT >= s_swNext) { pad.buttons |= SCE_CTRL_RTRIGGER; s_swNext = s_swT + 0.34f; } }
+                        else if (!s_swThrown) { g_autoTouchOffhand = true; s_swThrown = true; checkpointf("SABERWORLD tapping the real offhand (saber throw) at vehicle %d hp %.0f", s_swVeh, v.hitPoints); }
+                        else if (s_swT > 10.0f)
+                        {
+                            checkpointf("SABERWORLD vehicle %d hp %.0f -> %.0f (swing %.2f s + one throw)", s_swVeh, s_swHp0, v.hitPoints, 6.0f);
+                            s_swDone = true;
+                        }
+                    }
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("aiherovehrig") != std::string::npos && !UiIsActive())
+            {
+                static int s_ahHero = -1, s_ahVeh = -1, s_ahSwings = -1;
+                static float s_ahT = 0.0f, s_ahVehHp0 = 0.0f; static bool s_ahDone = false;
+                s_ahT += deltaSec;
+                if (!s_ahDone && s_ahHero < 0 && s_ahT > 2.0f)
+                {
+                    for (size_t i = 0; i < g_aiUnits.size() && s_ahHero < 0; ++i)
+                    {
+                        const AIUnitState& o = g_aiUnits[i];
+                        if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size() || placed[o.placedIndex].inVehicle) continue;
+                        if (placed[o.placedIndex].team < 1) continue;
+                        if (placed[o.placedIndex].unitClass.find("_hero_") != std::string::npos) { s_ahHero = (int)i; break; }
+                    }
+                    if (s_ahHero < 0)
+                        for (size_t i = 0; i < g_aiUnits.size() && s_ahHero < 0; ++i)
+                        {
+                            const AIUnitState& o = g_aiUnits[i];
+                            if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size() || placed[o.placedIndex].inVehicle) continue;
+                            PlacedInstance& hp = placed[o.placedIndex];
+                            if (hp.team < 1) continue;
+                            for (size_t wi = 0; wi < g_weaponTable.size(); ++wi)
+                            {
+                                const WeaponStats& w = g_weaponTable[wi];
+                                if (!w.isMelee || w.name.find("lightsaber") == std::string::npos) continue;
+                                if (w.modelIndex >= uniqueModels.size() || uniqueModels[w.modelIndex].segments.empty()) continue;
+                                hp.weaponIndex = (int)wi;
+                                s_ahHero = (int)i;
+                                checkpointf("AIHEROVEHRIG stand-in: AI u%u \"%s\" given the map's own weapon \"%s\" (no AI hero class spawns on a vehicle map)",
+                                            (unsigned)i, hp.unitClass.c_str(), w.name.c_str());
+                                break;
+                            }
+                        }
+                    if (s_ahHero < 0) { checkpoint("AIHEROVEHRIG: no live AI unit with a melee weapon"); s_ahDone = true; }
+                    else
+                    {
+                        const PlacedInstance& hp = placed[g_aiUnits[(size_t)s_ahHero].placedIndex];
+                        float best = 1e9f;
+                        for (int pass = 0; pass < 2 && s_ahVeh < 0; ++pass)
+                            for (size_t i = 0; i < g_vehicles.size(); ++i)
+                            {
+                                const VehicleState& v = g_vehicles[i];
+                                if (!v.alive || v.placedIndex >= placed.size()) continue;
+                                if (!IsHostile(hp.team, v.team)) continue;
+                                if (v.pilot >= 0 || v.pilot == -2) continue;
+                                if (pass == 0 && !v.isTurret) continue;
+                                const Vector3& p = placed[v.placedIndex].position;
+                                const float dd = (p.m_X - hp.position.m_X) * (p.m_X - hp.position.m_X)
+                                               + (p.m_Z - hp.position.m_Z) * (p.m_Z - hp.position.m_Z);
+                                if (dd < best) { best = dd; s_ahVeh = (int)i; }
+                            }
+                        if (s_ahVeh < 0) { checkpointf("AIHEROVEHRIG: AI hero u%d has no hostile vehicle alive", s_ahHero); s_ahDone = true; }
+                        else
+                        {
+                            const VehicleState& v = g_vehicles[(size_t)s_ahVeh];
+                            s_ahVehHp0 = v.hitPoints; s_ahSwings = 0;
+                            checkpointf("AIHEROVEHRIG hero u%d \"%s\" team %d vs vehicle %d \"%s\" team %d hp %.0f/%.0f turret %d at %.1f m",
+                                        s_ahHero, hp.unitClass.c_str(), hp.team, s_ahVeh, v.cls.c_str(), v.team,
+                                        v.hitPoints, v.maxHpOverride, (int)v.isTurret, sqrtf(best));
+                        }
+                    }
+                }
+                if (s_ahHero >= 0 && s_ahVeh >= 0 && !s_ahDone)
+                {
+                    AIUnitState& o = g_aiUnits[(size_t)s_ahHero];
+                    VehicleState& v = g_vehicles[(size_t)s_ahVeh];
+                    if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size()) { checkpointf("AIHEROVEHRIG: hero u%d went down", s_ahHero); s_ahDone = true; }
+                    else if (!v.alive) { checkpointf("AIHEROVEHRIG: vehicle %d destroyed", s_ahVeh); s_ahDone = true; }
+                    else
+                    {
+                        PlacedInstance& hp = placed[o.placedIndex];
+                        const Vector3 vp = placed[v.placedIndex].position;
+                        float dx = hp.position.m_X - vp.m_X, dz = hp.position.m_Z - vp.m_Z;
+                        float dl = sqrtf(dx * dx + dz * dz);
+                        if (dl < 0.1f) { dx = 1.0f; dz = 0.0f; dl = 1.0f; }
+                        hp.position = Vector3(vp.m_X + (dx / dl) * 2.2f, vp.m_Y, vp.m_Z + (dz / dl) * 2.2f);
+                        const float yaw = atan2f(-(vp.m_X - hp.position.m_X), -(vp.m_Z - hp.position.m_Z));
+                        hp.rotation = ModelQuatFromFacingYaw(yaw);
+                        o.velX = o.velZ = 0.0f;
+                        const int wi = hp.weaponIndex;
+                        if (wi >= 0 && (size_t)wi < g_weaponTable.size() && g_weaponTable[(size_t)wi].isMelee)
+                        {
+                            const bool wasIdle = o.meleeState < 0;
+                            MeleeAiFirePress(o, hp, g_weaponTable[(size_t)wi], soldier.position, 1.0f);
+                            if (wasIdle && o.meleeState >= 0) ++s_ahSwings;
+                        }
+                        {
+                            static float s_ahLog = 0.0f; s_ahLog += deltaSec;
+                            if (s_ahLog >= 1.0f)
+                            {
+                                s_ahLog = 0.0f;
+                                checkpointf("AIHEROVEHRIG t %.0f hero u%d hp %.0f life %d at (%.1f,%.1f,%.1f) melee %d | vehicle %d hp %.0f alive %d",
+                                            s_ahT, s_ahHero, o.health, (int)o.life, hp.position.m_X, hp.position.m_Y, hp.position.m_Z,
+                                            o.meleeState, s_ahVeh, v.hitPoints, (int)v.alive);
+                            }
+                        }
+                        {
+                            static bool s_ahThrown = false;
+                            if (!s_ahThrown && s_ahT > 8.0f)
+                            {
+                                s_ahThrown = true;
+                                int twi = -1;
+                                for (size_t wi = 0; wi < g_weaponTable.size(); ++wi)
+                                    if (g_weaponTable[wi].weaponClassLabel == "meleethrow"
+                                        && g_weaponTable[wi].name.find("sabre_throw") != std::string::npos) { twi = (int)wi; break; }
+                                if (twi < 0) checkpoint("AIHEROVEHRIG: no melee-throw weapon loaded");
+                                else
+                                {
+                                    const Vector3 org(hp.position.m_X, hp.position.m_Y + 1.2f, hp.position.m_Z);
+                                    Vector3 dir(vp.m_X - org.m_X, vp.m_Y + 0.5f - org.m_Y, vp.m_Z - org.m_Z);
+                                    const float dl2 = sqrtf(dir.m_X * dir.m_X + dir.m_Y * dir.m_Y + dir.m_Z * dir.m_Z);
+                                    if (dl2 > 0.01f)
+                                    {
+                                        dir = Vector3(dir.m_X / dl2, dir.m_Y / dl2, dir.m_Z / dl2);
+                                        AiSaberThrowBegin((size_t)s_ahHero, hp, twi, org, dir, uniqueModels, placed, terrainData);
+                                        checkpointf("AIHEROVEHRIG: AI u%d throws \"%s\" at vehicle %d", s_ahHero,
+                                                    g_weaponTable[(size_t)twi].name.c_str(), s_ahVeh);
+                                    }
+                                }
+                            }
+                        }
+                        if (s_ahT > 14.0f)
+                        {
+                            checkpointf("AIHEROVEHRIG vehicle %d \"%s\" hp %.0f -> %.0f after %d AI swings (%.0f s)",
+                                        s_ahVeh, v.cls.c_str(), s_ahVehHp0, v.hitPoints, s_ahSwings, s_ahT - 2.0f);
+                            s_ahDone = true;
+                        }
+                    }
+                }
+            }
+            if (s_autoState > 3 && s_autoScript.find("aiacc2r") != std::string::npos && !UiIsActive() && !soldier.dying)
+            {
+                static float s_ar = -1.0f, s_art = 0.0f;
+                static int s_artgt = -1;
+                static Vector3 s_ardir(0.0f, 0.0f, 1.0f);
+                static bool s_ardirOk = false;
+                if (s_ar < 0.0f)
+                {
+                    s_ar = 30.0f;
+                    const size_t rp = s_autoScript.find("aiacc2r=");
+                    if (rp != std::string::npos) { const float v = (float)atof(s_autoScript.c_str() + rp + 8); if (v > 5.0f) s_ar = v; }
+                    checkpointf("AIACC2R: stand-off %.1f m", s_ar);
+                }
+                s_art += deltaSec;
+                static float s_arRetry = -100.0f;
+                if (s_artgt < 0 && s_art > 2.0f && s_art - s_arRetry > 5.0f)
+                {
+                    s_arRetry = s_art;
+                    float best = 1e9f; size_t bi = SIZE_MAX;
+                    for (size_t i = 0; i < g_aiUnits.size(); ++i)
+                    {
+                        const AIUnitState& o = g_aiUnits[i];
+                        if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size()) continue;
+                        if (placed[o.placedIndex].unitClass.find("sniper") == std::string::npos) continue;
+                        if (!IsHostile(soldier.team, placed[o.placedIndex].team)) continue;
+                        const Vector3& p = placed[o.placedIndex].position;
+                        const float dd = (p.m_X - soldier.position.m_X) * (p.m_X - soldier.position.m_X)
+                                       + (p.m_Z - soldier.position.m_Z) * (p.m_Z - soldier.position.m_Z);
+                        if (dd < best) { best = dd; bi = i; }
+                    }
+                    if (bi == SIZE_MAX) { checkpointf("AIACC2R: no enemy marksman alive (%.0f s)", s_art); s_artgt = -2; }
+                    else
+                    {
+                        s_artgt = (int)bi;
+                        checkpointf("AIACC2R: target AI %u class \"%s\" found at %.1f m, stand-off %.1f m",
+                                    (unsigned)bi, placed[g_aiUnits[bi].placedIndex].unitClass.c_str(), sqrtf(best), s_ar);
+                    }
+                }
+                if (s_artgt >= 0)
+                {
+                    AIUnitState& o = g_aiUnits[(size_t)s_artgt];
+                    if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size())
+                    { checkpointf("AIACC2R: target AI %d went down", s_artgt); s_artgt = -2; }
+                    else
+                    {
+                        if (!s_ardirOk)
+                        {
+                            static const float kDir8[8][2] = { {1, 0}, {0.7071f, 0.7071f}, {0, 1}, {-0.7071f, 0.7071f},
+                                                               {-1, 0}, {-0.7071f, -0.7071f}, {0, -1}, {0.7071f, -0.7071f} };
+                            Vector3 eye = soldier.position; eye.m_Y += 1.5f;
+                            for (int i = 0; i < 8; ++i)
+                            {
+                                const Vector3 dir(kDir8[i][0], 0.0f, kDir8[i][1]);
+                                float hd = 0.0f; Vector3 hp2;
+                                if (!FireRayHitTest(eye, dir, s_ar - 0.5f, uniqueModels, placed, hd, hp2, SIZE_MAX))
+                                {
+                                    s_ardir = dir; s_ardirOk = true;
+                                    checkpointf("AIACC2R: direction %d (%.2f, %.2f) clear to %.1f m", i, dir.m_X, dir.m_Z, s_ar);
+                                    break;
+                                }
+                            }
+                            if (!s_ardirOk) { checkpoint("AIACC2R: no clear direction - the marksman will not see him"); s_ardirOk = true; }
+                        }
+                        placed[o.placedIndex].position = Vector3(soldier.position.m_X + s_ardir.m_X * s_ar,
+                                                                 soldier.position.m_Y,
+                                                                 soldier.position.m_Z + s_ardir.m_Z * s_ar);
+                        o.velX = o.velZ = 0.0f;
+                    }
+                }
+            }
             if (s_autoState > 3 && s_autoScript.find("heroffhit") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static int s_ffTarget = -1; static float s_ffT = 0.0f, s_ffNext = 0.0f;
@@ -18366,7 +21580,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && s_autoScript.find("herodmg") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static float s_dt = 0.0f; s_dt += deltaSec;
@@ -18457,7 +21670,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && s_autoScript.find("offhandraw") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static float s_oT = 0.0f; const float po = s_oT; s_oT += deltaSec;
@@ -18470,7 +21682,6 @@ template <class C> static void AutotestPhase(C& c)
                 g_autoHoldOffhand = (s_oT >= 4.0f && s_oT < 7.0f) || (s_oT >= 9.0f && s_oT < 12.0f);
                 if (s_oT >= 8.0f && s_oT < 8.06f) pad.buttons |= SCE_CTRL_LEFT;
             }
-
             if (s_autoState > 3 && s_autoScript.find("guidedsteer") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static float s_gsT = 0.0f; s_gsT += deltaSec;
@@ -18480,7 +21691,6 @@ template <class C> static void AutotestPhase(C& c)
                 else if (s_gsT >= 5.0f && s_gsT < 6.0f) pad.rx = 255;
                 else if (s_gsT >= 6.2f && s_gsT < 7.2f) pad.rx = 0;
             }
-
             if (s_autoState > 3 && s_autoScript.find("guidedtest") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static float s_gT = 0.0f; s_gT += deltaSec;
@@ -18489,14 +21699,12 @@ template <class C> static void AutotestPhase(C& c)
                 if ((s_gT >= 4.0f && s_gT < 4.1f) || (s_gT >= 9.0f && s_gT < 9.1f)) pad.buttons |= SCE_CTRL_RTRIGGER;
                 if (s_gT >= 9.0f && g_guided.active && !g_guided.exploded) pad.buttons |= SCE_CTRL_LTRIGGER;
             }
-
             if (s_autoScript.find("campaccept") != std::string::npos && UiPausesGame() && g_campPopupKind == 2)
             {
                 static float s_caLog = 0.0f; s_caLog += deltaSec;
                 if (s_caLog > 2.0f) { s_caLog = 0.0f; checkpointf("CAMPACCEPT CROSS on popup \"%s\" at %.1f s", g_campPopupKey.c_str(), MissionClockSec()); }
                 pad.buttons |= SCE_CTRL_CROSS;
             }
-
             if (s_autoScript.find("campdiag") != std::string::npos && s_autoState > 3)
             {
                 static float s_cdT = 0.0f; s_cdT += deltaSec;
@@ -18519,13 +21727,11 @@ template <class C> static void AutotestPhase(C& c)
                                 soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z);
                 }
             }
-
             {
                 const size_t ct = s_autoScript.find("cptest=");
                 if (ct != std::string::npos && !soldier.dying && !UiIsActive())
                 {
                     const std::string want = s_autoScript.substr(ct + 7, s_autoScript.find_first_of(" \t\r\n", ct + 7) - (ct + 7));
-
                     const size_t cr = s_autoScript.find("cpregion=");
                     if (cr != std::string::npos)
                     {
@@ -18551,7 +21757,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                 }
             }
-
             if (s_autoScript.find("atte2enter") != std::string::npos)
             {
                 static bool s_done = false;
@@ -18562,7 +21767,6 @@ template <class C> static void AutotestPhase(C& c)
                         if (v.alive && v.placedIndex < placed.size() && strcasecmp(placed[v.placedIndex].instName.c_str(), "atte2") == 0)
                         { s_done = true; checkpointf("VEHNAME test: the player enters \"%s\"", placed[v.placedIndex].instName.c_str()); CampFireEnterVehicle(g_playerSoldierForScripts, placed[v.placedIndex].instName); break; }
             }
-
             if (s_autoScript.find("choketrace") != std::string::npos)
             {
                 static int s_v = -1; static float s_t = 0.0f, s_next = 0.0f;
@@ -18583,7 +21787,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("deathrig") != std::string::npos)
             {
                 static float s_drT = 0.0f; static int s_drDone = 0;
@@ -18606,6 +21809,94 @@ template <class C> static void AutotestPhase(C& c)
                     g_damageSource = nullptr;
                 }
             }
+            if (s_autoState > 3 && s_autoScript.find("empslide") != std::string::npos && !UiIsActive() && !soldier.dying)
+            {
+                static float s_et = 0.0f; s_et += deltaSec;
+                static int s_ePhase = 0; static float s_eNext = 0.0f;
+                static const std::string s_eWant = [&]() -> std::string
+                {
+                    const size_t p = s_autoScript.find("empslide=");
+                    if (p == std::string::npos) return std::string("imp_hero_emperor");
+                    size_t b = p + 9, e = b;
+                    while (e < s_autoScript.size() && (isalnum((unsigned char)s_autoScript[e]) || s_autoScript[e] == '_')) ++e;
+                    return s_autoScript.substr(b, e - b);
+                }();
+                if (soldier.loadoutClass != s_eWant)
+                {
+                    g_playerLoadoutClass = s_eWant;
+                    InitPlayerLoadout(soldier, g_playerLoadoutClass);
+                    checkpointf("EMPSLIDE rig: player armed as \"%s\" weapon \"%s\"", g_playerLoadoutClass.c_str(),
+                                g_playerWeaponValid ? g_playerWeapon.name.c_str() : "?");
+                }
+                if (s_ePhase == 0 && s_et > 2.0f)
+                {
+                    s_ePhase = 1;
+                    for (std::map<std::string, UnitLoadout>::const_iterator it = g_unitClassLoadout.begin();
+                         it != g_unitClassLoadout.end(); ++it)
+                    {
+                        if (it->first.find("_hero_") == std::string::npos) continue;
+                        const std::string ch = ComboCharacterFor(it->first);
+                        for (size_t si = 0; si < it->second.slotWeapon.size(); ++si)
+                        {
+                            const int wi = it->second.slotWeapon[si];
+                            if (wi < 0 || (size_t)wi >= g_weaponTable.size()) continue;
+                            const WeaponStats& w = g_weaponTable[(size_t)wi];
+                            if (w.jedi.states.empty()) continue;
+                            checkpointf("EMPSLIDE rig: class \"%s\" char \"%s\" weapon \"%s\" %u combo state(s), idle %d",
+                                        it->first.c_str(), ch.c_str(), w.name.c_str(), (unsigned)w.jedi.states.size(), w.jedi.idle);
+                            Vector3 idleRoot(0.0f, 0.0f, 0.0f);
+                            {
+                                const LayeredAnim& il = ResolveSoldierAnimForCharacter(ACAT_MOVEMENT, ch.c_str(),
+                                    AnimWeaponTypeForWeapon(w), AP_STAND, "idle_emote");
+                                if (il.valid && il.base.valid && il.base.bank != nullptr)
+                                {
+                                    const AnimatedBonePose ip = SampleBonePose(*il.base.bank, il.base.crc, BoneRootCrc(), 0.0f);
+                                    if (ip.valid) idleRoot = ip.position;
+                                }
+                            }
+                            for (size_t st = 0; st < w.jedi.states.size(); ++st)
+                            {
+                                const combo::State& cs = w.jedi.states[st];
+                                if (cs.anim.empty()) continue;
+                                MeleeState ms; ms.anim = cs.anim;
+                                const ResolvedAnim* clip = MeleeClipFor(ch, w, ms);
+                                if (clip == nullptr || clip->bank == nullptr || clip->frames < 2) continue;
+                                const float last = (float)(clip->frames - 1);
+                                const AnimatedBonePose d0 = SampleBonePose(*clip->bank, clip->crc, CRC::CalcLowerCRC("dummyroot"), 0.0f);
+                                const AnimatedBonePose d1 = SampleBonePose(*clip->bank, clip->crc, CRC::CalcLowerCRC("dummyroot"), last);
+                                const AnimatedBonePose r0 = SampleBonePose(*clip->bank, clip->crc, BoneRootCrc(), 0.0f);
+                                const AnimatedBonePose r1 = SampleBonePose(*clip->bank, clip->crc, BoneRootCrc(), last);
+                                if (!r0.valid) continue;
+                                float peak = 0.0f;
+                                for (uint32_t f = 0; f < clip->frames; ++f)
+                                {
+                                    const AnimatedBonePose rp = SampleBonePose(*clip->bank, clip->crc, BoneRootCrc(), (float)f);
+                                    if (!rp.valid) continue;
+                                    const float dx = rp.position.m_X - idleRoot.m_X, dy = rp.position.m_Y - idleRoot.m_Y, dz = rp.position.m_Z - idleRoot.m_Z;
+                                    const float d = sqrtf(dx*dx + dy*dy + dz*dz);
+                                    if (d > peak) peak = d;
+                                }
+                                checkpointf("EMPSLIDE clip \"%s\" state \"%s\" animMove %d upper %d frames %u: DummyRoot Z %.3f -> %.3f (%.3f m), bone_root (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f) net %.3f m, idle root (%.3f, %.3f, %.3f), peak off idle %.3f m",
+                                            cs.anim.c_str(), cs.name.c_str(), (int)cs.animatedMove, (int)!cs.animUpper.empty(),
+                                            (unsigned)clip->frames, d0.position.m_Z, d1.valid ? d1.position.m_Z : d0.position.m_Z,
+                                            d1.valid ? d1.position.m_Z - d0.position.m_Z : 0.0f,
+                                            r0.position.m_X, r0.position.m_Y, r0.position.m_Z,
+                                            r1.valid ? r1.position.m_X : 0.0f, r1.valid ? r1.position.m_Y : 0.0f, r1.valid ? r1.position.m_Z : 0.0f,
+                                            r1.valid ? sqrtf((r1.position.m_X-r0.position.m_X)*(r1.position.m_X-r0.position.m_X)
+                                                           + (r1.position.m_Y-r0.position.m_Y)*(r1.position.m_Y-r0.position.m_Y)
+                                                           + (r1.position.m_Z-r0.position.m_Z)*(r1.position.m_Z-r0.position.m_Z)) : 0.0f,
+                                            idleRoot.m_X, idleRoot.m_Y, idleRoot.m_Z, peak);
+                            }
+                        }
+                    }
+                }
+                if (s_ePhase >= 1 && s_et >= s_eNext && g_playerWeaponValid && (g_pc.st < 0 || g_pc.st == g_playerWeapon.jedi.idle))
+                {
+                    pad.buttons |= SCE_CTRL_RTRIGGER;
+                    s_eNext = s_et + 1.4f;
+                    checkpointf("EMPSLIDE rig: Fire tap at t %.2f (state %d)", s_et, g_pc.st);
+                }
+            }
             if (s_autoState > 3 && s_autoScript.find("heroforce") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static float s_ft = 0.0f; s_ft += deltaSec;
@@ -18614,7 +21905,6 @@ template <class C> static void AutotestPhase(C& c)
                 static float s_fStand = 3.5f;
                 static bool s_fWantArea = false;
                 static ForceChokeChannel s_fAiChoke;
-
                 if (s_autoScript.find("anakin") != std::string::npos && !soldier.dying
                     && soldier.loadoutClass != "rep_hero_anakin")
                 {
@@ -18623,7 +21913,6 @@ template <class C> static void AutotestPhase(C& c)
                     checkpointf("HEROFORCE rig: player re-armed as \"%s\" (energy %.0f, maxhp %.0f)",
                                 g_playerLoadoutClass.c_str(), soldier.energy, g_playerHeroMaxHealth);
                 }
-
                 auto lowerCopy = [](std::string v) { for (char& ch : v) ch = (char)tolower((unsigned char)ch); return v; };
                 static const std::string s_fWantCls = [&]() -> std::string
                 {
@@ -18653,7 +21942,6 @@ template <class C> static void AutotestPhase(C& c)
                 {
                     auto lit = g_unitClassLoadout.find(cls);
                     if (lit == g_unitClassLoadout.end()) return -1;
-
                     const bool wantChoke = s_autoScript.find("emperorchoke") != std::string::npos
                                         || s_autoScript.find("anakin") != std::string::npos
                                         || s_autoScript.find("choketap") != std::string::npos;
@@ -18668,7 +21956,6 @@ template <class C> static void AutotestPhase(C& c)
                 };
                 if (s_fPhase == 0 && s_ft > 2.0f)
                 {
-
                     if (s_autoScript.find("anakin") != std::string::npos && g_playerLoadoutClass != "rep_hero_anakin")
                     {
                         g_playerLoadoutClass = "rep_hero_anakin";
@@ -18693,12 +21980,10 @@ template <class C> static void AutotestPhase(C& c)
                                     fw.emConeLen, fw.emConeAngle, (int)fw.isAreaEffect, fw.aeType.c_str(), (int)fw.aeHold,
                                     fw.aeRange, fw.aeRadius, fw.aeRadius * 2.0f, fw.aeHeight, fw.aeDamage, fw.aeEnergyRate,
                                     fw.aeFalloff, fw.aeMaxTargets, soldier.energy);
-
                         s_fStand = fw.aeRange > 0.0f
                                      ? (s_autoScript.find("choketap") != std::string::npos ? 6.0f : 8.0f)
                                      : (fw.emPush < 0.0f ? 15.0f : 3.5f);
                         s_fWantArea = fw.isAreaEffect;
-
                         s_fPhase = 3; s_fPhaseT = s_ft;
                     }
                 }
@@ -18743,7 +22028,6 @@ template <class C> static void AutotestPhase(C& c)
                         else
                         {
                             const Vector3 op = placed[o.placedIndex].position;
-
                             {
                                 static bool s_fProbed = false;
                                 if (!s_fProbed && s_autoScript.find("chokeprobe") != std::string::npos)
@@ -18771,7 +22055,6 @@ template <class C> static void AutotestPhase(C& c)
                             }
                             const bool tapModeNow = s_autoScript.find("choketap") != std::string::npos;
                             const bool lightningNow = s_autoScript.find("lightningtap") != std::string::npos;
-
                             static const float s_fFixedDist = [&]() -> float
                             {
                                 const size_t p = s_autoScript.find("chokedist=");
@@ -18792,7 +22075,6 @@ template <class C> static void AutotestPhase(C& c)
                             }
                             else if (tapModeNow || lightningNow)
                             {
-
                                 bool clear = false;
                                 static const float dists[4] = { 4.0f, 6.0f, 8.0f, 10.0f };
                                 for (int di = 0; di < 4 && !clear; ++di)
@@ -18813,12 +22095,10 @@ template <class C> static void AutotestPhase(C& c)
                             const float eyeY = soldier.position.m_Y + 1.6f;
                             soldier.position = stand;
                             soldier.yaw = atan2f(-(op.m_X - stand.m_X), -(op.m_Z - stand.m_Z));
-
                             soldier.pitch = (s_fFixedDist > 0.0f)
                                               ? atan2f((op.m_Y + 1.0f) - (stand.m_Y + 1.6f), s_fStand)
                                               : atan2f((op.m_Y + 1.0f) - eyeY, s_fStand);
                             RestorePlayerHealth(soldier);
-
                             bool choke = false;
                             const int fslot = forceSlotOf(g_playerLoadoutClass);
                             if (fslot >= 0)
@@ -18838,7 +22118,6 @@ template <class C> static void AutotestPhase(C& c)
                             {
                                 if (tapMode)
                                 {
-
                                     g_autoHoldOffhand = false;
                                     const bool refilled = (s_fTapT < 0.0f) || (s_ft - s_fTapT >= 10.0f);
                                     if (!g_playerChoke.active && refilled && soldier.energy >= 40.0f)
@@ -18850,7 +22129,6 @@ template <class C> static void AutotestPhase(C& c)
                                                     s_fTarget, placed[o.placedIndex].unitClass.c_str(), s_fStand,
                                                     o.health, o.maxHealth, soldier.energy);
                                     }
-
                                     if (s_autoScript.find("chokestop") != std::string::npos && g_playerChoke.active && !s_fStopped
                                         && s_fTapT >= 0.0f && s_ft - s_fTapT >= 2.0f)
                                     { s_fStopped = true; s_fStopAt = s_ft; }
@@ -18860,14 +22138,12 @@ template <class C> static void AutotestPhase(C& c)
                                 else if (s_autoScript.find("lightningtap") != std::string::npos
                                       || s_autoScript.find("lightninghold") != std::string::npos)
                                 {
-
                                     static int s_ltPhase = 0;
                                     static float s_ltStart = 0.0f, s_ltNext = 0.0f, s_ltHp = 0.0f, s_ltEn = 0.0f;
                                     g_autoHoldOffhand = false;
                                     const bool ltHold = s_autoScript.find("lightninghold") != std::string::npos;
                                     if (ltHold)
                                     {
-
                                         g_lightningPinFull = true;
                                         g_playerEnergyOverheat = false;
                                         g_autoHoldOffhand = false;
@@ -18905,7 +22181,6 @@ template <class C> static void AutotestPhase(C& c)
                                 }
                                 else
                                 {
-
                                     const float cyc = fmodf(s_ft - s_fPhaseT, 4.5f);
                                     const bool hold = (cyc < 3.0f);
                                     if (hold && !s_fChoking)
@@ -18934,7 +22209,6 @@ template <class C> static void AutotestPhase(C& c)
                                             o.health, o.maxHealth, soldier.energy);
                                 g_autoTouchOffhand = true;
                                 s_fNext = s_ft + 1.2f;
-
                                 s_fAfterT = s_ft + 0.75f;
                             }
                             if (!choke && s_fAfterT >= 0.0f && s_ft >= s_fAfterT)
@@ -18952,10 +22226,8 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 else if (s_fPhase == 3)
                 {
-
                     if (s_fAiCaster < 0 && s_ft - s_fPhaseT > 0.5f)
                     {
-
                         for (int pass = 0; pass < 2 && s_fAiCaster < 0; ++pass)
                         for (size_t i = 0; i < g_aiUnits.size(); ++i)
                         {
@@ -19045,7 +22317,6 @@ template <class C> static void AutotestPhase(C& c)
                     else if (s_fAiCaster >= 0) { if (s_fAiChoke.active) s_fAiChoke.active = false; s_fPhase = 1; s_fPhaseT = s_ft; s_fTarget = -1; }
                 }
             }
-
             if (s_autoState > 3 && s_autoScript.find("saberwall") != std::string::npos && !UiIsActive() && !soldier.dying)
             {
                 static float s_wt = 0.0f; s_wt += deltaSec;
@@ -19086,7 +22357,347 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
+    if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("pickcorpse") != std::string::npos
+        && s_autoScript.find("pickcorpseold") == std::string::npos)
+    {
+        static int s_pcPhase = 0, s_pcPick = -2, s_pcDropped = 0, s_pcAi = -1;
+        static uint32_t s_pcId = 0;
+        static float s_pcT = 0.0f, s_pcStart = -1.0f;
+        s_pcT += deltaSec;
+        if (s_pcStart < 0.0f) s_pcStart = s_pcT;
+        if (s_pcPick == -2)
+        {
+            s_pcPick = -1;
+            for (size_t i = 0; i < g_weaponTable.size(); ++i)
+                if (g_weaponTable[i].isPickupType && g_weaponTable[i].pickupHealth > 0.0f) { s_pcPick = (int)i; break; }
+            checkpointf("PICKCORPSE t=%.2f: health pickup weapon %d (%s)", s_pcT, s_pcPick,
+                        s_pcPick >= 0 ? g_weaponTable[(size_t)s_pcPick].name.c_str() : "none");
+        }
+        auto livePacks = [&]() -> int {
+            int n = 0;
+            for (const ActiveOrdnance& o : g_activeOrdnance) if (s_pcId != 0 && o.id == s_pcId) ++n;
+            return n;
+        };
+        if (s_pcPick >= 0 && s_pcPhase == 0 && s_pcT - s_pcStart > 3.0f && !soldier.dying)
+        {
+            const Vector3 at(soldier.position.m_X, soldier.position.m_Y + 0.15f, soldier.position.m_Z);
+            SpawnRealOrdnance(at, Vector3(0.0f, -1.0f, 0.0f), s_pcPick, true, SIZE_MAX, 0.0f); ++s_pcDropped;
+            for (const ActiveOrdnance& o : g_activeOrdnance) if (o.weaponIndex == s_pcPick) s_pcId = o.id;
+            soldier.health = 0.0f;
+            beginSoldierDeath(soldier.position);
+            s_pcPhase = 1;
+            checkpointf("PICKCORPSE phase 1: the PLAYER died at (%.2f,%.2f,%.2f) standing on a \"%s\" - the pack must survive (T1d pObject->IsAlive())",
+                        soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z, g_weaponTable[(size_t)s_pcPick].name.c_str());
+        }
+        else if (s_pcPhase == 1 && s_pcT - s_pcStart > 5.5f)
+        {
+            const int n = livePacks();
+            checkpointf("PICKCORPSE phase 1 RESULT: player dying=%d hp %.0f; %d pack(s) of %d still on the ground -> %s",
+                        (int)soldier.dying, soldier.health, n, s_pcDropped,
+                        n == s_pcDropped ? "left in place (retail)" : "COLLECTED BY THE CORPSE (old rule)");
+            for (auto it = g_activeOrdnance.begin(); it != g_activeOrdnance.end(); )
+                if (s_pcId != 0 && it->id == s_pcId) it = g_activeOrdnance.erase(it); else ++it;
+            s_pcDropped = 0; s_pcId = 0;
+            s_pcAi = -1;
+            for (size_t i = 0; i < g_aiUnits.size(); ++i)
+                if (g_aiUnits[i].life == AI_LIFE_ALIVE && g_aiUnits[i].placedIndex < placed.size()
+                    && IsHostile(soldier.team, placed[g_aiUnits[i].placedIndex].team)) { s_pcAi = (int)i; break; }
+            if (s_pcAi >= 0)
+            {
+                const PlacedInstance& ap = placed[g_aiUnits[(size_t)s_pcAi].placedIndex];
+                const Vector3 at(ap.position.m_X, ap.position.m_Y + 1.0f, ap.position.m_Z);
+                SpawnRealOrdnance(at, Vector3(0.0f, -1.0f, 0.0f), s_pcPick, false, SIZE_MAX, 0.0f); ++s_pcDropped;
+                s_pcId = 0; for (const ActiveOrdnance& o : g_activeOrdnance) if (o.weaponIndex == s_pcPick) s_pcId = o.id;
+                ApplyDamageToAIUnit((size_t)s_pcAi, g_aiUnits[(size_t)s_pcAi].health + 1.0f, placed);
+                checkpointf("PICKCORPSE phase 2: AI %d \"%s\" killed through ApplyDamageToAIUnit with a \"%s\" at its corpse",
+                            s_pcAi, ap.unitClass.c_str(), g_weaponTable[(size_t)s_pcPick].name.c_str());
+            }
+            else checkpoint("PICKCORPSE phase 2: no hostile AI - not measured");
+            s_pcPhase = 2;
+            s_pcStart = s_pcT;
+        }
+        else if (s_pcPhase == 2 && s_pcT - s_pcStart > 2.5f)
+        {
+            const int n = livePacks();
+            checkpointf("PICKCORPSE phase 2 RESULT: AI corpse, %d pack(s) of %d still on the ground -> %s",
+                        n, s_pcDropped, n == s_pcDropped ? "left in place (retail; the AI path already gates on life)" : "COLLECTED BY THE CORPSE");
+            s_pcPhase = 3;
+            for (auto it = g_activeOrdnance.begin(); it != g_activeOrdnance.end(); )
+                if (it->weaponIndex == s_pcPick) it = g_activeOrdnance.erase(it); else ++it;
+        }
+        if (s_pcPhase >= 2)
+        {
+            static bool s_itPlanted = false, s_itReported = false; static int s_itWi = -2; static float s_itT = 0.0f;
+            if (s_itWi == -2)
+            {
+                s_itWi = -1;
+                for (size_t i = 0; i < g_weaponTable.size(); ++i)
+                    if (g_weaponTable[i].name.find("timebomb") != std::string::npos) { s_itWi = (int)i; break; }
+                checkpointf("ITEMTIMER rig: timebomb weapon %d (%s)", s_itWi, s_itWi >= 0 ? g_weaponTable[(size_t)s_itWi].name.c_str() : "none");
+            }
+            if (s_itWi >= 0 && !s_itPlanted && s_pcPhase == 3)
+            {
+                const Vector3 d = GetForward(soldier.yaw, 0.0f);
+                const Vector3 at(soldier.position.m_X + d.m_X * 2.0f, soldier.position.m_Y + 1.0f, soldier.position.m_Z + d.m_Z * 2.0f);
+                SpawnRealOrdnance(at, Vector3(0.0f, -1.0f, 0.0f), s_itWi, true, SIZE_MAX, 0.0f);
+                s_itPlanted = true; s_itT = 0.0f;
+                checkpoint("ITEMTIMER rig: planted one real timebomb 2 m ahead, on the player's own path");
+            }
+            if (s_itPlanted && !s_itReported)
+            {
+                s_itT += deltaSec;
+                for (const ActiveOrdnance& o : g_activeOrdnance)
+                    if (o.weaponIndex == s_itWi && o.stuck && s_itT > 1.0f && !s_itReported)
+                    {
+                        s_itReported = true;
+                        checkpointf("ITEMTIMER rig: the planted timebomb is STUCK with %.2f s of fuse left - the numeral is drawn by DrawItemTimers when `itemtimer` is on",
+                                    o.lifeRemaining);
+                    }
+            }
+        }
+    }
 
+            if (s_autoState > 3 && s_autoScript.find("heroproof") != std::string::npos && !UiIsActive() && !soldier.dying
+                && g_playerIsHero && g_playerHeroMaxHealth > 0.0f)
+            {
+                static float s_hpT = 0.0f; s_hpT += deltaSec;
+                static int s_hpPhase = 0, s_hpPick = -2, s_hpDroid = -1, s_hpTarget = -1, s_hpKills = 0, s_hpVeh = -1;
+                static std::vector<int> s_hpSkip;
+                static float s_hpPhaseT = 0.0f, s_hpNext = 0.0f, s_hpKillT = -1.0f;
+                static unsigned s_hpDroidServes0 = 0;
+                static bool s_hpSetHp = false, s_hpFire = false;
+                auto aiAlive = [&](int i) -> bool {
+                    return i >= 0 && (size_t)i < g_aiUnits.size() && g_aiUnits[(size_t)i].life == AI_LIFE_ALIVE
+                        && g_aiUnits[(size_t)i].placedIndex < placed.size() && g_aiUnits[(size_t)i].health > 0.0f;
+                };
+                auto nearestHostile = [&](float skipWithin) -> int {
+                    float best = 1e9f; int bi = -1;
+                    for (size_t i = 0; i < g_aiUnits.size(); ++i)
+                    {
+                        if (!aiAlive((int)i)) continue;
+                        bool skipped = false;
+                        for (int k : s_hpSkip) if (k == (int)i) { skipped = true; break; }
+                        if (skipped) continue;
+                        const PlacedInstance& op = placed[g_aiUnits[i].placedIndex];
+                        if (!IsHostile(soldier.team, op.team)) continue;
+                        const float dx = op.position.m_X - soldier.position.m_X, dz = op.position.m_Z - soldier.position.m_Z;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 < skipWithin * skipWithin && skipWithin > 0.0f) continue;
+                        if (d2 < best) { best = d2; bi = (int)i; }
+                    }
+                    return bi;
+                };
+                if (s_hpPhase == 0)
+                {
+                    s_hpPhase = 1; s_hpPhaseT = s_hpT;
+                    if (s_hpPick == -2)
+                    {
+                        s_hpPick = -1;
+                        for (size_t i = 0; i < g_weaponTable.size(); ++i)
+                            if (g_weaponTable[i].isPickupType && g_weaponTable[i].pickupHealth > 0.0f) { s_hpPick = (int)i; break; }
+                    }
+                    if (s_hpPick >= 0)
+                    {
+                        const Vector3 at(soldier.position.m_X, soldier.position.m_Y + 0.15f, soldier.position.m_Z);
+                        SpawnRealOrdnance(at, Vector3(0.0f, -1.0f, 0.0f), s_hpPick, true, SIZE_MAX, 0.0f);
+                        checkpointf("HEROPROOF phase 1: hero \"%s\" hp %.0f/%.0f; dropped \"%s\" (health +%.0f, ammo %.0f, energy %.0f) at his feet",
+                                    g_playerLoadoutClass.c_str(), soldier.health, g_playerHeroMaxHealth, g_weaponTable[(size_t)s_hpPick].name.c_str(),
+                                    g_weaponTable[(size_t)s_hpPick].pickupHealth, g_weaponTable[(size_t)s_hpPick].pickupAmmo,
+                                    g_weaponTable[(size_t)s_hpPick].pickupEnergy);
+                    }
+                    else checkpoint("HEROPROOF phase 1: no health pickup item in the weapon table - not measured");
+                }
+                else if (s_hpPhase == 1 && s_hpT - s_hpPhaseT > 2.5f)
+                {
+                    int live = 0; float dist = -1.0f;
+                    for (const ActiveOrdnance& o : g_activeOrdnance)
+                        if (o.weaponIndex == s_hpPick && o.stuck)
+                        {
+                            ++live;
+                            dist = sqrtf((o.pos.m_X - soldier.position.m_X) * (o.pos.m_X - soldier.position.m_X)
+                                       + (o.pos.m_Z - soldier.position.m_Z) * (o.pos.m_Z - soldier.position.m_Z));
+                        }
+                    const bool consumed = (live == 0);
+                    checkpointf("HEROPROOF phase 1 RESULT: hero hp %.0f/%.0f (dropped to %.0f for the test); the pack is %s at %.2f m - %s",
+                                soldier.health, g_playerHeroMaxHealth, g_playerHeroMaxHealth * 0.5f,
+                                live > 0 ? "STILL THERE" : "GONE", dist < 0.0f ? 0.0f : dist,
+                                consumed ? "CONSUMED (a hero must not take health)" : "left in place (T1d PowerupItem::CollisionCallback: bUsed false)");
+                    for (auto it = g_activeOrdnance.begin(); it != g_activeOrdnance.end(); )
+                    {
+                        if (it->weaponIndex == s_hpPick) { it = g_activeOrdnance.erase(it); continue; }
+                        ++it;
+                    }
+                    s_hpDroid = -1;
+                    float bd = 1e9f;
+                    for (size_t si = 0; si < g_stations.size(); ++si)
+                    {
+                        const PowerupStationState& st = g_stations[si];
+                        if (!st.alive || st.placedIndex == SIZE_MAX || st.soldierHealth <= 0.0f) continue;
+                        const float dx = st.position.m_X - soldier.position.m_X, dz = st.position.m_Z - soldier.position.m_Z;
+                        if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; s_hpDroid = (int)si; }
+                    }
+                    s_hpPhase = 2; s_hpPhaseT = s_hpT;
+                    if (s_hpDroid >= 0)
+                    {
+                        const PowerupStationState& st = g_stations[(size_t)s_hpDroid];
+                        soldier.position = Vector3(st.position.m_X + 0.5f, st.position.m_Y, st.position.m_Z);
+                        s_hpDroidServes0 = st.servesPlayer;
+                        checkpointf("HEROPROOF phase 2: hero hp %.0f/%.0f inside health droid #%d \"%s\" (radius %.1f, tick %.2f s, heals %.0f): servesPlayer %u",
+                                    soldier.health, g_playerHeroMaxHealth, s_hpDroid, st.cls.c_str(), st.radius, st.powerupDelay,
+                                    st.soldierHealth, st.servesPlayer);
+                    }
+                    else checkpoint("HEROPROOF phase 2: no health droid on this map - not measured");
+                }
+                else if (s_hpPhase == 2 && s_hpT - s_hpPhaseT > 2.5f)
+                {
+                    if (s_hpDroid >= 0)
+                    {
+                        const PowerupStationState& st = g_stations[(size_t)s_hpDroid];
+                        checkpointf("HEROPROOF phase 2 RESULT: hero hp %.0f/%.0f after %.1f s inside droid #%d; servesPlayer %u -> %u (%s)",
+                                    soldier.health, g_playerHeroMaxHealth, s_hpT - s_hpPhaseT, s_hpDroid,
+                                    s_hpDroidServes0, st.servesPlayer,
+                                    st.servesPlayer == s_hpDroidServes0 ? "not served (T1d PowerupStation::Update bUsed false)"
+                                                                        : "COUNTED AS SERVED (no heal happened)");
+                    }
+                    s_hpPhase = 3; s_hpPhaseT = s_hpT; s_hpTarget = -1; s_hpKills = 0; s_hpSetHp = false;
+                    int aiHeroes = 0;
+                    for (const AIUnitState& au : g_aiUnits)
+                        if (au.life == AI_LIFE_ALIVE && au.placedIndex < placed.size()
+                            && UnitClassIsHero(placed[au.placedIndex].unitClass, au.homeTeam)) ++aiHeroes;
+                    checkpointf("HEROPROOF phase 3: 16 kills at 1.6 m; hp put at %.0f/%.0f before each (heal visible); "
+                                "AI heroes on the field now: %d (the AI-hero heal needs one to spawn)",
+                                soldier.health, g_playerHeroMaxHealth, aiHeroes);
+                }
+                else if (s_hpPhase == 3)
+                {
+                    if (g_playerHeroKillsSpawn >= 16) { s_hpPhase = 4; s_hpPhaseT = s_hpT; s_hpTarget = -1;
+                        checkpointf("HEROPROOF phase 3 RESULT: 16 kills this spawn (the rule's own counter, so a hero death restarts the ladder)", 0); }
+                    else
+                    {
+                        if (s_hpTarget >= 0 && !aiAlive(s_hpTarget))
+                        { ++s_hpKills; s_hpTarget = -1; s_hpSetHp = false; s_hpNext = s_hpT + 0.5f;
+                          checkpointf("HEROPROOF kill done: %d target(s) this phase, the rule's kills-this-spawn %d", s_hpKills, g_playerHeroKillsSpawn); }
+                        if (s_hpTarget < 0) { s_hpTarget = nearestHostile(0.0f); s_hpSetHp = false; s_hpKillT = s_hpT; }
+                        if (s_hpTarget < 0) { checkpointf("HEROPROOF phase 3: no hostile AI left after %d kill(s) - stopping", s_hpKills); s_hpPhase = 4; s_hpPhaseT = s_hpT; }
+                        else
+                        {
+                            AIUnitState& o = g_aiUnits[(size_t)s_hpTarget];
+                            const PlacedInstance& op = placed[o.placedIndex];
+                            if (!s_hpSetHp)
+                            {
+                                if (soldier.health < 250.0f) RestorePlayerHealth(soldier);
+                                s_hpSetHp = true;
+                                checkpointf("HEROPROOF kill %d/%d: target AI %d \"%s\" hp %.0f, hero hp %.0f/%.0f",
+                                            g_playerHeroKillsSpawn + 1, 16, s_hpTarget, op.unitClass.c_str(), o.health, soldier.health, g_playerHeroMaxHealth);
+                            }
+                            soldier.yaw = atan2f(-(op.position.m_X - soldier.position.m_X), -(op.position.m_Z - soldier.position.m_Z));
+                            const float ddx = op.position.m_X - soldier.position.m_X, ddz = op.position.m_Z - soldier.position.m_Z;
+                            if (ddx * ddx + ddz * ddz > 9.0f)
+                            {
+                                soldier.position = Vector3(op.position.m_X + 1.6f, op.position.m_Y, op.position.m_Z);
+                                soldier.yaw = atan2f(-(op.position.m_X - soldier.position.m_X), -(op.position.m_Z - soldier.position.m_Z));
+                            }
+                            if (s_hpT >= s_hpNext) { pad.buttons |= SCE_CTRL_RTRIGGER; s_hpNext = s_hpT + 0.34f; }
+                            if (!aiAlive(s_hpTarget))
+                            {
+                                ++s_hpKills; s_hpTarget = -1; s_hpSetHp = false;
+                                s_hpNext = s_hpT + 0.5f;
+                            }
+                            else if (s_hpT - s_hpKillT > 12.0f)
+                            {
+                                checkpointf("HEROPROOF kill %d: target AI %d did not die in 12 s (hp %.0f) - next", s_hpKills + 1, s_hpTarget, o.health);
+                                s_hpSkip.push_back(s_hpTarget);
+                                s_hpTarget = -1; s_hpSetHp = false;
+                            }
+                        }
+                    }
+                }
+                else if (s_hpPhase == 4)
+                {
+                    if (s_hpVeh < 0)
+                    {
+                        s_hpVeh = -1;
+                        for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                        {
+                            VehicleState& v = g_vehicles[vi];
+                            if (!v.alive || v.placedIndex >= placed.size() || v.isRemoteTerminal) continue;
+                            if (v.team != soldier.team && v.team != 0) continue;
+                            auto vd = g_vehicleClassDefs.find(v.cls);
+                            if (vd == g_vehicleClassDefs.end()) continue;
+                            const bool freeWheel = (v.pilot == -1);
+                            const bool aiHands = !v.isTurret && v.pilot >= 0 && (size_t)v.pilot < g_aiUnits.size()
+                                              && FirstFreeGunSeat(v, vd->second) > 0;
+                            const bool turretFree = v.isTurret && FirstFreeGunSeat(v, vd->second) > 0
+                                                 && !(v.gunner[0] >= 0 && v.team != soldier.team);
+                            if (!freeWheel && !aiHands && !turretFree) continue;
+                            if (VehicleSlotWeapon(v, v.isTurret ? 2 : 0) == nullptr) continue;
+                            s_hpVeh = (int)vi;
+                            const WeaponStats* bw = VehicleSlotWeapon(v, v.isTurret ? 2 : 0);
+                            soldier.position = placed[v.placedIndex].position;
+                            g_autoTriPress = true;
+                            checkpointf("HEROPROOF phase 4: boarding \"%s\" #%d with a real TRIANGLE press (weapon \"%s\")",
+                                        v.cls.c_str(), (int)vi, bw ? bw->name.c_str() : "-");
+                            break;
+                        }
+                        if (s_hpVeh < 0)
+                        {
+                            for (size_t vi = 0; vi < g_vehicles.size() && vi < 12; ++vi)
+                            {
+                                const VehicleState& v = g_vehicles[vi];
+                                const WeaponStats* w0 = VehicleSlotWeapon(v, 0);
+                                checkpointf("HEROPROOF phase 4 veh #%u \"%s\" team %d alive %d pilot %d turret %d remote %d placed %d weapon \"%s\"",
+                                            (unsigned)vi, v.cls.c_str(), v.team, (int)v.alive, v.pilot, (int)v.isTurret,
+                                            (int)v.isRemoteTerminal, (int)(v.placedIndex < placed.size()), w0 ? w0->name.c_str() : "-");
+                            }
+                            checkpoint("HEROPROOF phase 4: no free friendly armed vehicle - in-vehicle case NOT measured");
+                            s_hpPhase = 9;
+                        }
+                        else { s_hpPhase = 5; s_hpPhaseT = s_hpT; }
+                    }
+                }
+                else if (s_hpPhase == 5 && s_hpT - s_hpPhaseT > 1.5f)
+                {
+                    if (g_playerVehicle < 0) { checkpointf("HEROPROOF phase 4: the board press did not seat the player (vehicle %d) - NOT measured", s_hpVeh); s_hpPhase = 9; }
+                    else
+                    {
+                        VehicleState& v = g_vehicles[(size_t)g_playerVehicle];
+                        checkpointf("HEROPROOF phase 4: player in vehicle #%d \"%s\" seat %d, hero hp %.0f/%.0f - firing at a hostile AI 12 m ahead",
+                                    g_playerVehicle, v.cls.c_str(), g_playerSeat, soldier.health, g_playerHeroMaxHealth);
+                        s_hpPhase = 6; s_hpPhaseT = s_hpT; s_hpFire = false;
+                    }
+                }
+                else if (s_hpPhase == 6)
+                {
+                    VehicleState& v = g_vehicles[(size_t)g_playerVehicle];
+                    const Vector3 vp = placed[v.placedIndex].position;
+                    if (s_hpTarget < 0) s_hpTarget = nearestHostile(0.0f);
+                    if (s_hpTarget < 0) { checkpoint("HEROPROOF phase 4: no hostile AI to shoot - in-vehicle kill NOT measured"); s_hpPhase = 9; }
+                    else
+                    {
+                        AIUnitState& o = g_aiUnits[(size_t)s_hpTarget];
+                        PlacedInstance& op = placed[o.placedIndex];
+                        if (!s_hpFire)
+                        {
+                            Vector3 aim;
+                            if (g_playerSeat >= 1 && g_playerSeat - 1 < MAX_GUN_SEATS)
+                                aim = GetForward(v.yaw + v.gunYaw[g_playerSeat - 1], v.gunPitch[g_playerSeat - 1]);
+                            else aim = GetForward(v.yaw + v.aimYawOff, v.aimPitch);
+                            op.position = Vector3(vp.m_X + aim.m_X * 12.0f, vp.m_Y + aim.m_Y * 12.0f, vp.m_Z + aim.m_Z * 12.0f);
+                            s_hpFire = true;
+                            checkpointf("HEROPROOF phase 4: AI %d \"%s\" placed 12 m on the seat's aim line (seat %d)",
+                                        s_hpTarget, op.unitClass.c_str(), g_playerSeat);
+                        }
+                        if (s_hpT >= s_hpNext) { pad.buttons |= SCE_CTRL_RTRIGGER; s_hpNext = s_hpT + 0.6f; }
+                        if (!aiAlive(s_hpTarget))
+                        {
+                            checkpointf("HEROPROOF phase 4 RESULT: the vehicle kill happened at t %.1f (the HEROHEAL/vehicle line above says whether it healed)", s_hpT);
+                            s_hpPhase = 9;
+                        }
+                        else if (s_hpT - s_hpPhaseT > 12.0f)
+                        { checkpointf("HEROPROOF phase 4: no vehicle kill in 12 s (AI hp %.0f) - NOT measured", o.health); s_hpPhase = 9; }
+                    }
+                }
+            }
             if (s_autoState > 3 && s_autoScript.find("hero") != std::string::npos)
             {
                 static float s_hT = 0.0f, s_offerT = -1.0f, s_heroT = -1.0f; const float pv = s_hT; s_hT += deltaSec;
@@ -19099,17 +22710,22 @@ template <class C> static void AutotestPhase(C& c)
                     if (po < 2.5f && s_offerT >= 2.5f) g_shotRequest = "h_prompt";
                     if (s_offerT >= 4.5f && s_offerT < 4.6f) pad.buttons |= (s_autoScript.find("herono") != std::string::npos) ? SCE_CTRL_RIGHT : SCE_CTRL_LEFT;
                 }
-
-                if (s_autoState > 3 && s_autoScript.find("herojumpflip") != std::string::npos
+                if (s_autoState > 3 && (s_autoScript.find("herojumpflip") != std::string::npos
+                                        || s_autoScript.find("jumpflipab") != std::string::npos)
                     && !UiIsActive() && !soldier.dying)
                 {
                     static float s_jft = 0.0f; s_jft += deltaSec;
+                    const bool abRig = s_autoScript.find("jumpflipab") != std::string::npos;
                     static std::string s_jfCls = [&]() -> std::string {
-                        const size_t p = s_autoScript.find("herojumpflip=");
-                        if (p == std::string::npos) return "rep_hero_macewindu";
-                        const size_t b = p + 13; size_t e = b;
-                        while (e < s_autoScript.size() && (isalnum((unsigned char)s_autoScript[e]) || s_autoScript[e] == '_')) ++e;
-                        return e > b ? s_autoScript.substr(b, e - b) : std::string("rep_hero_macewindu");
+                        for (const char* key : { "herojumpflip=", "jumpflipab=" })
+                        {
+                            const size_t p = s_autoScript.find(key);
+                            if (p == std::string::npos) continue;
+                            const size_t b = p + strlen(key); size_t e = b;
+                            while (e < s_autoScript.size() && (isalnum((unsigned char)s_autoScript[e]) || s_autoScript[e] == '_')) ++e;
+                            if (e > b) return s_autoScript.substr(b, e - b);
+                        }
+                        return "rep_hero_macewindu";
                     }();
                     if (soldier.loadoutClass != s_jfCls)
                     {
@@ -19119,25 +22735,87 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("JEDIFLIP rig: player armed as \"%s\" (maxhp %.0f)", g_playerLoadoutClass.c_str(), g_playerHeroMaxHealth);
                     }
                     auto atF = [&](float t) { return s_jft >= t && s_jft < t + 0.06f; };
-                    if (s_jft >= 1.2f && s_jft < 2.0f) pad.ly = 0;
-                    if (s_jft >= 4.0f && s_jft < 4.8f) pad.ly = 255;
-                    if (atF(1.6f)) { g_autoJumpHold = true; checkpointf("JEDIFLIP rig: FORWARD jump (stick fwd)"); }
-                    if (atF(1.75f)) g_autoJumpHold = false;
-                    if (atF(4.4f)) { g_autoJumpHold = true; checkpointf("JEDIFLIP rig: BACKWARD jump (stick back) at y %.2f", soldier.position.m_Y); }
-                    if (atF(4.55f)) g_autoJumpHold = false;
-                    if (atF(7.0f)) { g_autoJumpHold = true; checkpointf("JEDIFLIP rig: STANDING jump"); }
-                    if (atF(7.15f)) g_autoJumpHold = false;
+                    if (g_playerHeroMaxHealth > 0.0f) soldier.health = g_playerHeroMaxHealth;
+                    const bool canPress = soldier.grounded && !soldier.thrown && !soldier.rolling && !soldier.dying;
+                    if (!abRig)
+                    {
+                        static int s_leg = 0; static float s_legT = 0.0f; static bool s_legAir = false;
+                        s_legT += deltaSec;
+                        if (!s_legAir && (soldier.airState == 1 || !soldier.grounded)) s_legAir = true;
+                        if (s_legAir && soldier.grounded && s_legT > 0.4f)
+                        {
+                            g_autoJumpHold = false;
+                            ++s_leg; s_legT = 0.0f; s_legAir = false;
+                        }
+                        if (s_leg <= 4)
+                        {
+                            pad.lx = (s_leg == 3) ? 255 : (s_leg == 4 ? 0 : 128);
+                            pad.ly = 128;
+                            if (s_leg == 0) pad.ly = 0;
+                            else if (s_leg == 1) pad.ly = 255;
+                            if (!s_legAir && canPress && s_legT >= (s_leg == 0 ? 0.1f : 0.6f))
+                            {
+                                g_autoJumpHold = true;
+                                if (s_legT < 0.05f)
+                                    checkpointf("JEDIFLIP rig: leg %d jump (stick %s) at y %.2f grounded %d", s_leg,
+                                                s_leg == 0 ? "fwd" : (s_leg == 1 ? "back" : (s_leg == 2 ? "neutral" : (s_leg == 3 ? "right" : "left"))),
+                                                soldier.position.m_Y, (int)soldier.grounded);
+                            }
+                            else if (s_legAir) g_autoJumpHold = false;
+                        }
+                        else g_autoJumpHold = false;
+                    }
+                    else
+                    {
+                        static int s_abN = 0; static float s_abT = 0.0f; s_abT += deltaSec;
+                        if (s_abN == 0)
+                        {
+                            pad.ly = 255;
+                            if (canPress && s_abT >= 0.6f)
+                            {
+                                g_autoJumpHold = true;
+                                checkpointf("JEDIFLIP ab: BACKFLIP press at y %.2f grounded %d", soldier.position.m_Y, (int)soldier.grounded);
+                                s_abN = 1;
+                            }
+                        }
+                        else if (s_abN == 1)
+                        {
+                            g_autoJumpHold = false; pad.ly = 255;
+                            if (soldier.airState == 1 && soldier.airClock >= 0.30f)
+                            { g_kasFreeze = true; s_abN = 2; checkpointf("JEDIFLIP ab: frozen mid-backflip (airClock %.2f)", soldier.airClock); }
+                        }
+                        else if (s_abN == 2 && g_shotRequest.empty()) { g_shotRequest = "flip_back"; s_abN = 3; }
+                        else if (s_abN == 3 && g_shotRequest.empty())
+                        { g_kasFreeze = false; s_abN = 4; s_abT = 0.0f; pad.ly = 128; checkpoint("JEDIFLIP ab: unfreeze, next leg"); }
+                        else if (s_abN == 4)
+                        {
+                            pad.ly = 0;
+                            if (canPress && s_abT >= 0.6f)
+                            {
+                                g_autoJumpHold = true;
+                                checkpointf("JEDIFLIP ab: FORWARD flip press at y %.2f grounded %d", soldier.position.m_Y, (int)soldier.grounded);
+                                s_abN = 5;
+                            }
+                        }
+                        else if (s_abN == 5)
+                        {
+                            g_autoJumpHold = false; pad.ly = 0;
+                            if (soldier.airState == 1 && soldier.airClock >= 0.30f)
+                            { g_kasFreeze = true; s_abN = 6; checkpointf("JEDIFLIP ab: frozen mid-forward-flip (airClock %.2f)", soldier.airClock); }
+                        }
+                        else if (s_abN == 6 && g_shotRequest.empty()) { g_shotRequest = "flip_fwd"; s_abN = 7; }
+                        else if (s_abN == 7 && g_shotRequest.empty())
+                        { g_kasFreeze = false; s_abN = 8; pad.ly = 128; checkpoint("JEDIFLIP ab: done (both frames shot)"); }
+                    }
                 }
                 const bool heroBlockOn = g_playerHeroMaxHealth > 0.0f && !soldier.dying && !UiIsActive();
                 {
-
                     static bool s_wasOn = false;
                     if (s_wasOn && !heroBlockOn)
                         checkpointf("HEROES test: hero block stopped (hero %d maxhp %.0f dying %d ui %d)",
                                     (int)g_playerIsHero, g_playerHeroMaxHealth, (int)soldier.dying, (int)UiIsActive());
                     s_wasOn = heroBlockOn;
                 }
-
                 if (s_autoScript.find("herodie") != std::string::npos && soldier.dying && g_playerHeroFlee)
                 {
                     static float s_hdPrev = 0.0f; const float hp = s_hdPrev; s_hdPrev = soldier.deathElapsed;
@@ -19152,12 +22830,10 @@ template <class C> static void AutotestPhase(C& c)
                     if (ph < 3.5f && s_heroT >= 3.5f) g_shotRequest = "h_hero";
                     if (floorf(ph / 5.0f) != floorf(s_heroT / 5.0f))
                         checkpointf("HEROES test: %.0f s as \"%s\", health %.0f / %.0f", s_heroT, g_playerLoadoutClass.c_str(), soldier.health, g_playerHeroMaxHealth);
-
                     if (s_autoScript.find("jedi") != std::string::npos)
                     {
                         static float s_hjT = 0.0f; const float pj = s_hjT; s_hjT += deltaSec;
                         auto atJ = [&](float t) { return pj < t && s_hjT >= t; };
-
                         const bool seqOnly = s_autoScript.find("comboseq") != std::string::npos;
                         auto slotName = [&]() -> const char* {
                             auto lit = g_unitClassLoadout.find(g_playerLoadoutClass);
@@ -19174,8 +22850,9 @@ template <class C> static void AutotestPhase(C& c)
                         if (atJ(6.0f) && !seqOnly) { soldier.offhandSlot = 2; checkpointf("HEROES jedi: offhand -> slot %d \"%s\"", soldier.offhandSlot, slotName()); }
                         if (atJ(8.0f) && s_autoScript.find("block") == std::string::npos && !seqOnly) { g_autoTouchOffhand = true; checkpointf("HEROES jedi: tap push (energy %.0f)", soldier.energy); }
                         if (atJ(9.5f)) checkpointf("HEROES jedi: after push - energy %.0f ordnance %u", soldier.energy, (unsigned)g_activeOrdnance.size());
-
-                        if (s_autoScript.find("jump") != std::string::npos)
+                        if (s_autoScript.find("jump") != std::string::npos
+                            && s_autoScript.find("herojumpflip") == std::string::npos
+                            && s_autoScript.find("jumpflipab") == std::string::npos)
                         {
                             if (atJ(1.0f)) { g_autoJumpHold = true; checkpointf("HEROES jump test: ground press (grounded %d, energy %.0f)", (int)soldier.grounded, soldier.energy); }
                             if (atJ(1.12f)) { g_autoJumpHold = false; checkpointf("HEROES jump test: released at y %.2f velY %.1f", soldier.position.m_Y, soldier.velY); }
@@ -19183,14 +22860,12 @@ template <class C> static void AutotestPhase(C& c)
                             if (atJ(1.67f)) g_autoJumpHold = false;
                             if (atJ(2.4f)) checkpointf("HEROES jump test: after both - y %.2f velY %.1f energy %.0f", soldier.position.m_Y, soldier.velY, soldier.energy);
                         }
-
                         if (s_autoScript.find("combo") != std::string::npos && s_autoScript.find("comboseq") == std::string::npos)
                         {
                             auto stName = [&]() -> const char* {
                                 return (g_playerWeaponValid && g_pc.st >= 0 && (size_t)g_pc.st < g_playerWeapon.jedi.states.size())
                                      ? g_playerWeapon.jedi.states[(size_t)g_pc.st].name.c_str() : "?";
                             };
-
                             if (s_hjT >= 0.30f && s_hjT < 6.0f)
                             {
                                 static float s_comboNext = 0.30f;
@@ -19217,13 +22892,11 @@ template <class C> static void AutotestPhase(C& c)
                                 }
                             }
                         }
-
                         if (s_autoScript.find("comboseq") != std::string::npos && g_playerWeaponValid)
                         {
                             static int s_phase = 0, s_fails = 0, s_steps = 0;
                             static float s_hold = 0.0f, s_since = 0.0f;
                             static std::string s_seq;
-
                             if (soldier.health < (g_playerHeroMaxHealth > 0.0f ? g_playerHeroMaxHealth : 1200.0f)) RestorePlayerHealth(soldier);
                             auto stName = [&]() -> std::string {
                                 return (g_pc.st >= 0 && (size_t)g_pc.st < g_playerWeapon.jedi.states.size())
@@ -19307,7 +22980,6 @@ template <class C> static void AutotestPhase(C& c)
                                     else if (s_since > 2.0f) { expect("IDLE"); s_phase = 99; }
                                     break;
                                 case 14:
-
                                     if (s_since > 0.40f) { s_phase = 15; s_since = 0.0f; }
                                     break;
                                 case 15:
@@ -19331,7 +23003,6 @@ template <class C> static void AutotestPhase(C& c)
                                 default: break;
                             }
                         }
-
                         if (s_autoScript.find("combomash") != std::string::npos && g_playerWeaponValid && !soldier.dying)
                         {
                             static float s_mt = 0.0f, s_mNext = 0.0f; static bool s_mDone = false;
@@ -19354,11 +23025,9 @@ template <class C> static void AutotestPhase(C& c)
                                 }
                             }
                         }
-
                         if (s_autoScript.find("push") != std::string::npos || s_autoScript.find("block") != std::string::npos)
                         {
                             static int s_ptgt = -1; static float s_pbefore = 0.0f;
-
                             if (s_hjT >= 7.9f && s_hjT < 8.6f) s_ptgt = -1;
                             if (s_hjT >= 7.0f && s_ptgt < 0)
                             {
@@ -19374,7 +23043,6 @@ template <class C> static void AutotestPhase(C& c)
                                 }
                                 if (s_ptgt >= 0)
                                 {
-
                                     PlacedInstance& up = placed[g_aiUnits[(size_t)s_ptgt].placedIndex];
                                     const Vector3 fwd = GetForward(soldier.yaw, 0.0f);
                                     up.position = Vector3(soldier.position.m_X + fwd.m_X * 8.0f, soldier.position.m_Y,
@@ -19396,7 +23064,6 @@ template <class C> static void AutotestPhase(C& c)
                                             placed[g_aiUnits[(size_t)s_ptgt].placedIndex].position.m_X,
                                             placed[g_aiUnits[(size_t)s_ptgt].placedIndex].position.m_Y,
                                             placed[g_aiUnits[(size_t)s_ptgt].placedIndex].position.m_Z);
-
                             if (s_autoScript.find("block") != std::string::npos)
                             {
                                 if (s_ptgt >= 0 && s_hjT >= 7.0f && s_hjT < 20.0f) g_autoBlock = true;
@@ -19410,7 +23077,6 @@ template <class C> static void AutotestPhase(C& c)
                     }
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("hunt") != std::string::npos && !soldier.dying && g_playerVehicle < 0)
             {
                 const bool huntMelee = g_playerWeaponValid && g_playerWeapon.isMelee;
@@ -19424,7 +23090,6 @@ template <class C> static void AutotestPhase(C& c)
                     const float dx = tp.m_X - soldier.position.m_X, dz = tp.m_Z - soldier.position.m_Z;
                     if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; best = (int)ui; }
                 }
-
                 if (best < 0 && s_autoScript.find("hunt2") != std::string::npos)
                 {
                     static float s_tp = 0.0f; s_tp += deltaSec;
@@ -19474,7 +23139,6 @@ template <class C> static void AutotestPhase(C& c)
                     else pad.buttons |= SCE_CTRL_RTRIGGER;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("fxbuff") != std::string::npos && !soldier.dying)
             {
                 static float s_fbT = 0.0f; const float pv = s_fbT; s_fbT += deltaSec;
@@ -19488,7 +23152,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (pv < 12.0f && s_fbT >= 12.0f) { soldier.regenTimer = 3.0f; soldier.regenRate = 0.0f; }
                 if (pv < 13.5f && s_fbT >= 13.5f) g_shotRequest = "regen";
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("hudshot") != std::string::npos && !soldier.dying)
             {
                 static float s_hT = 0.0f; const float pv = s_hT; s_hT += deltaSec;
@@ -19498,14 +23161,12 @@ template <class C> static void AutotestPhase(C& c)
                 if (pv < 7.6f && s_hT >= 7.6f) g_shotRequest = "hudfire";
                 if (s_hT >= 9.0f && s_hT < 9.1f) pad.buttons |= SCE_CTRL_RIGHT;
                 if (pv < 10.0f && s_hT >= 10.0f) g_shotRequest = "hudnext";
-
                 if (s_autoScript.find("pulse") != std::string::npos)
                 {
                     if ((pv < 11.0f && s_hT >= 11.0f) || (pv < 13.0f && s_hT >= 13.0f)) g_autoTouchOffhand = true;
                     if (pv < 11.4f && s_hT >= 11.4f) g_shotRequest = "pulse";
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("view=") != std::string::npos)
             {
                 static float s_vT = 0.0f; const float pv = s_vT; s_vT += deltaSec;
@@ -19516,7 +23177,6 @@ template <class C> static void AutotestPhase(C& c)
                 {
                     soldier.position = Vector3(vx, vy, vz); soldier.yaw = vyaw; soldier.pitch = vpitch;
                     if (pv < 16.0f && s_vT >= 16.0f) g_shotRequest = "view";
-
                     float wx, wz; static int s_wN = 0; static float s_wLast = -100.0f;
                     if (watching && s_wN < 6 && s_vT - s_wLast > 8.0f &&
                         sscanf(s_autoScript.c_str() + s_autoScript.find("watch=") + 6, "%f,%f", &wx, &wz) == 2)
@@ -19564,7 +23224,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("m486") != std::string::npos && !soldier.dying)
             {
                 static float s_m6 = 0.0f; const float pv = s_m6; s_m6 += deltaSec;
@@ -19595,7 +23254,6 @@ template <class C> static void AutotestPhase(C& c)
                         checkpointf("M486 m486: into post \"%s\" (team %d)", best->name.c_str(), best->team);
                     }
                 }
-
                 if (at6(27.0f)) { soldier.position = Vector3(-79.5f, 9.6f, 11.4f); soldier.yaw = atan2f(-(-76.3f + 79.5f), -(13.6f - 11.4f)); soldier.pitch = -0.2f;
                                   checkpointf("M487 m486: at the cp7 spawn spot"); }
                 if (at6(28.5f)) g_shotRequest = "cp7spawn";
@@ -19611,7 +23269,6 @@ template <class C> static void AutotestPhase(C& c)
                             checkpointf("M486 %s: in \"%s\" team %d captureTeam %d timer %.1f disputed %d", g_shotRequest.c_str(), cp.name.c_str(), cp.team, cp.captureTeam, cp.captureTimer, (int)cp.captureDisputed);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("msaa") != std::string::npos)
             {
                 static float s_msT = 0.0f; static uint32_t s_msFrames = 0; static int s_msW = -1;
@@ -19636,7 +23293,6 @@ template <class C> static void AutotestPhase(C& c)
                     s_msW = w; s_msFrames = 0;
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("m487tur") != std::string::npos)
             {
                 static float s_m7 = 0.0f; static int s_m7Turret = -1; static float s_m7Log = 0.0f;
@@ -19666,7 +23322,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (s_m7 > 40.0f && s_m7 < 42.5f) g_shotRequest = "turret_face";
                 }
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("m488jump") != std::string::npos)
             {
                 static float s_j = 0.0f, s_air = 0.0f; static size_t s_jObj = 0; static int s_jCount = 0, s_jSlow = 0;
@@ -19702,10 +23357,8 @@ template <class C> static void AutotestPhase(C& c)
                     if ((ph >= 2.0f && ph < 2.05f) || (ph >= 3.4f && ph < 3.45f)) pad.buttons |= SCE_CTRL_CROSS;
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("forcejump") != std::string::npos)
             {
-
                 static bool s_fjArmed = false; static float s_fjT = 0.0f;
                 if (!s_fjArmed && g_playerIsHero && !soldier.dying)
                 {
@@ -19723,7 +23376,6 @@ template <class C> static void AutotestPhase(C& c)
                     if (atF(2.0f)) checkpointf("HEROES forcejump: after (grounded %d energy %.0f y %.2f)", (int)soldier.grounded, soldier.energy, soldier.position.m_Y);
                 }
             }
-
             if (s_autoState > 3 && !UiIsActive() && s_autoScript.find("shell_quit") != std::string::npos)
             {
                 static float s_quitT = 0.0f;
@@ -19745,7 +23397,6 @@ template <class C> static void AutotestPhase(C& c)
                             ApplyDamageToVehicle((size_t)g_vehicleSpawns[si].active, 1.0e6f, placed, "autotest");
                 }
             }
-
             const bool autoShots = (s_autoState >= 1 && s_autoScript.find("shots") != std::string::npos);
             if (autoShots && UiIsActive() && s_autoClock < 2.5f && s_autoClock + deltaSec >= 2.5f)
             {
@@ -19755,7 +23406,6 @@ template <class C> static void AutotestPhase(C& c)
             }
             if (autoShots && !UiIsActive())
             {
-
                 if (s_autoScript.find("splitshots") != std::string::npos)
                 {
                     static float s_splitT = 0.0f; static int s_splitN = 0;
@@ -19768,7 +23418,6 @@ template <class C> static void AutotestPhase(C& c)
                 if (s_shotN == 0 && s_shotMatch >= 8.0f)  { g_shotRequest = "ingame_8s";  s_shotN = 1; }
                 if (s_shotN == 1 && s_shotMatch >= 14.0f) { g_shotRequest = "ingame_14s"; s_shotN = 2; }
                 if (s_shotN == 2 && s_shotMatch >= 20.0f) { g_shotRequest = "ingame_20s"; g_shotRequestPreHud = "ingame_20s_prehud"; s_shotN = 3; }
-
                 if (s_autoScript.find("spin") != std::string::npos && s_shotN >= 3 && s_shotN < 11 && s_shotMatch >= 22.0f + 0.5f * (float)(s_shotN - 3))
                 {
                     g_shotRequest = "spin" + std::to_string(s_shotN - 3); ++s_shotN;
@@ -19776,7 +23425,6 @@ template <class C> static void AutotestPhase(C& c)
                 }
                 if (s_autoScript.find("spin") != std::string::npos && s_shotMatch >= 21.5f && s_shotN < 11) soldier.yaw += 0.35f * deltaSec;
             }
-
             if (s_autoState >= 1 && !UiIsActive() && s_autoScript.find("ccrig") != std::string::npos && !soldier.dying && g_playerVehicle < 0)
             {
                 static float s_ccT = 0.0f; static int s_ccStep = 0;
@@ -19803,13 +23451,380 @@ template <class C> static void AutotestPhase(C& c)
                 && g_uiStack.back().id == UI_SCREEN_UNIT)
                 for (size_t ri = 0; ri < g_uiUnitRoster.size(); ++ri)
                     if (g_uiUnitRoster[ri].find("engineer") != std::string::npos) g_uiStack.back().cursor = (int)ri;
+            if (s_autoState > 0 && s_autoScript.find("spawnselrig") != std::string::npos)
+            {
+                static int s_ssPhase = 0;
+                static float s_ssT = 0.0f, s_ssIdT = 0.0f;
+                static int s_ssId = -1;
+                static bool s_ssLogged = false, s_ssDone = false;
+                s_ssT += deltaSec;
+                UiScreenState* top = g_uiStack.empty() ? nullptr : &g_uiStack.back();
+                const int topId = top ? (int)top->id : -1;
+                if (topId != s_ssId) { s_ssId = topId; s_ssIdT = 0.0f; s_ssLogged = false; }
+                else s_ssIdT += deltaSec;
+                const float pv = s_ssIdT - deltaSec;
+                auto beat = [&](float t) { return pv < t && s_ssIdT >= t; };
+                auto rigUnitLog = [&](const char* tag)
+                {
+                    std::string rows, cur;
+                    for (size_t i = 0; i < g_uiUnitRoster.size(); ++i) { if (i) rows += ","; rows += g_uiUnitRoster[i]; }
+                    if (top && top->cursor >= 0 && (size_t)top->cursor < g_uiUnitRoster.size()) cur = g_uiUnitRoster[(size_t)top->cursor];
+                    checkpointf("SPAWNSELRIG %s: %u rows [%s], cursor %d = \"%s\"", tag, (unsigned)g_uiUnitRoster.size(),
+                                rows.c_str(), top ? top->cursor : -1, cur.c_str());
+                };
+                if (topId == UI_SCREEN_UNIT && !s_ssLogged) { s_ssLogged = true; rigUnitLog("class screen opens"); }
+                switch (s_ssPhase)
+                {
+                case 0:
+                    if (topId == UI_SCREEN_FACTION && beat(0.3f)) pad.buttons |= SCE_CTRL_CROSS;
+                    else if (topId == UI_SCREEN_POST && beat(0.3f)) pad.buttons |= SCE_CTRL_CROSS;
+                    else if (topId == UI_SCREEN_UNIT)
+                    {
+                        static const int wantRow = [&]() {
+                            const size_t p = s_autoScript.find("spawnselrig=");
+                            return p == std::string::npos ? 1 : atoi(s_autoScript.c_str() + p + 12);
+                        }();
+                        for (int k = 0; k < wantRow; ++k) if (beat(0.3f + 0.3f * (float)k)) pad.buttons |= SCE_CTRL_RIGHT;
+                        if (beat(0.4f + 0.3f * (float)wantRow)) { pad.buttons |= SCE_CTRL_CROSS; checkpointf("SPAWNSELRIG first spawn: Cross on row %d", top ? top->cursor : -1); }
+                    }
+                    if (topId < 0 && !soldier.dying && s_ssT > 0.5f)
+                    {
+                        checkpointf("SPAWNSELRIG first spawn: player class \"%s\"", g_playerLoadoutClass.c_str());
+                        s_ssPhase = 1; s_ssT = 0.0f;
+                    }
+                    break;
+                case 1:
+                    if (!UiIsActive() && !soldier.dying && s_ssT >= 1.5f)
+                    {
+                        checkpointf("SPAWNSELRIG death 1: killing the player as \"%s\"", g_playerLoadoutClass.c_str());
+                        beginSoldierDeath(soldier.position);
+                        s_ssPhase = 2; s_ssT = 0.0f;
+                    }
+                    break;
+                case 2:
+                    if (topId == UI_SCREEN_POST && beat(0.4f)) pad.buttons |= SCE_CTRL_CROSS;
+                    else if (topId == UI_SCREEN_UNIT && beat(0.9f))
+                    {
+                        pad.buttons |= SCE_CTRL_CROSS;
+                        checkpointf("SPAWNSELRIG respawn: Cross on row %d (no direction pressed)", top ? top->cursor : -1);
+                    }
+                    if (topId < 0 && !soldier.dying && s_ssT > 0.5f)
+                    {
+                        checkpointf("SPAWNSELRIG respawn: player class \"%s\" (expected row 1's class)",
+                                    g_playerLoadoutClass.c_str());
+                        s_ssPhase = 3; s_ssT = 0.0f;
+                    }
+                    break;
+                case 3:
+                    if (!UiIsActive() && !soldier.dying)
+                    {
+                        const int ht = soldier.team;
+                        if (s_ssT >= 0.5f && g_playerPoints < kHeroUnlockPoints)
+                        { g_playerPoints = kHeroUnlockPoints; checkpointf("SPAWNSELRIG hero: the player is handed %d points", kHeroUnlockPoints); }
+                        if (ht >= 1 && ht < 8 && g_heroTeam[ht].offered)
+                        {
+                            static float s_ssOfferT = 0.0f; s_ssOfferT += deltaSec;
+                            if (s_ssOfferT >= 0.8f)
+                            {
+                                checkpointf("SPAWNSELRIG hero: dying with the offer up (hero \"%s\")",
+                                            HeroClassForTeam(ht) ? HeroClassForTeam(ht)->c_str() : "?");
+                                beginSoldierDeath(soldier.position);
+                                s_ssPhase = 4; s_ssT = 0.0f; s_ssOfferT = 0.0f;
+                            }
+                        }
+                    }
+                    break;
+                case 4:
+                    if (topId == UI_SCREEN_POST && beat(0.4f)) pad.buttons |= SCE_CTRL_CROSS;
+                    else if (topId == UI_SCREEN_UNIT && beat(0.9f))
+                    {
+                        pad.buttons |= SCE_CTRL_CROSS;
+                        checkpointf("SPAWNSELRIG hero respawn: Cross on row %d", top ? top->cursor : -1);
+                    }
+                    if (topId < 0 && !soldier.dying && s_ssT > 0.5f)
+                    {
+                        checkpointf("SPAWNSELRIG hero respawn: player class \"%s\" (hero %d, maxhp %.0f)",
+                                    g_playerLoadoutClass.c_str(), (int)g_playerIsHero, g_playerHeroMaxHealth);
+                        s_ssPhase = 5; s_ssT = 0.0f;
+                    }
+                    break;
+                default:
+                    if (s_ssT >= 5.0f && !s_ssDone)
+                    {
+                        s_ssDone = true;
+                        checkpointf("SPAWNSELRIG done: class \"%s\", hero %d, health %.0f/%.0f", g_playerLoadoutClass.c_str(),
+                                    (int)g_playerIsHero, soldier.health, PlayerMaxHealthFor(soldier.isDroideka));
+                    }
+                    break;
+                }
+            }
+            if (s_autoState > 0 && s_autoScript.find("macecut") != std::string::npos)
+            {
+                static int s_mcPhase = 0, s_mcId = -1, s_mcTarget = -1, s_mcSkip = -1;
+                static float s_mcT = 0.0f, s_mcIdT = 0.0f, s_mcNextPress = 0.0f, s_mcNextFire = 0.0f;
+                static float s_mcTargetHp = -1.0f, s_mcTargetT = 0.0f;
+                static float s_mcStand = -1.0f;
+                static int s_mcPicks = 0;
+                static bool s_mcSpawnLogged = false, s_mcScreenLogged = false, s_mcNoHeal = false, s_mcNoAttack = false;
+                static bool s_mcSkipOff = false, s_mcSkipOffRead = false;
+                s_mcT += deltaSec;
+                UiScreenState* top = g_uiStack.empty() ? nullptr : &g_uiStack.back();
+                const int topId = top ? (int)top->id : -1;
+                if (topId != s_mcId) { s_mcId = topId; s_mcIdT = 0.0f; s_mcNextPress = 0.0f; s_mcScreenLogged = false; }
+                else s_mcIdT += deltaSec;
+                const float pv = s_mcIdT - deltaSec;
+                auto beat = [&](float t) { return pv < t && s_mcIdT >= t; };
+                const int ht = soldier.team;
+                if (s_mcPhase >= 2 && UiIsActive()) s_mcPhase = 1;
+                if (s_mcPhase == 0)
+                {
+                    if (ht >= 1 && ht < 8 && g_heroTeam[ht].offered && !soldier.dying && !UiIsActive())
+                    {
+                        if (beat(0.4f)) { pad.buttons |= SCE_CTRL_LEFT; checkpoint("MACECUT the hero offer is up - LEFT (accept), the real prompt answer"); s_mcPhase = 1; s_mcT = 0.0f; }
+                    }
+                    else if (g_playerIsHero) s_mcPhase = 1;
+                }
+                else if (s_mcPhase == 1)
+                {
+                    if (topId == UI_SCREEN_FACTION) { if (beat(0.4f)) pad.buttons |= SCE_CTRL_CROSS; }
+                    else if (topId == UI_SCREEN_POST) { if (beat(0.4f)) pad.buttons |= SCE_CTRL_CROSS; }
+                    else if (topId == UI_SCREEN_UNIT && top != nullptr)
+                    {
+                        if (!s_mcScreenLogged)
+                        {
+                            s_mcScreenLogged = true;
+                            std::string rows, cur;
+                            for (size_t i = 0; i < g_uiUnitRoster.size(); ++i) { if (i) rows += ","; rows += g_uiUnitRoster[i]; }
+                            if (top->cursor >= 0 && (size_t)top->cursor < g_uiUnitRoster.size()) cur = g_uiUnitRoster[(size_t)top->cursor];
+                            checkpointf("MACECUT class screen: %u rows [%s], cursor %d = \"%s\"", (unsigned)g_uiUnitRoster.size(),
+                                        rows.c_str(), top->cursor, cur.c_str());
+                        }
+                        int heroRow = -1;
+                        for (size_t i = 0; i < g_uiUnitRoster.size(); ++i) if (g_uiUnitRoster[i].find("_hero_") != std::string::npos) heroRow = (int)i;
+                        if (heroRow < 0) { if (beat(0.9f)) { pad.buttons |= SCE_CTRL_CROSS; checkpoint("MACECUT class screen: no hero row - Cross on the cursor"); s_mcPhase = 2; s_mcT = 0.0f; } }
+                        else if (top->cursor != heroRow)
+                        {
+                            if (s_mcIdT >= s_mcNextPress) { pad.buttons |= SCE_CTRL_RIGHT; s_mcNextPress = s_mcIdT + 0.3f; }
+                        }
+                        else if (beat(0.9f))
+                        {
+                            pad.buttons |= SCE_CTRL_CROSS;
+                            checkpointf("MACECUT class screen: Cross on row %d (the hero)", top->cursor);
+                            s_mcPhase = 2; s_mcT = 0.0f;
+                        }
+                    }
+                    else if (topId < 0 && !soldier.dying && s_mcT > 0.5f) s_mcPhase = 2;
+                }
+                else if (!soldier.dying && !UiIsActive() && s_autoScript.find("saberworldrig") == std::string::npos)
+                {
+                    {
+                        static bool s_mcReal = false;
+                        if (!s_mcReal && s_autoScript.find("macediereal") != std::string::npos)
+                        {
+                            s_mcReal = true; s_mcNoHeal = true; s_mcNoAttack = true;
+                            checkpoint("MACEREAL: no top-up, no attack - the enemies must kill the hero with their own weapons");
+                        }
+                    }
+                    if (!s_mcSpawnLogged)
+                    {
+                        s_mcSpawnLogged = true;
+                        checkpointf("MACECUT spawned \"%s\" hero %d hp %.0f/%.0f weapon \"%s\" blades %d edges %u", g_playerLoadoutClass.c_str(),
+                                    (int)g_playerIsHero, soldier.health, g_playerHeroMaxHealth, g_playerWeaponValid ? g_playerWeapon.name.c_str() : "?",
+                                    g_playerBladeCount, (unsigned)(g_playerWeaponValid ? g_playerWeapon.saberEdges.size() : 0));
+                    }
+                    if (s_mcTarget < 0 || (size_t)s_mcTarget >= g_aiUnits.size() || g_aiUnits[(size_t)s_mcTarget].life != AI_LIFE_ALIVE
+                        || g_aiUnits[(size_t)s_mcTarget].placedIndex >= placed.size() || g_aiUnits[(size_t)s_mcTarget].health <= 0.0f)
+                    {
+                        if (s_mcStand < 0.0f)
+                        {
+                            s_mcStand = 1.5f;
+                            const size_t sp = s_autoScript.find("macestand=");
+                            if (sp != std::string::npos) { const float v = (float)atof(s_autoScript.c_str() + sp + 10); if (v > 0.3f) s_mcStand = v; }
+                            s_mcSkipOff = s_autoScript.find("maceskipoff") != std::string::npos;
+                            s_mcSkipOffRead = true;
+                            checkpointf("MACECUT stand-off %.2f m%s", s_mcStand, s_mcSkipOff ? " (skip OFF - the old wedge)" : "");
+                        }
+                        float best = 1e9f;
+                        s_mcTarget = -1;
+                        for (int pass = 0; pass < 2 && s_mcTarget < 0; ++pass)
+                        {
+                            best = 1e9f;
+                            for (size_t i = 0; i < g_aiUnits.size(); ++i)
+                            {
+                                const AIUnitState& o = g_aiUnits[i];
+                                if (o.life != AI_LIFE_ALIVE || o.placedIndex >= placed.size() || o.health <= 0.0f) continue;
+                                if (!(o.health == o.health)) continue;
+                                if (pass == 0 && (int)i == s_mcSkip) continue;
+                                if (placed[o.placedIndex].team < 1 || !IsHostile(soldier.team, placed[o.placedIndex].team)) continue;
+                                const Vector3& p = placed[o.placedIndex].position;
+                                if (p.m_Y < -1000.0f) continue;
+                                const float dx = p.m_X - soldier.position.m_X, dz = p.m_Z - soldier.position.m_Z;
+                                if (dx * dx + dz * dz < best) { best = dx * dx + dz * dz; s_mcTarget = (int)i; }
+                            }
+                            if (s_mcTarget < 0 && pass == 0 && s_mcSkip >= 0) { s_mcSkip = -1; continue; }
+                        }
+                        if (s_mcTarget >= 0)
+                        {
+                            const size_t fu = s_autoScript.find("maceunit=");
+                            if (fu != std::string::npos)
+                            {
+                                const int want = atoi(s_autoScript.c_str() + fu + 9);
+                                if (want >= 0 && (size_t)want < g_aiUnits.size() && g_aiUnits[(size_t)want].life == AI_LIFE_ALIVE
+                                    && g_aiUnits[(size_t)want].placedIndex < placed.size() && g_aiUnits[(size_t)want].health > 0.0f
+                                    && IsHostile(soldier.team, placed[g_aiUnits[(size_t)want].placedIndex].team))
+                                    s_mcTarget = want;
+                            }
+                            s_mcTargetHp = g_aiUnits[(size_t)s_mcTarget].health;
+                            s_mcTargetT = s_mcT;
+                            if (s_mcPicks < 400)
+                            {
+                                ++s_mcPicks;
+                                checkpointf("MACECUT target AI %d \"%s\" team %d at %.1f m hp %.0f/%.0f", s_mcTarget,
+                                            placed[g_aiUnits[(size_t)s_mcTarget].placedIndex].unitClass.c_str(),
+                                            placed[g_aiUnits[(size_t)s_mcTarget].placedIndex].team, sqrtf(best),
+                                            g_aiUnits[(size_t)s_mcTarget].health, g_aiUnits[(size_t)s_mcTarget].maxHealth);
+                            }
+                        }
+                        else checkpoint("MACECUT: no hostile AI left");
+                    }
+                    if (s_mcTarget >= 0 && !s_mcNoAttack)
+                    {
+                        const float hpNow = g_aiUnits[(size_t)s_mcTarget].health;
+                        if (hpNow != s_mcTargetHp) { s_mcTargetHp = hpNow; s_mcTargetT = s_mcT; }
+                        if (s_mcT - s_mcTargetT > 4.0f && !s_mcSkipOff)
+                        {
+                            const AIUnitState& tu = g_aiUnits[(size_t)s_mcTarget];
+                            const PlacedInstance& tp = placed[tu.placedIndex];
+                            checkpointf("MACECUT target AI %d unresponsive for %.1f s at %.2f m - skipped (inVehicle %d playerVehicle %d life %d hp %.1f team %d pos %.1f %.1f %.1f)",
+                                        s_mcTarget, s_mcT - s_mcTargetT, s_mcStand, (int)tp.inVehicle, g_playerVehicle, (int)tu.life, tu.health,
+                                        tp.team, tp.position.m_X, tp.position.m_Y, tp.position.m_Z);
+                            s_mcSkip = s_mcTarget; s_mcTarget = -1; s_mcTargetT = s_mcT;
+                        }
+                    }
+                    if (s_mcTarget >= 0)
+                    {
+                        const Vector3 op = placed[g_aiUnits[(size_t)s_mcTarget].placedIndex].position;
+                        soldier.position = Vector3(op.m_X + s_mcStand, op.m_Y, op.m_Z);
+                        soldier.yaw = atan2f(-(op.m_X - soldier.position.m_X), -(op.m_Z - soldier.position.m_Z));
+                        if (!s_mcNoHeal) RestorePlayerHealth(soldier);
+                        if (!s_mcNoAttack && s_mcT >= s_mcNextFire) { pad.buttons |= SCE_CTRL_RTRIGGER; s_mcNextFire = s_mcT + 0.34f; }
+                        if (s_autoScript.find("macetrace") != std::string::npos)
+                        {
+                            static float s_mtNext = 0.0f;
+                            if (s_mcT >= s_mtNext)
+                            {
+                                s_mtNext = s_mcT + 0.5f;
+                                float gy = 0.0f; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t gh = 0;
+                                const bool gok = GetGroundUnderFootprint(terrainData, uniqueModels, placed, soldier.position.m_X,
+                                                                         soldier.position.m_Y + 0.05f, soldier.position.m_Z,
+                                                                         gh, gy, gn, SIZE_MAX, false, false, nullptr);
+                                checkpointf("MACETRACE rig t %.2f grounded %d crouch %d sprint %d velY %.2f pos (%.2f,%.2f,%.2f) ground %s %.2f dy %.2f tgt (%.2f,%.2f,%.2f)",
+                                            s_mcT, (int)soldier.grounded, (int)soldier.crouching, (int)soldier.sprinting, soldier.velY,
+                                            soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                                            gok ? "yes" : "NO", gok ? gy : 0.0f, gok ? soldier.position.m_Y - gy : 0.0f,
+                                            op.m_X, op.m_Y, op.m_Z);
+                            }
+                        }
+                    }
+                }
+            }
+            if (g_rdMenuDbg)
+            {
+                static int s_rdPhase = 0, s_rdLastCursor = -1, s_rdStartTries = 0;
+                static float s_rdT = 0.0f;
+                static bool s_rdArmed = false;
+                s_rdT += deltaSec;
+                if (!s_rdArmed) { s_rdArmed = true; checkpointf("RDMENU rig: armed at t=%.2f (screens up %d, dying %d)", g_aiClock, (int)UiIsActive(), (int)soldier.dying); }
+                const UiScreenState* rdTop = UiIsActive() ? UiTop() : nullptr;
+                const int rdId = rdTop ? (int)rdTop->id : -1;
+                {
+                    static float s_rdNext = 1.0f;
+                    if (s_rdT >= s_rdNext)
+                    {
+                        s_rdNext += 2.0f;
+                        checkpointf("RDMENU rig state: phase %d t=%.2f rdId %d stack %u aiClock %.2f dying %d autoPress %d",
+                                    s_rdPhase, s_rdT, rdId, (unsigned)g_uiStack.size(), g_aiClock, (int)soldier.dying, (int)g_autoPressEnabled);
+                    }
+                }
+                if (s_rdPhase == 0)
+                {
+                    if (rdId == UI_SCREEN_PAUSE && s_rdT > 0.4f)
+                    {
+                        s_rdT = 0.0f; s_rdPhase = 2;
+                        g_pauseAllHoldPress = true;
+                        checkpoint("RDMENU rig: the real pause menu is up - DOWN to Debug Options");
+                    }
+                    else if (rdId < 0 && s_rdT >= 1.5f)
+                    {
+                        s_rdT = 0.0f;
+                        if (s_rdStartTries < 6)
+                        {
+                            pad.buttons |= SCE_CTRL_START;
+                            ++s_rdStartTries;
+                            checkpointf("RDMENU rig: START try %d at t=%.2f (dying %d, screens up %d, auto press %d)",
+                                        s_rdStartTries, g_aiClock, (int)soldier.dying, (int)UiIsActive(), (int)g_autoPressEnabled);
+                        }
+                        else { s_rdPhase = 7; checkpoint("RDMENU rig: START never opened the pause menu - pushing the same builder directly"); }
+                    }
+                }
+                else if (s_rdPhase == 1) {   }
+                else if (s_rdPhase == 2)
+                {
+                    if (rdId != UI_SCREEN_PAUSE) s_rdPhase = 9;
+                    else if (s_rdT >= 0.3f)
+                    {
+                        s_rdT = 0.0f;
+                        const bool onDebug = rdTop->cursor >= 0 && (size_t)rdTop->cursor < rdTop->rows.size()
+                                             && rdTop->rows[(size_t)rdTop->cursor].action == UI_ACT_OPEN_DEBUG;
+                        if (onDebug)
+                        {
+                            pad.buttons |= SCE_CTRL_CROSS;
+                            s_rdPhase = 3; s_rdT = 0.0f;
+                            checkpointf("RDMENU rig: CROSS on row %d \"%s\" (Debug Options) - %d pause row(s)",
+                                        rdTop->cursor, rdTop->rows[(size_t)rdTop->cursor].label.c_str(), (int)rdTop->rows.size());
+                        }
+                        else pad.buttons |= SCE_CTRL_DOWN;
+                    }
+                }
+                else if (s_rdPhase == 7)
+                {
+                    UiPush(UiBuildDebugOptions(true, false, false));
+                    g_pauseAllHoldPress = true;
+                    checkpointf("RDMENU rig: Debug Options pushed directly (in-match builder, %d rows) - the pause row calls the same builder",
+                                UiTop() ? (int)UiTop()->rows.size() : -1);
+                    s_rdT = 0.0f; s_rdPhase = 3;
+                }
+                else if (s_rdPhase == 3)
+                {
+                    if (rdId != UI_SCREEN_DEBUG)
+                    {
+                        if (s_rdT > 3.0f) { s_rdPhase = 9; checkpointf("RDMENU rig: CROSS did not open the Debug Options screen (top %d)", rdId); }
+                    }
+                    else
+                    {
+                        if (rdTop->cursor != s_rdLastCursor)
+                        {
+                            s_rdLastCursor = rdTop->cursor;
+                            checkpointf("RDMENU rig: cursor %d of %d \"%s\"", rdTop->cursor, (int)rdTop->rows.size(),
+                                        (rdTop->cursor >= 0 && (size_t)rdTop->cursor < rdTop->rows.size())
+                                        ? rdTop->rows[(size_t)rdTop->cursor].label.c_str() : "?");
+                            if (rdTop->cursor == 0) g_shotRequest = "rdmenu_top";
+                            if (rdTop->cursor == (int)rdTop->rows.size() - 1) g_shotRequest = "rdmenu_bottom";
+                        }
+                        if (s_rdT >= 0.3f)
+                        {
+                            s_rdT = 0.0f;
+                            if (rdTop->cursor < (int)rdTop->rows.size() - 1) pad.buttons |= SCE_CTRL_DOWN;
+                            else { s_rdPhase = 4; checkpoint("RDMENU rig: last row reached - the walk is complete"); }
+                        }
+                    }
+                }
+            }
             if (s_autoState >= 1 && UiIsActive())
             {
                 s_autoClock += deltaSec;
-
                 const float holdSec = (autoDeadWait && s_deadWaitKilled && s_autoScript.find("respawn") == std::string::npos) ? 120.0f :
                                       ((s_autoScript.find("slowmenus") != std::string::npos) ? 15.0f : 3.0f);
-
                 if (s_autoScript.find("officer_fire") != std::string::npos && !g_uiStack.empty())
                 {
                     UiScreenState& top = g_uiStack.back();
@@ -19818,7 +23833,8 @@ template <class C> static void AutotestPhase(C& c)
                         for (size_t ri = 0; ri < g_uiUnitRoster.size(); ++ri)
                             if (g_uiUnitRoster[ri] == "rep_inf_ep3_officer") top.cursor = (int)ri;
                 }
-                if ((s_autoScript.find("droids") != std::string::npos || s_autoScript.find("gonk") != std::string::npos || s_autoScript.find("turret") != std::string::npos) && !g_uiStack.empty())
+                if ((s_autoScript.find("droids") != std::string::npos || s_autoScript.find("gonk") != std::string::npos || s_autoScript.find("turret") != std::string::npos
+                     || s_autoScript.find("repairlock") != std::string::npos || s_autoScript.find("repairpick") != std::string::npos) && !g_uiStack.empty())
                 {
                     UiScreenState& top = g_uiStack.back();
                     if (top.id == UI_SCREEN_FACTION) top.cursor = 0;
@@ -19834,7 +23850,6 @@ template <class C> static void AutotestPhase(C& c)
                         for (size_t ri = 0; ri < g_uiUnitRoster.size(); ++ri)
                             if (g_uiUnitRoster[ri] == "cis_inf_droideka") top.cursor = (int)ri;
                 }
-
                 if (s_autoScript.find("unlock") != std::string::npos && !g_uiStack.empty())
                 {
                     UiScreenState& top = g_uiStack.back();
@@ -19861,7 +23876,6 @@ template <class C> static void AutotestPhase(C& c)
                         }
                     }
                 }
-
                 if (!g_uiStack.empty() && (s_autoScript.find("side=") != std::string::npos || s_autoScript.find("pick=") != std::string::npos || s_autoScript.find("hudshot") != std::string::npos))
                 {
                     UiScreenState& top = g_uiStack.back();
@@ -19882,10 +23896,12 @@ template <class C> static void AutotestPhase(C& c)
                     for (float t : kPress) if (s_autoClock - deltaSec < t && s_autoClock >= t) pad.buttons |= SCE_CTRL_RIGHT;
                     for (int k = 0; k < 7; ++k) if (s_autoClock - deltaSec < kShot[k] && s_autoClock >= kShot[k]) g_shotRequest = "ring" + std::to_string(k);
                 }
-
                 const bool noSpawnHold = s_autoScript.find("nospawn") != std::string::npos && !g_uiStack.empty() && g_uiStack.back().id != UI_SCREEN_FACTION;
-                const bool pauseAllOwnsScreens = s_autoScript.find("pauseall") != std::string::npos && g_pauseAllHoldPress;
-                if (s_autoClock >= holdSec && s_autoScript.find("selpause") == std::string::npos && !pauseAllOwnsScreens && !noSpawnHold)
+                const bool pauseAllOwnsScreens = (s_autoScript.find("pauseall") != std::string::npos
+                                                   || s_autoScript.find("rdmenu") != std::string::npos
+                                                   || s_autoScript.find("seatpauserig") != std::string::npos) && g_pauseAllHoldPress;
+                if (s_autoClock >= holdSec && s_autoScript.find("selpause") == std::string::npos && !pauseAllOwnsScreens && !noSpawnHold
+                    && s_autoScript.find("spawnselrig") == std::string::npos)
                 {
                     pad.buttons |= SCE_CTRL_CROSS;
                     s_autoClock = 0.0f;
@@ -19896,3 +23912,4 @@ template <class C> static void AutotestPhase(C& c)
             else s_autoClock = 0.0f;
     }
 }
+

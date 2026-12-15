@@ -1,6 +1,5 @@
 
 #include <psp2/display.h>
-
 static const char* g_msaaName = "2X";
 static int g_msaaActive = 2, g_msaaChosen = 2;
 static const char* MsaaLabel(int v) { return v == 0 ? "Off" : v == 4 ? "4X" : "2X"; }
@@ -16,7 +15,6 @@ static std::string AaLabel()
     if (g_msaaChosen != g_msaaActive) d += " (MSAA on restart)";
     return d;
 }
-
 static std::string OptionsPath() { return ProfileFile("options.txt", "ux0:data/swbf2/options.txt"); }
 static void SaveDebugOptions()
 {
@@ -27,12 +25,10 @@ static void SaveDebugOptions()
     if (FILE* f = fopen(path.c_str(), "wb"))
     {
         fprintf(f, "fpscap %d\nfxaa %d\nlighting %d\nunitshadow %d\nshowfps %d\nheroes %d\nmenus %d\nrote %d\nmist %d\n", (int)g_fpsCap30, (int)g_fxaaOn, (int)g_ps2Lighting, g_unitShadowMode, (int)g_showFps, (int)g_heroesEnabled, (int)g_optRetailMenus, (int)g_roteEnabled, (int)g_mistPs2);
-
         for (int m = 0; m < CTRL_MODE_COUNT; ++m)
             fprintf(f, "lookx%d %d\nlooky%d %d\nflipy%d %d\n", m, g_optLookScaleX[m], m, g_optLookScaleY[m], m, (int)g_optFlipY[m]);
         fprintf(f, "gyromode %d\ngyroscale %d\naimassist %d\nautoaim %d\nsticky %d\n", g_optGyroMode, g_optGyroScale,
                 (int)g_optAimAssist, (int)g_optAutoAim, (int)g_optStickyReticule);
-
         fprintf(f, "airules %d\ndifficulty %d\nsoldierlod %d\n", AiRulesMode(), AiDifficultyLevel(),
                 !g_soldierLodOn ? 1 : (g_soldierLodAll ? 2 : 0));
         fclose(f);
@@ -84,7 +80,6 @@ static void LoadDebugOptions()
 }
 static SceGxmMultisampleMode ReadMsaaMode()
 {
-
     int v = 2;
     if (FILE* f = fopen("ux0:data/swbf2/msaa.txt", "rb"))
     {
@@ -95,12 +90,21 @@ static SceGxmMultisampleMode ReadMsaaMode()
     g_msaaActive = g_msaaChosen = v;
     return v == 0 ? SCE_GXM_MULTISAMPLE_NONE : v == 4 ? SCE_GXM_MULTISAMPLE_4X : SCE_GXM_MULTISAMPLE_2X;
 }
+static bool g_vglSplashShow = true;
+#ifndef SWBF2_HEADLESS
+extern "C" void __real_invoke_splashscreen(void);
+extern "C" void __wrap_invoke_splashscreen(void)
+{
+    if (!g_vglSplashShow) return;
+    __real_invoke_splashscreen();
+}
+extern "C" unsigned char is_splashscreen_active;
+#endif
 static bool g_glReady = false;
 #include <psp2/power.h>
 static GLboolean InitGraphicsOnce()
 {
     if (g_glReady) return GL_FALSE;
-
     scePowerSetArmClockFrequency(444);
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
@@ -111,6 +115,11 @@ static GLboolean InitGraphicsOnce()
     LoadDebugOptions();
     const GLboolean clamped = vglInitExtended(0x800000, SCREEN_W, SCREEN_H, 0x1000000, msaa);
     g_glReady = true;
+#ifndef SWBF2_HEADLESS
+    checkpointf("VGLLOGO: vitaGL splash thread %s after vglInit (is_splashscreen_active=%d, boot-only %d)",
+                is_splashscreen_active ? "RUNNING - it owns the display until our first GL frame" : "not running",
+                (int)is_splashscreen_active, (int)g_vglSplashShow);
+#endif
     g_msaaName = (msaa == SCE_GXM_MULTISAMPLE_NONE) ? "off" : (msaa == SCE_GXM_MULTISAMPLE_2X) ? "2X" : "4X";
     checkpointf("M534 MSAA: %s", g_msaaName);
     const char* paths[] = { "app0:/sce_module/libshacccg.suprx", "ur0:/data/libshacccg.suprx", "ur0:data/external/libshacccg.suprx" };
@@ -137,7 +146,6 @@ static uint32_t LsFnv(const char* s)
     for (; *s; ++s) { char c = *s; if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a'); h = (h ^ (uint8_t)c) * 0x01000193u; }
     return h;
 }
-
 struct LsData { uint32_t hash = 0; std::vector<float> f; std::string s; };
 static bool LsReadData(const uint8_t* p, uint32_t sz, LsData& out)
 {
@@ -161,7 +169,6 @@ static bool LoadScreenConfig(const std::string& mission, const std::string& mapC
     if (!f) return false;
     std::vector<uint8_t> d; { uint8_t b[4096]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) d.insert(d.end(), b, b + n); }
     fclose(f);
-
     size_t lo = 0, le = 0;
     for (size_t o = 8; o + 8 <= d.size(); )
     {
@@ -251,11 +258,10 @@ static std::vector<uint8_t> g_lsBox, g_lsDot; static int g_lsBoxW = 0, g_lsBoxH 
 static uint64_t g_lsT0 = 0; static float g_lsExpectSec = 60.0f; static std::string g_lsTimeKey;
 static bool g_lsPickOldDbg = false;
 static bool g_lsEarlyOldDbg = false;
+static bool g_lsGcNameOldDbg = false;
 static bool g_lsPickSeqDbg = false;
 static std::vector<std::pair<std::string, std::string>> g_lsUsedBackdrops;
-
 static uint64_t g_lsPressUs = 0;
-
 static char g_lsEra = 0;
 static bool g_lsEraOldDbg = false;
 static bool LsPictureAllowed(const std::string& file, const std::string& name)
@@ -346,7 +352,6 @@ static void LsBlitScaled(const uint8_t* src, int sw, int sh, int sx0, int sy0, i
         }
     }
 }
-
 static void LsDrawNineSlice(int x, int y, int w, int h)
 {
     if (g_lsBox.empty()) return;
@@ -357,7 +362,6 @@ static void LsDrawNineSlice(int x, int y, int w, int h)
     for (int j = 0; j < 3; ++j) for (int i = 0; i < 3; ++i)
         LsBlitScaled(g_lsBox.data(), sw, sh, sx[i], sy[j], sx[i + 1], sy[j + 1], dx[i], dy[j], dx[i + 1], dy[j + 1], white, true);
 }
-
 static void LsBeginRegion(const std::vector<uint8_t>& bg, int x, int y, int w, int h)
 {
     g_lsScratch.assign(bg.begin(), bg.end());
@@ -397,7 +401,6 @@ static void LsDrawText(const std::string& s, int x, int baseline, const uint8_t 
         x += (int)(g->advance.x >> 6);
     }
 }
-
 static std::vector<std::string> LsWrap(const std::string& text, int maxW)
 {
     std::vector<std::string> lines; std::string line, word;
@@ -435,7 +438,6 @@ static void LsDrawTip(size_t idx)
     }
     LsEndRegion();
 }
-
 static void LsDrawDots(float progress)
 {
     if (g_lsDot.empty()) return;
@@ -451,7 +453,6 @@ static void LsDrawDots(float progress)
     }
     LsEndRegion();
 }
-
 static float LsProgress()
 {
     const float t = (sceKernelGetProcessTimeWide() - g_lsT0) / 1e6f;
@@ -476,7 +477,6 @@ static void LsPresent()
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
 }
 static bool g_lsShots = false;
-
 static void LsNoteStage(const char* stage)
 {
     if (!g_lsPressUs) return;
@@ -608,10 +608,30 @@ static std::map<std::string, std::string> LsStrings(const std::vector<std::strin
     return m;
 }
 
+static bool GcBattleWorldForMission(const std::string& mission, std::string& world)
+{
+    FILE* f = fopen(GC_BATTLE_PATH, "rb");
+    if (f == nullptr) return false;
+    std::string rec, planet;
+    char line[512];
+    while (fgets(line, sizeof(line), f))
+    {
+        char k[32] = {}, a[128] = {};
+        if (sscanf(line, "%31s %127s", k, a) < 1) continue;
+        if (strcmp(k, "mission") == 0 && a[0]) rec = a;
+        else if (strcmp(k, "planet") == 0) planet = a;
+    }
+    fclose(f);
+    if (rec.empty()) return false;
+    std::string m = mission; for (char& c : m) c = (char)tolower((unsigned char)c);
+    if (strcasecmp(rec.c_str(), m.c_str()) != 0) return false;
+    world = planet;
+    return true;
+}
+
 static void LoadScreenBegin(const std::string& mission, const std::string& mapCode, const std::string& modeCode)
 {
     const uint64_t t0 = sceKernelGetProcessTimeWide();
-
     g_lsMem = vglAlloc(LS_FB_BYTES + 0x40000, VGL_MEM_VRAM);
     if (g_lsMem == nullptr) { checkpoint("M483 loading screen: no VRAM for the framebuffer - none shown"); return; }
     g_lsT0 = t0;
@@ -624,7 +644,6 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
     for (size_t i = 3; i < LS_FB_BYTES; i += 4) g_lsFb[i] = 255;
     const bool cfgOk = LoadScreenConfig(mission, mapCode, g_lsCfg);
     LsNoteStage("load.lvl config");
-
     g_lsEra = (mission.size() > 4 && (mission[4] == 'c' || mission[4] == 'g')) ? mission[4] : 0;
     { FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r"); if (af) { char b[256] = {0}; fread(b, 1, sizeof(b) - 1, af); fclose(af); g_lsShots = strstr(b, "loadshot") != nullptr;
         g_lsPickOldDbg = strstr(b, "loaderaold") != nullptr;
@@ -633,10 +652,9 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
         if (strstr(b, "nodxt")) g_modelTexturesDxt = false;
         if (strstr(b, "noshare")) g_texShareByName = false;
         if (strstr(b, "dxtseq")) g_dxtUploadMode = 1; if (strstr(b, "dxt1lv")) g_dxtUploadMode = 2;
-        g_lsEarlyOldDbg = strstr(b, "gcloadscrold") != nullptr; } }
-
+        g_lsEarlyOldDbg = strstr(b, "gcloadscrold") != nullptr;
+        g_lsGcNameOldDbg = strstr(b, "loadnameold") != nullptr; } }
     if (!g_lsEarlyOldDbg) { LsPresent(); LsNoteStage("blank frame up"); }
-
     { FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r");
       if (af) { char b[256] = {0}; fread(b, 1, sizeof(b) - 1, af); fclose(af);
         if (strstr(b, "spawndist")) g_spawnDistDbg = true;
@@ -645,7 +663,6 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
     std::string bd = g_lsCfg.backdrop; for (char& c : bd) if (c == '\\') c = '/';
     const std::string bdPath = std::string(GAME_DATA_ROOT) + LowerStr(bd) + ".lvl";
     std::string picked = "-";
-
     const std::string bdKey = std::to_string((unsigned long long)LibSWBF2::FNV::Hash(String(bdPath.c_str())));
     const std::string bdIndex = "ux0:data/swbf2/cache/backdrop_" + bdKey + ".txt";
     SceIoStat bdSt; const long long bdSize = sceIoGetstat(bdPath.c_str(), &bdSt) >= 0 ? (long long)bdSt.st_size : -1;
@@ -674,7 +691,6 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
             std::vector<std::string> names;
             for (size_t i = 0; i < ts.Size(); ++i) names.push_back(ts[i].GetName().Buffer());
             const size_t pick = LsPickBackdrop(names, (size_t)bdSeed, bd);
-
             if (g_lsPickSeqDbg)
             {
                 std::string seq = names[pick];
@@ -697,13 +713,11 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
         }
         Level::Destroy(bl);
     }
-
     std::string boxFrom = "BF2_ModTools border_3_pieces";
     if (LsReadTga32("ux0:data/swbf2/BF2_ModTools/data/Common/interface/border_3_pieces.tga", g_lsBox, g_lsBoxW, g_lsBoxH)) g_lsBoxPiece = g_lsBoxW / 4;
     else { g_lsBox.clear(); boxFrom = g_lsCfg.boxTex; }
     logLoadTiming("M532 loadscreen backdrop");
     LsNoteStage("backdrop decoded");
-
     if (!g_lsEarlyOldDbg) { LsPresent(); LsNoteStage("backdrop up"); }
     if (Level* ll = Level::FromFile(String((std::string(GAME_DATA_ROOT) + "load/load.lvl").c_str())))
     {
@@ -716,9 +730,11 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
         grab(g_lsCfg.dotTex, g_lsDot, g_lsDotW, g_lsDotH);
         Level::Destroy(ll);
     }
-
     std::vector<std::string> keys = { "common.loading" };
     std::vector<std::string> mapKeys;
+    std::string gcWorld;
+    const bool gcSpace = !g_lsGcNameOldDbg && mission.compare(0, 3, "spa") == 0 && GcBattleWorldForMission(mission, gcWorld);
+    if (gcSpace) mapKeys.push_back("mapname.name.spa_" + (gcWorld.empty() ? std::string("spa") : gcWorld));
     for (size_t l = mapCode.size(); l >= 2; --l) mapKeys.push_back("mapname.name." + mapCode.substr(0, l));
     for (const std::string& k : mapKeys) keys.push_back(k);
     const std::string modeKey = modeCode.empty() ? std::string() : "modename.name." + modeCode;
@@ -727,12 +743,16 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
     const std::map<std::string, std::string> str = LsStrings(keys, g_lsCfg.tipsPrefix, cached);
     auto get = [&](const std::string& k) { auto it = str.find(k); return it != str.end() ? it->second : std::string(); };
     if (!get("common.loading").empty()) g_lsLoadingText = get("common.loading");
-    g_lsMapName.clear(); for (const std::string& k : mapKeys) if (!(g_lsMapName = get(k)).empty()) break;
+    g_lsMapName.clear();
+    std::string mapKeyUsed;
+    for (const std::string& k : mapKeys) if (!(g_lsMapName = get(k)).empty()) { mapKeyUsed = k; break; }
+    if (gcSpace && !g_lsMapName.empty())
+        checkpointf("M484 load screen name: \"%s\" from \"%s\" (T1d LoadDisplay::SetLoadState: a GC space battle names its WORLD \"%s\", not the space map \"%s\")",
+                    g_lsMapName.c_str(), mapKeyUsed.c_str(), gcWorld.empty() ? "spa (deep space)" : gcWorld.c_str(), mapCode.c_str());
     g_lsModeName = modeKey.empty() ? std::string() : get(modeKey);
     g_lsTips.clear();
     for (int i = 1; i <= 200; ++i) { const std::string t = get(g_lsCfg.tipsPrefix + "." + std::to_string(i)); if (t.empty()) { if (i > 1) break; continue; } g_lsTips.push_back(t); }
     if (mission == "shell") g_lsTips.clear();
-
     logLoadTiming("M532 loadscreen load.lvl + strings");
     if (FT_Init_FreeType(&g_lsFt) == 0 && FT_New_Face(g_lsFt, "app0:ZeroesThree.ttf", 0, &g_lsFace) == 0)
     {
@@ -744,7 +764,6 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
         LsDrawText(g_lsLoadingText, 68, 506, grey);
     }
     else g_lsFace = nullptr;
-
     const int n = std::max(1, g_lsCfg.dotCount);
     g_lsDotRx = LS_DOT_CX0 - LS_DOT_D / 2 - 1; g_lsDotRy = LS_DOT_CY - LS_DOT_D / 2 - 1;
     g_lsDotRw = (int)((n - 1) * LS_DOT_PITCH + 0.5f) + LS_DOT_D + 2; g_lsDotRh = LS_DOT_D + 2;
@@ -765,7 +784,6 @@ static void LoadScreenBegin(const std::string& mission, const std::string& mapCo
                 cfgOk ? "read" : "MISSING (defaults)", g_lsCfg.backdrop.c_str(), picked.c_str(), (unsigned)g_lsTips.size(),
                 g_lsCfg.tipsPrefix.c_str(), g_lsCfg.tipsTime, g_lsCfg.dotTex.c_str(), g_lsDotW, g_lsDotH, g_lsCfg.dotCount, (sceKernelGetProcessTimeWide() - t0) / 1e6f);
 }
-
 static void LoadScreenStop()
 {
     if (g_lsThread >= 0) { g_lsRun = false; sceKernelWaitThreadEnd(g_lsThread, nullptr, nullptr); sceKernelDeleteThread(g_lsThread); g_lsThread = -1; }
@@ -784,7 +802,6 @@ static void LoadScreenStop()
     std::vector<uint8_t>().swap(g_lsBox); std::vector<uint8_t>().swap(g_lsDot); std::vector<std::string>().swap(g_lsTips);
     std::vector<uint8_t>().swap(g_lsTipBg); std::vector<uint8_t>().swap(g_lsDotBg); std::vector<uint8_t>().swap(g_lsScratch);
 }
-
 static void LoadScreenFree()
 {
     LoadScreenStop();
@@ -829,9 +846,7 @@ struct ShellMovie
 {
     std::string path;
     std::vector<MvsEntry> playlist;
-
     SceUID thread = -1; volatile bool run = false;
-
     int w = 0, h = 0;
     volatile int queued = 0;
     int head = 0, shown = -1;
@@ -866,7 +881,6 @@ static int64_t MvSeek(void* op, int64_t offset, int whence)
     if (p < 0 || p > io->len) return -1;
     io->pos = p; return p;
 }
-
 struct MvClip
 {
     MvsEntry e; MvIo* io = nullptr; AVIOContext* avio = nullptr; AVFormatContext* fmt = nullptr; AVCodecContext* cc = nullptr;
@@ -905,7 +919,6 @@ static void MvClipClose(MvClip& c)
     if (c.io) { if (c.io->f) fclose(c.io->f); delete c.io; }
     c = MvClip();
 }
-
 static bool MvClipNext(MvClip& c)
 {
     if (!c.open || c.eof) return false;
@@ -929,14 +942,12 @@ static bool MvFrameDark(const AVFrame* f)
     for (int y = 0; y < f->height; y += 16) for (int x = 0; x < f->width; x += 16) { sum += f->data[0][(size_t)y * f->linesize[0] + x]; ++cnt; }
     return cnt && sum / cnt < 30;
 }
-
 static void MvClipPrimeStep(MvClip& c)
 {
     if (!c.open || c.primed) return;
     if (!MvClipNext(c)) { c.primed = true; return; }
     if (!MvFrameDark(c.fr) || ++c.primeSkipped >= (uint32_t)(8.0 * c.fps)) c.primed = true;
 }
-
 static const int MV_SLOTS = 64;
 static_assert(MV_SLOTS == sizeof(ShellMovie::tex) / sizeof(ShellMovie::tex[0]), "ShellMovie::tex holds MV_SLOTS sets");
 static void MvPack(const AVFrame* f, int slot)
@@ -951,7 +962,6 @@ static void MvPack(const AVFrame* f, int slot)
         memcpy(dv + (size_t)y * (W / 2), f->data[2] + (size_t)y * f->linesize[2], (size_t)(W / 2));
     }
 }
-
 static MvClip g_mvNext;
 static volatile int g_mvNextState = 0;
 static SceUID g_mvPrerollThread = -1;
@@ -977,7 +987,6 @@ static int ShellMoviePrerollThread(SceSize, void*)
     }
     return 0;
 }
-
 static bool MvTakeNext(MvClip& into, uint32_t& waitedMs)
 {
     const uint64_t t0 = sceKernelGetProcessTimeWide();
@@ -1018,7 +1027,6 @@ static int ShellMovieThread(SceSize, void*)
         {
             const bool dark = MvFrameDark(cur.fr);
             darkRun = dark ? darkRun + 1 : 0;
-
             const bool nextReady = __atomic_load_n(&g_mvNextState, __ATOMIC_ACQUIRE) == 2;
             if (dark && darkRun > dipFrames && nextReady && (q <= 3 || darkRun > (uint32_t)(2.5 * cur.fps))) endClip = cutInDark = true;
             else if (dark && darkRun > dipFrames && darkRun < maxDark && (darkRun - dipFrames) % 4 != 0) { ++skipped; curHasFrame = false; continue; }
@@ -1067,7 +1075,6 @@ static void ShellMovieInit()
     srand((unsigned)sceKernelGetProcessTimeWide());
     for (size_t k = g_sm.playlist.size(); k > 1; --k) std::swap(g_sm.playlist[k - 1], g_sm.playlist[(size_t)rand() % k]);
     if (g_sm.playlist.empty()) { checkpointf("M482 shell movie: no flyovers in %s (%u directory entries)", g_sm.path.c_str(), (unsigned)dir.size()); return; }
-
     if (FILE* f = fopen(g_sm.path.c_str(), "rb"))
     {
         uint8_t bh[32] = {}; fseek(f, (long)g_sm.playlist[0].offset, SEEK_SET); fread(bh, 1, sizeof(bh), f); fclose(f);
@@ -1075,7 +1082,6 @@ static void ShellMovieInit()
         if (memcmp(bh, "BIK", 3) == 0 && w > 0 && w <= 1280 && h > 0 && h <= 720) { g_sm.w = (int)w; g_sm.h = (int)h; }
     }
     if (g_sm.w == 0) { checkpoint("M482 shell movie: first movie header unreadable"); return; }
-
     GLuint vsh = glCreateShader(GL_CG_VERTEX_SHADER_EXT), fsh = glCreateShader(GL_CG_FRAGMENT_SHADER_EXT);
     if (!CompileSkinShader(vsh, kPostVertCg, "movie vertex") || !CompileSkinShader(fsh, kMovieFragCg, "movie fragment")) return;
     g_sm.prog = glCreateProgram();
@@ -1116,7 +1122,6 @@ static void ShellMovieInit()
                 g_sm.path.c_str(), g_sm.w, g_sm.h, g_sm.playlist[0].name.c_str(), (unsigned long long)g_sm.playlist[0].offset,
                 (unsigned long long)g_sm.playlist[0].length);
 }
-
 static void ShellMovieDraw()
 {
     if (g_sm.prog == 0) return;
@@ -1171,3 +1176,4 @@ static void ShellMovieInit() {}
 static void ShellMovieDraw() {}
 static void ShellMovieStop() {}
 #endif
+

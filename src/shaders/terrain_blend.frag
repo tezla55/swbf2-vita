@@ -7,34 +7,23 @@ uniform sampler2D layer1 : TEXUNIT1;
 uniform sampler2D layer2 : TEXUNIT2;
 uniform sampler2D layer3 : TEXUNIT3;
 uniform sampler2D layer4 : TEXUNIT4;
-
 uniform float3 fogColor;
-
 uniform float3 lightAmbient;
-
 uniform sampler2D shadowMap : TEXUNIT5;
 uniform float4 shadowP;
-
 uniform sampler2D staticShadow : TEXUNIT6;
 uniform float4 staticP;
 uniform float4 dynPos[2];
 uniform float4 dynCol[2];
-
 uniform float Ugate;
-
 uniform float4 UdetailP;
-
 uniform float4 UuvM;
 uniform float4 Ulay;
 uniform float Ulay4;
-
 uniform float Udg;
-
 uniform float4 Uterr;
-
 uniform sampler2D UskyTex : TEXUNIT7;
 uniform float4 UskyFar;
-
 uniform sampler2D canopyTex : TEXUNIT8;
 uniform float4 UcanopyP;
 uniform float4 UcanopyA;
@@ -42,7 +31,6 @@ uniform float3 UcanopyL;
 float CanopyShadow(float3 wp)
 {
 	if (UcanopyP.x < 0.5f) return 0.0f;
-
 	float2 shear = UcanopyL.xy * wp.y;
 	float2 uv = (wp.xz + shear) * UcanopyP.y;
 	uv += UcanopyA.xy + UcanopyA.zw;
@@ -78,7 +66,6 @@ float4 main(
 		return float4(UtLightC * (c * c), 0.0f);
 	}
 #endif
-
 	if (Udg > 5.5f)
 	{
 #ifdef TERR_SINGLE
@@ -136,7 +123,6 @@ float4 main(
 	const float canopy = CanopyShadow(vWorldPos);
 	result.rgb *= lerp(1.0f, shadowP.y, canopy);
 	shadowFill = max(shadowFill, canopy);
-
 	shadowFill *= shadowFill;
 	result.rgb += albedo * lightAmbient * shadowFill;
 
@@ -156,7 +142,6 @@ float4 main(
 	float3 vNormal : TEXCOORD7,
 	float4 coords : WPOS
 ) {
-
 	float4 result = float4(0.0f, 0.0f, 0.0f, 0.0f);
 	if (Ugate > 1.5f)
 	{
@@ -188,7 +173,6 @@ float4 main(
 	if (Udg > 2.5f) return float4(result.rgb, 1.0f);
 	float3 albedo = result.rgb;
 	float3 light = min(vLight, Uterr.yyy);
-
 	if (Udg < 1.5f && (dynPos[0].w > 0.0f || dynPos[1].w > 0.0f))
 	{
 		float3 n = normalize(vNormal);
@@ -206,7 +190,6 @@ float4 main(
 	result.rgb = albedo * light;
 	float shadowFill = 0.0f;
 	float shadowed = 0.0f;
-
 	const bool dgShadows = !(Udg > 0.5f && Udg < 1.5f);
 	if (dgShadows && staticP.x > 0.5f)
 	{
@@ -218,7 +201,6 @@ float4 main(
 	{
 		float3 sc = vShadow.xyz;
 		float edge = saturate(min(min(sc.x, 1.0f - sc.x), min(sc.y, 1.0f - sc.y)) * 20.0f);
-
 		if (edge > 0.0f && sc.z < 1.0f)
 		{
 			float3 e = tex2D(shadowMap, sc.xy).rgb;
@@ -230,7 +212,6 @@ float4 main(
 	const float canopy = CanopyShadow(vWorldPos);
 	result.rgb *= lerp(1.0f, shadowP.y, canopy);
 	shadowFill = max(shadowFill, canopy);
-
 	shadowFill *= shadowFill;
 	result.rgb += albedo * lightAmbient * shadowFill;
 	if (vWeight4Fog.y < 1.0f) result.rgb = lerp(SkyFadeColor(coords), result.rgb, vWeight4Fog.y);

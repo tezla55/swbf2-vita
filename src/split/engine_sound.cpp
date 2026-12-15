@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "engine_sound.h"
 
@@ -50,7 +49,6 @@ bool PlayVehicleCue(const std::string& cls, VehicleCue cue, float legacyGain, fl
     const char* name = c->sample;
     auto it = g_soundClipIndexByName.find(name);
     const bool have = it != g_soundClipIndexByName.end();
-
     float gain = g_cueDistOldDbg ? legacyGain : c->gain;
     float rate = g_cueDistOldDbg ? pitch : c->pitch;
     float dist = 0.0f;
@@ -130,18 +128,15 @@ void UpdateVehicleEngineSounds(float dt, const Vector3& listener, const std::vec
         if (v.loopFireSec > 0.0f && v.alive) { SetOwnerVoice(owner, v.loopFireClip, v.loopFireGain, v.loopFirePitch, true); v.loopFireSec -= dt; }
         else StopOwnerVoices(owner);
     }
-
     int nearest = -1; float nd = 60.0f;
     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
     {
         VehicleState& v = g_vehicles[vi];
         const bool driven = v.alive && (v.pilot != -1 || VehicleHasGunnerAboard(v));
-
         const Vector3* cuePos = (v.placedIndex < placedRef.size() && (int)vi != g_playerVehicle)
                               ? &placedRef[v.placedIndex].position : nullptr;
         const bool playerHull = ((int)vi == g_playerVehicle);
         if (driven) { if (v.engineOnSec < 0.0f) v.engineOnSec = 0.0f; else v.engineOnSec += dt; v.engineOffSec = -1.0f;
-
                       if (v.engineOnSec == 0.0f && !g_flySoundOldDbg) PlayVehicleCue(v.cls, VEH_CUE_TURN_ON, 0.65f, 0.85f, cuePos, playerHull); }
         else if (v.engineOnSec >= 0.0f) { const bool wasPlayer = playerHull || (int)vi == s_playerHullSeen;
                       v.engineOnSec = -1.0f; v.engineOffSec = 0.0f;
@@ -174,7 +169,6 @@ void UpdateVehicleEngineSounds(float dt, const Vector3& listener, const std::vec
             const float spd = flyerEng ? fabsf(v.flySpeed) / maxSpd
                                        : sqrtf(v.driveVelX * v.driveVelX + v.driveVelZ * v.driveVelZ) / maxSpd;
             float gain = el.gain * EvalGraph(el.accelGain, v.throttleIn);
-
             {
                 auto hit = g_vehicleClassDefs.find(v.cls);
                 const float maxHp = (hit != g_vehicleClassDefs.end()) ? hit->second.maxHealth : 0.0f;
@@ -192,7 +186,6 @@ void UpdateVehicleEngineSounds(float dt, const Vector3& listener, const std::vec
             SetOwnerVoice(owner, it->second, gain, fmaxf(0.25f, pitch), true);
         }
     }
-
     if (g_playerVehicle >= 0) s_playerHullSeen = g_playerVehicle;
     if (g_flySoundDbg)
     {
@@ -231,12 +224,10 @@ void SeatAimerOffsets(const VehicleClassDef::GunSeat& gs, const VehicleClassDef:
     yawOff = fmaxf(a.yawMin * 0.01745329f, fminf(a.yawMax * 0.01745329f, y));
     pitchOff = fmaxf(a.pitchMin * 0.01745329f, fminf(a.pitchMax * 0.01745329f, seatPitch));
 }
-
 static bool TurretBindIsPureYaw(const Vector4& q)
 {
     return fabsf(q.m_X) < 0.01f && fabsf(q.m_Z) < 0.01f;
 }
-
 static float SeatMountPitch(const VehicleState& v, const VehicleClassDef::GunSeat& gs, int g)
 {
     return g_seatTiltOldDbg ? v.gunPitch[g] : v.gunPitch[g] * gs.pitchTurnFactor;
@@ -247,7 +238,6 @@ static Vector4 SeatMountQuat(const VehicleState& v, const VehicleClassDef::GunSe
     const Vector4 qy(0.0f, sinf(gy * 0.5f), 0.0f, cosf(gy * 0.5f));
     return QuatNormalize4(QuatMultiply(qy, Vector4(sinf(-gp * 0.5f), 0.0f, 0.0f, cosf(-gp * 0.5f))));
 }
-
 void SeatNinePoseFrames(const VehicleState& v, const VehicleClassDef::GunSeat& gs, int g, float& f1, float& f2, float& w)
 {
     const float pDeg = -v.gunPitch[g] * 57.2957795f;
@@ -256,7 +246,6 @@ void SeatNinePoseFrames(const VehicleState& v, const VehicleClassDef::GunSeat& g
     float yb = 0.0f;
     if (gs.yawMax > gs.yawMin && gs.yawMax - gs.yawMin < 270.0f)
         yb = fmaxf(-1.0f, fminf(1.0f, ((v.gunYaw[g] * 57.2957795f - gs.yawMin) / (gs.yawMax - gs.yawMin) - 0.5f) * 2.0f));
-
     f1 = yb + 4.0f; f2 = pb > 0.0f ? yb + 7.0f : yb + 1.0f; w = fabsf(pb);
     if (g_seatTiltOldDbg) { f1 = f2 = 4.0f; w = 0.0f; }
 }
@@ -265,7 +254,6 @@ bool GunnerSeatWorld(const VehicleState& v, const VehicleClassDef& d, int seat1,
 {
     if (seat1 < 1 || (size_t)seat1 > d.gunSeats.size() || v.placedIndex >= placedRef.size()) return false;
     const VehicleClassDef::GunSeat& gs = d.gunSeats[(size_t)seat1 - 1];
-
     const std::string& seatNode = (d.isTurret && seat1 == 1 && gs.pilotPosition.empty()) ? d.drvPilotPosition : gs.pilotPosition;
     if (seatNode.empty()) return false;
     const PlacedInstance& pi = placedRef[v.placedIndex];
@@ -281,7 +269,6 @@ bool GunnerSeatWorld(const VehicleState& v, const VehicleClassDef& d, int seat1,
     const float gy = v.gunYaw[seat1 - 1];
     const Vector4 qy = g_seatTiltOldDbg ? Vector4(0.0f, sinf(gy * 0.5f), 0.0f, cosf(gy * 0.5f)) : SeatMountQuat(v, gs, seat1 - 1);
     Vector3 relBind(seat.m_X - pivot.m_X, seat.m_Y - pivot.m_Y, seat.m_Z - pivot.m_Z);
-
     for (size_t b = 0; havePivot && b < uniqueModels[pi.modelIndex].bindBones.Size(); ++b)
         if (strcasecmp(uniqueModels[pi.modelIndex].bindBones[b].m_BoneName.Buffer(), gs.turretNode.c_str()) == 0)
         {
@@ -295,7 +282,6 @@ bool GunnerSeatWorld(const VehicleState& v, const VehicleClassDef& d, int seat1,
     outPos = Vector3(pi.position.m_X + w.m_X, pi.position.m_Y + w.m_Y, pi.position.m_Z + w.m_Z);
     return true;
 }
-
 void VehicleLaunchWatch(float dt, const std::vector<PlacedInstance>& placedRef)
 {
     if (dt <= 0.0f) return;
@@ -313,11 +299,9 @@ void VehicleLaunchWatch(float dt, const std::vector<PlacedInstance>& placedRef)
         {
             const VehicleClassDef& d2 = dit->second;
             const float drive = (d2.label == "walker" || d2.label == "commandwalker") ? d2.WalkDriveSpeed() : d2.forwardSpeed;
-
             top = fmaxf(top, fmaxf(drive, d2.forwardSpeed));
             top = fmaxf(top, fmaxf(d2.walkMaxSpeed, fmaxf(d2.boostSpeed, d2.midSpeed)));
         }
-
         const float cap = (top * 1.25f + 9.8f) * dt;
         if (d > cap)
         {
@@ -337,13 +321,14 @@ void VehicleLaunchWatch(float dt, const std::vector<PlacedInstance>& placedRef)
 void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placedRef)
 {
     if (g_ballGunnerDbg) g_ballGunnerMountSeat = -1;
+    static float s_vpClock = 0.0f;
     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
     {
         VehicleState& v = g_vehicles[vi];
         if ((!v.alive && v.walkDeathSec < 0.0f) || v.poseModel >= uniqueModels.size() || v.placedIndex >= placedRef.size()) continue;
         const Vector3& p = placedRef[v.placedIndex].position;
         const float cdx = p.m_X - camPos.m_X, cdz = p.m_Z - camPos.m_Z;
-        if (cdx * cdx + cdz * cdz > 120.0f * 120.0f) continue;
+        if (g_vehPoseOldDbg && cdx * cdx + cdz * cdz > 120.0f * 120.0f) continue;
         auto dit = g_vehicleClassDefs.find(v.cls);
         if (dit == g_vehicleClassDefs.end()) continue;
         const VehicleClassDef& d = dit->second;
@@ -368,7 +353,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
                 v.poseBones[b].m_Position = Vector3(a.m_X + (c.m_X - a.m_X) * k, a.m_Y + (c.m_Y - a.m_Y) * k, a.m_Z + (c.m_Z - a.m_Z) * k);
             }
         }
-
         if (d.hasFlyTakeoff && d.flyTakeoff.frames > 0)
         {
             typedef VehicleClassDef VD;
@@ -405,7 +389,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
                 }
             }
         }
-
         if (d.hasWalk)
         {
             typedef VehicleClassDef VD;
@@ -415,7 +398,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
             const bool moving = spd > 0.3f;
             const bool turning = !moving && fabsf(v.turnVel) > 0.1f;
             int& c = v.walkClip;
-
             const float maxSpd = (g_walkStrideCapDbg || g_taunRateOldDbg)
                 ? fmaxf(0.5f, (d.walkStrideSpeed > 0.1f) ? d.walkStrideSpeed : d.walkMaxSpeed)
                 : fmaxf(0.5f, (d.walkClipSpeed > 0.1f) ? d.walkClipSpeed : (d.walkStrideSpeed > 0.1f) ? d.walkStrideSpeed : d.walkMaxSpeed);
@@ -455,7 +437,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
                         const Vector3& a = clip.pos[f0 * nb + b]; const Vector3& e = clip.pos[f1 * nb + b];
                         v.poseBones[b].m_Position = Vector3(a.m_X + (e.m_X - a.m_X) * t, a.m_Y + (e.m_Y - a.m_Y) * t, a.m_Z + (e.m_Z - a.m_Z) * t);
                     }
-
                 const ModelData& wm = uniqueModels[v.poseModel];
                 auto isAimNode = [](const char* bn) { return strncasecmp(bn, "aimer_", 6) == 0 || strncasecmp(bn, "barrel_", 7) == 0 || strncasecmp(bn, "turret_", 7) == 0; };
                 auto underAimNode = [&](size_t b) {
@@ -493,7 +474,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
             }
             v.footMinY = fmin;
         }
-
         if (!d.wheels.empty())
         {
             const Vector3 f = GetForward(v.yaw, 0.0f);
@@ -519,24 +499,20 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
                     if (strcasecmp(bn, gs.turretNode.c_str()) == 0)
                     {
                         const Vector4 qy(0.0f, sinf(v.gunYaw[g] * 0.5f), 0.0f, cosf(v.gunYaw[g] * 0.5f));
-
                         const Vector4 qAim = g_laatBallPitchOldDbg ? qy : SeatMountQuat(v, gs, (int)g);
                         bones[b].m_Rotation = TurretBindIsPureYaw(bm.bindBones[b].m_Rotation) ? qAim
                                             : QuatNormalize4(QuatMultiply(bm.bindBones[b].m_Rotation, qAim));
-
                         if (g_ballGunnerDbg && (int)vi == g_playerVehicle && g_playerSeat == (int)g + 1)
                         { g_ballGunnerMountQ = bones[b].m_Rotation; g_ballGunnerMountSeat = (int)g + 1; }
                     }
                     else if (!gs.weapon.aimers.empty() && strcasecmp(bn, gs.weapon.aimers[0].c_str()) == 0)
                     {
-
                         const float ap = g_seatTiltOldDbg || g_laatBallPitchOldDbg ? v.gunPitch[g] : v.gunPitch[g] - SeatMountPitch(v, gs, (int)g);
                         const Vector4 qx(sinf(-ap * 0.5f), 0.0f, 0.0f, cosf(-ap * 0.5f));
                         bones[b].m_Rotation = QuatNormalize4(QuatMultiply(bm.bindBones[b].m_Rotation, qx));
                     }
                     continue;
                 }
-
                 for (const VehicleClassDef::GunSeat::Aimer& a : gs.aimers)
                     if (!a.node.empty() && strcasecmp(bn, a.node.c_str()) == 0)
                     {
@@ -548,7 +524,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
             }
         }
         ReskinModelFromBones(uniqueModels[v.poseModel], bones, 0, nullptr, nullptr);
-
         if (g_laatBallDbg && (int)vi == g_playerVehicle)
         {
             static float s_lbPoseT = 0.0f; s_lbPoseT += dt;
@@ -582,7 +557,6 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
                         && fabsf(q.m_X - s_lbLastQ[g2].m_X) + fabsf(q.m_Y - s_lbLastQ[g2].m_Y)
                          + fabsf(q.m_Z - s_lbLastQ[g2].m_Z) + fabsf(q.m_W - s_lbLastQ[g2].m_W) < 0.005f) continue;
                     if (g2 < 2) { s_lbLastQ[g2] = q; s_lbHaveQ[g2] = true; }
-
                     const Vector3 az = QuatRotateVector(q, Vector3(0.0f, 0.0f, 1.0f));
                     checkpointf("LAATBALL ball seat %d \"%s\" bone %d | seat yaw %.1f pitch %.1f | bone quat (%.3f,%.3f,%.3f,%.3f) aimZ (%.2f,%.2f,%.2f) | %d driven vert(s)%s centroid (%.2f,%.2f,%.2f) box (%.2f..%.2f, %.2f..%.2f, %.2f..%.2f)",
                                 (int)g2 + 1, gs2.turretNode.c_str(), bi, v.gunYaw[g2] * 57.29578f, v.gunPitch[g2] * 57.29578f,
@@ -604,6 +578,46 @@ void UpdateVehiclePoses(float dt, const Vector3& camPos, std::vector<ModelData>&
             checkpointf("M442 vehicle #%u \"%s\" posed: clone model %u gpuSkin %d palette %u bones %u", (unsigned)vi, v.cls.c_str(),
                 (unsigned)v.poseModel, (int)uniqueModels[v.poseModel].gpuSkin, (unsigned)uniqueModels[v.poseModel].bonePalette.size(), (unsigned)bones.Size());
     }
+    if (g_poseDump)
+    {
+        s_vpClock += dt;
+        if (s_vpClock >= 1.0f)
+        {
+            s_vpClock = 0.0f;
+            static std::map<size_t, float> s_lastWF;
+            uint32_t anim = 0, far = 0, farMoving = 0, farAdvanced = 0;
+            float farMax = 0.0f;
+            std::string farList;
+            for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+            {
+                const VehicleState& v = g_vehicles[vi];
+                if ((!v.alive && v.walkDeathSec < 0.0f) || v.poseModel >= uniqueModels.size() || v.placedIndex >= placedRef.size()) continue;
+                auto dIt = g_vehicleClassDefs.find(v.cls);
+                if (dIt == g_vehicleClassDefs.end() || (!dIt->second.hasWalk && !dIt->second.hasFlyTakeoff)) continue;
+                ++anim;
+                const Vector3& p = placedRef[v.placedIndex].position;
+                const float d = sqrtf((p.m_X - camPos.m_X) * (p.m_X - camPos.m_X) + (p.m_Z - camPos.m_Z) * (p.m_Z - camPos.m_Z));
+                if (d <= 120.0f) continue;
+                ++far;
+                if (sqrtf(v.driveVelX * v.driveVelX + v.driveVelZ * v.driveVelZ) > 0.3f || v.flyFrac > 0.0f) ++farMoving;
+                auto it = s_lastWF.find(vi);
+                if (it == s_lastWF.end()) s_lastWF[vi] = v.walkFrame;
+                else
+                {
+                    if (fabsf(it->second - v.walkFrame) > 1e-4f) ++farAdvanced;
+                    it->second = v.walkFrame;
+                }
+                if (d > farMax) { farMax = d; }
+                if (farList.size() < 220)
+                {
+                    char b[96]; snprintf(b, sizeof b, "%s#%u %.0fm clip%d f%.1f", v.cls.c_str(), (unsigned)vi, d, v.walkClip, v.walkFrame);
+                    farList += (farList.empty() ? "" : ", ") + std::string(b);
+                }
+            }
+            checkpointf("POSEDUMP VEHICLES clip-animated %u alive, beyond 120 m %u (moving/flying %u), of those clip clock ADVANCED %u | farthest %.0f m%s%s",
+                        anim, far, farMoving, farAdvanced, farMax, farList.empty() ? "" : " | ", farList.c_str());
+        }
+    }
 }
 
 bool DriverSeatWorld(const VehicleState& v, const VehicleClassDef& d, const std::vector<ModelData>& uniqueModels,
@@ -618,7 +632,6 @@ bool DriverSeatWorld(const VehicleState& v, const VehicleClassDef& d, const std:
         if (strcasecmp(nd.first.c_str(), d.drvPilotPosition.c_str()) == 0) { bindLocal = nd.second; haveBind = true; break; }
     if (!g_taunSeatStaticDbg)
     {
-
         const bool animate = (v.pilot < 0) || g_taunAiSeatDbg;
         if (animate)
             for (size_t b = 0; b < v.poseBones.Size(); ++b)
@@ -666,7 +679,6 @@ Vector4 GunnerSeatRotation(const VehicleState& v, int seat1, const std::vector<P
 }
 void SyncVehicleRiders(const std::vector<ModelData>& uniqueModels, std::vector<PlacedInstance>& placedRef)
 {
-
     for (VehicleState& v : g_vehicles)
     {
         if (!v.alive || v.pilot < 0 || (size_t)v.pilot >= g_aiUnits.size() || v.placedIndex >= placedRef.size()) continue;
@@ -676,10 +688,8 @@ void SyncVehicleRiders(const std::vector<ModelData>& uniqueModels, std::vector<P
         if (au.placedIndex >= placedRef.size()) continue;
         PlacedInstance& rpi = placedRef[au.placedIndex];
         Vector3 seat;
-
         if (dit->second.isTurret && !dit->second.gunSeats.empty())
         {
-
             const bool seatShown = dit->second.gunSeats[0].pilotExposed || g_seatVisOldDbg;
             rpi.riderVisible = seatShown && GunnerSeatWorld(v, dit->second, 1, uniqueModels, placedRef, seat);
             rpi.riderExposed = rpi.riderVisible;
@@ -692,7 +702,6 @@ void SyncVehicleRiders(const std::vector<ModelData>& uniqueModels, std::vector<P
             }
             continue;
         }
-
         const bool drvHide = !dit->second.drvPilotExposed && !g_pilotExposeOldDbg && !g_seatVisOldDbg;
         rpi.riderVisible = !drvHide && DriverSeatWorld(v, dit->second, uniqueModels, placedRef, seat);
         rpi.riderExposed = rpi.riderVisible && !drvHide;
@@ -713,7 +722,6 @@ void SyncVehicleRiders(const std::vector<ModelData>& uniqueModels, std::vector<P
             if (au.placedIndex >= placedRef.size()) continue;
             PlacedInstance& rpi = placedRef[au.placedIndex];
             Vector3 seat;
-
             const VehicleClassDef::GunSeat& gs = dit->second.gunSeats[(size_t)g];
             const bool seatShown = gs.pilotExposed || g_seatVisOldDbg;
             rpi.riderVisible = seatShown && GunnerSeatWorld(v, dit->second, g + 1, uniqueModels, placedRef, seat);

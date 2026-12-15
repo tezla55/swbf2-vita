@@ -1,4 +1,3 @@
-
 #pragma once
 
 float VehicleBoardingGap(size_t vi, const Vector3& p, const std::vector<ModelData>& uniqueModels,

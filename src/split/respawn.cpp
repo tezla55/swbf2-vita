@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "ai_aim.h"
 #include "respawn.h"
@@ -75,7 +74,6 @@ void RespawnNoteAiAlive(size_t aiIndex)
 }
 
 bool g_aiBoardDbg = false;
-
 bool g_aiBoardOldDbg = false;
 std::vector<float> g_aiBoardSpawnT;
 std::vector<char>  g_aiBoardTaken;
@@ -91,7 +89,6 @@ void AiBoardNoteSpawn(int vi)
 
 void AiBoardNoteAllSpawned()
 {
-
     g_aiBoardSpawnT.assign(g_vehicles.size(), g_aiClock);
     g_aiBoardTaken.assign(g_vehicles.size(), 0);
 }
@@ -161,7 +158,6 @@ void LaatCrewInstrument(float dt, const std::vector<PlacedInstance>& placedRef)
             seats += buf;
         }
         const Vector3& vp = (v.placedIndex < placedRef.size()) ? placedRef[v.placedIndex].position : Vector3(0, 0, 0);
-
         int near50 = 0, near100 = 0, claims = 0;
         for (const AIUnitState& u : g_aiUnits)
         {
@@ -180,7 +176,6 @@ void LaatCrewInstrument(float dt, const std::vector<PlacedInstance>& placedRef)
                     g_laatCrewGate[0], g_laatCrewGate[1], g_laatCrewGate[2], g_laatCrewGate[3],
                     g_laatCrewGate[4], g_laatCrewGate[5], g_laatCrewBoards);
     }
-
 }
 
 bool g_board3Dbg = false;
@@ -222,7 +217,6 @@ void Board3Instrument(float dt, const std::vector<PlacedInstance>& placedRef)
             s.dist = sqrtf(dx * dx + dy * dy + dz * dz);
         }
         const int tm = (up.team >= 1 && up.team <= 2) ? up.team : 0;
-
         if (s.moved < 0.3f && s.dist < 15.0f) g_board3Stuck[tm] += 1.0f;
     }
     static float sNextList = 5.0f, sNextTally = 60.0f;
@@ -273,7 +267,6 @@ void AiBoardInstrument(float dt)
     }
     checkpointf("AIBOARD t=%.1f free flyers: team1 %d (piloted %d) team2 %d (piloted %d)",
                 g_aiClock, free1, occ1, free2, occ2);
-
     if (g_aiBoardHoldDbg)
     {
         static bool s_holdDone = false;
@@ -340,7 +333,6 @@ void RespawnInstrument(float dt, std::vector<PlacedInstance>& placedRef)
             break;
         }
     }
-
     if (drive && g_respawnStep == 2 && t >= 90.0f)
     {
         g_respawnStep = 3;
@@ -357,7 +349,6 @@ void RespawnInstrument(float dt, std::vector<PlacedInstance>& placedRef)
             break;
         }
     }
-
     if (drive && g_respawnStep == 3 && t >= 130.0f)
     {
         g_respawnStep = 4;
@@ -375,7 +366,6 @@ void RespawnInstrument(float dt, std::vector<PlacedInstance>& placedRef)
             if (k[1] >= 5 && k[2] >= 5) break;
         }
     }
-
     static int s_lastCensus = -1;
     const int bucket = (int)(t / 10.0f);
     if (bucket > s_lastCensus)
@@ -424,4 +414,52 @@ void RespawnInstrument(float dt, std::vector<PlacedInstance>& placedRef)
                         t, g_respawnMovedVeh, (int)mv.alive, msp.active, t - g_respawnMovedT);
         }
     }
+}
+
+void VehSpawnInstrument(float dt, const std::vector<PlacedInstance>& placedRef)
+{
+    if (!g_vehSpawnDbg) return;
+    static float s_t = 0.0f;
+    static int s_lastBucket = -1;
+    s_t += dt;
+    const int bucket = (int)(s_t / 5.0f);
+    if (bucket == s_lastBucket) return;
+    s_lastBucket = bucket;
+    int pads = 0, anyOnPad = 0, sumOnPad = 0;
+    float emptySec = 0.0f;
+    for (size_t si = 0; si < g_vehicleSpawns.size(); ++si)
+    {
+        const VehicleSpawnState& sp = g_vehicleSpawns[si];
+        const int owner = (sp.cp >= 0) ? g_commandPosts[(size_t)sp.cp].team : sp.fixedTeam;
+        if (owner < 1 || owner > 2) continue;
+        const char* cls = "-";
+        for (const VehicleState& v : g_vehicles)
+            if (v.spawn == (int)si && v.homeTeam == owner) { cls = v.cls.c_str(); break; }
+        if (strcmp(cls, "-") == 0) continue;
+        ++pads;
+        int tracked = 0, onPad = 0, heldBy = -1;
+        for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+        {
+            const VehicleState& v = g_vehicles[vi];
+            if (v.spawn != (int)si || v.isTurret || !v.alive || v.placedIndex >= placedRef.size()) continue;
+            ++tracked;
+            const PlacedInstance& pi = placedRef[v.placedIndex];
+            const float dx = pi.position.m_X - sp.position.m_X, dy = pi.position.m_Y - sp.position.m_Y, dz = pi.position.m_Z - sp.position.m_Z;
+            const float lx = dx * cosf(-2.0f * atan2f(sp.rotation.m_Y, sp.rotation.m_W)) - dz * sinf(-2.0f * atan2f(sp.rotation.m_Y, sp.rotation.m_W));
+            const float lz = dx * sinf(-2.0f * atan2f(sp.rotation.m_Y, sp.rotation.m_W)) + dz * cosf(-2.0f * atan2f(sp.rotation.m_Y, sp.rotation.m_W));
+            const bool inBox = fabsf(lx) <= sp.regionHalfX + 1.0f && fabsf(lz) <= sp.regionHalfZ + 1.0f
+                               && (sp.regionHalfY > 0.0f ? fabsf(dy) <= sp.regionHalfY + 1.0f : fabsf(dy) <= 6.0f);
+            if (inBox) { ++onPad; if (heldBy < 0) heldBy = (int)vi; }
+        }
+        const int want = g_spawnCountOld ? 1 : sp.spawnCount;
+        const char* why = (tracked >= want) ? "full" : (heldBy >= 0) ? "region" : "wait";
+        char held[32] = {};
+        if (heldBy >= 0 && tracked < want) snprintf(held, sizeof(held), " hull#%d", heldBy);
+        if (onPad > 0) { ++anyOnPad; sumOnPad += onPad; emptySec += 0.0f; } else emptySec += 5.0f;
+        checkpointf("VEHSPAWN t=%.1f pad \"%s\" team %d \"%s\" tracked %d/%d onpad %d | timer %.2f trigger %d why %s%s ETA %.2f",
+                    s_t, sp.name.c_str(), owner, cls, tracked, want, onPad, sp.respawnClock, (int)sp.spawnTrigger,
+                    why, held, (heldBy < 0 && tracked < want) ? fmaxf(0.0f, sp.respawnClock) : 0.0f);
+    }
+    checkpointf("VEHSPAWN census t=%.1f pads %d with-a-hull-on-pad %d mean-on-pad %.2f empty-pad-sec %.0f (%.2f min)",
+                s_t, pads, anyOnPad, pads > 0 ? (float)sumOnPad / (float)pads : 0.0f, emptySec, emptySec / 60.0f);
 }

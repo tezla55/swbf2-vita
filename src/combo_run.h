@@ -1,4 +1,3 @@
-
 #pragma once
 #include "combo.h"
 #include <cfloat>
@@ -14,7 +13,6 @@ enum Action { ACT_PRESS = 0, ACT_TAP = 1, ACT_HOLD = 2, ACT_HOLD_RELEASE = 3, AC
               ACT_DOWN = 10 };
 
 enum { EV_RELEASE = 1, EV_HELD = 2, EV_REPRESS = 4 };
-
 static const float kRepressWindow = 0.25f;
 static const float kHoldTime = 0.3f;
 
@@ -154,7 +152,6 @@ struct InputRing
             if (begin <= now && now <= end && !IsDown(button)) { match = begin; return true; }
             return false;
         }
-
         unsigned required = 0, mask = 0;
         if (action == ACT_RELEASE) required = mask = 1;
         else
@@ -385,7 +382,6 @@ private:
     }
     bool EnergyAllows(const Transition& tr, float energy) const
     {
-
         (void)tr; (void)energy;
         return true;
     }
@@ -398,7 +394,6 @@ private:
         for (float k = -360.0f; k <= 360.0f; k += 360.0f) if (a + k >= lo && a + k <= hi) return true;
         return false;
     }
-
     bool TestSoldierState(const Cond& c) const
     {
         if (c.postures && !((1u << inSnap.soldierState) & c.postures)) return false;
@@ -409,7 +404,6 @@ private:
         }
         return true;
     }
-
     bool TestFields(const Cond& c, float fromEndBase, float curTime) const
     {
         const float start = c.tStart.fromEnd ? c.tStart.At(0.0f, fromEndBase) : c.tStart.v;
@@ -455,7 +449,6 @@ private:
         (void)curTime;
         return true;
     }
-
     bool TestCondition(const Cond& c, float prevTime, float curTime, float& match) const
     {
         if (!TestFields(c, prevTime, curTime)) return false;

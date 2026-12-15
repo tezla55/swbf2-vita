@@ -46,9 +46,9 @@ extern std::vector<uint32_t> g_fccModelVisits;
 extern const char* g_resolveCandidateName;
 extern uint32_t g_resolveHits;
 extern Vector3 g_resolveFirstN;
-
 extern Vector3 g_resolveSumN;
 extern const char* g_resolveFirstName;
 extern bool g_resolveReverted;
 extern uint32_t g_resolveAntiLock;
 extern PlayerMoveTrace g_pmt;
+

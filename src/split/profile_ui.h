@@ -138,7 +138,6 @@ static void ProfileUiOutline(float x, float y, float w, float h, float t, float 
     UiDrawQuad(x, y, w, t, r, g, b, a); UiDrawQuad(x, y + h - t, w, t, r, g, b, a);
     UiDrawQuad(x, y, t, h, r, g, b, a); UiDrawQuad(x + w - t, y, t, h, r, g, b, a);
 }
-
 static void ProfileUiHint(const char* token, const std::string& label, bool right, float y448, float anim)
 {
     const float sx = (float)SCREEN_W / 640.0f, sy = (float)SCREEN_H / 448.0f, sc = 0.62f;
@@ -158,7 +157,6 @@ static void ProfileUiDraw()
         ProfilesLoad();
         const int n = (int)g_prof.list.size();
         const bool canCreate = g_prof.list.size() < PROFILE_MAX;
-
         const float bx = 133.0f * sx, bw = 376.0f * sx;
         UiDrawRowStrip(g_uiChrome.topL, g_uiChrome.titleC, g_uiChrome.topR, bx, 69.0f * sy, bw, 27.0f * sy, 0.9f * anim);
         const std::string title = LocString("ifs.Profile.title", "Pick a Profile");
@@ -190,13 +188,11 @@ static void ProfileUiDraw()
     else if (ProfileUiTop("vkey"))
     {
         const ProfileUiState& k = g_profUi;
-
         const std::string title = UiTop()->title;
         DrawRealText(g_uiFont, title.c_str(), (W - RealTextWidth(g_uiFont, title.c_str(), 0.95f)) * 0.5f, 40.0f * sy, 0.95f,
                      UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.95f * anim);
         UiDrawQuad(27.0f * sx, 76.0f * sy, 584.0f * sx, 241.0f * sy, 0.0f, 0.0f, 0.0f, 0.62f * anim);
         UiBorder9(g_uiChrome.border3, 27.0f * sx, 76.0f * sy, 584.0f * sx, 241.0f * sy, 16.0f, 0.95f * anim);
-
         UiDrawQuad(41.0f * sx, 89.0f * sy, 557.0f * sx, 41.0f * sy, 0.0f, 0.0f, 0.0f, 0.80f * anim);
         ProfileUiOutline(41.0f * sx, 89.0f * sy, 557.0f * sx, 41.0f * sy, 1.5f, 0.32f, 0.32f, 0.36f, 0.9f * anim);
         {
@@ -244,7 +240,6 @@ static uint32_t ProfileUiAutotest(float clock, std::string& shot)
     next = clock + 0.3f;
     const UiScreenState* t = UiTop();
     const std::string tag = (t && t->id == UI_SCREEN_GC) ? t->tag : std::string();
-
     static std::string s_lastTag; static float s_enter = 0.0f; static bool s_shotTaken = false;
     if (tag != s_lastTag) { s_lastTag = tag; s_enter = clock; s_shotTaken = false; }
     if (clock - s_enter < 0.6f) return 0;

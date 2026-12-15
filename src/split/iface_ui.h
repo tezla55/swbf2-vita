@@ -243,7 +243,6 @@ static void IfUiDumpRows()
                 IfUiPushField(g_iface0L, bIdx, "bDimmed");
                 dimmed = !lua_isnil(g_iface0L, -1) && lua_toboolean(g_iface0L, -1) != 0;
                 lua_pop(g_iface0L, 1);
-
                 std::string str, font;
                 IfUiPushField(g_iface0L, bIdx, "label");
                 if (lua_istable(g_iface0L, -1))
@@ -322,11 +321,9 @@ static void IfUiPress(int press, bool fromPad = false)
     for (size_t i = 0; i < sizeof(kRows) / sizeof(kRows[0]); ++i)
     {
         if ((press & kRows[i].bit) == 0) continue;
-
         if ((press & IFUI_P_ACCEPT) != 0) IfProfileKeyboardForAccept(fromPad || g_ifProfileImeDbg);
         std::string method = "Input_";
         method += kRows[i].name;
-
         IfUiLog("IFACE2 input: %s on \"%s\" (CurButton \"%s\")", method.c_str(), g_ifUiScope.c_str(),
                 IfUiScopeField("CurButton").c_str());
         IfUiCall(g_ifUiScope, method.c_str(), true, 0.0);
@@ -396,7 +393,6 @@ static int IfUiGrabTextures(const IfScreenState* scr)
     std::set<std::string> names;
     if (scr != nullptr)
         for (size_t i = 0; i < scr->groups.size(); ++i) IfUiCollectTextures(scr->groups[i], names);
-
     Level* shellLvl = nullptr;
     Level* commonLvl = nullptr;
     const std::string path = std::string(GAME_DATA_ROOT) + "shell.lvl";
@@ -418,7 +414,6 @@ static int IfUiGrabTextures(const IfScreenState* scr)
 
 static void IfUiDrawText(const IfNode* n, float ox, float oy)
 {
-
     std::string shown = n->text;
     if (shown.empty() && !n->textKey.empty())
     {
@@ -442,7 +437,6 @@ static void IfUiDrawText(const IfNode* n, float ox, float oy)
     const float textW = RealTextWidth(g_uiFont, shown.c_str(), sc * sy) / sx;
     const float lineH = (float)n->fontHeight;
     float rx = 0.0f, ry = 0.0f;
-
     if (n->halign == "hright") rx = boxW - textW;
     else if (n->halign == "hcenter") rx = (boxW - textW) * 0.5f;
     if (n->valign == "bottom") ry = boxH - lineH;
@@ -470,7 +464,6 @@ static void IfUiDrawFlashyBg(const IfNode* n, float ox, float oy)
     const float sx = IfUiScaleX(), sy = IfUiScaleY();
     const float sc = IfUiTextScale(n->fontHeight > 0 ? n->fontHeight : 16);
     const float textW = RealTextWidth(g_uiFont, n->text.empty() ? n->textKey.c_str() : n->text.c_str(), sc * sy) / sx;
-
     float left = 0.0f;
     if (n->halign == "hright") left = n->textw - textW;
     else if (n->halign == "hcenter") left = (n->textw - textW) * 0.5f;
@@ -493,7 +486,6 @@ static void IfUiDrawFlashyBg(const IfNode* n, float ox, float oy)
     const GLuint texM = IfUiTexture(n->bgMid);
     const GLuint texR = IfUiTexture(n->bgRight);
     if (texL == 0 && texM == 0 && texR == 0) { ++g_ifUiCensus.noTexture; return; }
-
     IfUiBlitUv(texL, (ox + fX) * sx, (oy + fY) * sy, fH * sx, fH * sy, 0, 0, 1, 1, r, g, b, a);
     IfUiBlitUv(texM, (ox + fX + fH) * sx, (oy + fY) * sy, (fW - fH) * sx, fH * sy, 0, 0, 1, 1, r, g, b, a);
     IfUiBlitUv(texR, (ox + fX + fW) * sx, (oy + fY) * sy, fH * sx, fH * sy, 0, 0, 1, 1, r, g, b, a);
@@ -594,7 +586,6 @@ static void IfUiDraw()
     for (size_t g = 0; g < scr->groups.size(); ++g)
     {
         const IfNode* grp = scr->groups[g];
-
         IfUiDrawNode(grp, grp->srelX * IFUI_SPACE_W, grp->srelY * IFUI_SPACE_H, 0);
     }
     UiEndOverlay();
@@ -620,7 +611,6 @@ static void IfUiRunScript()
             IfUiLog("IFACE2 script: %s()", s.call.c_str());
             if (s.call == "select_ia")
             {
-
                 int n = 0;
                 for (; n < 8; ++n)
                 {
@@ -636,7 +626,6 @@ static void IfUiRunScript()
             }
             else if (s.call == "login_done")
             {
-
                 IfUiLog("IFACE2 script: profile layer absent (IFACE3) - calling the shipped ifs_start_OnLoginDone");
                 IfUiCallGlobal("ifs_start_OnLoginDone");
             }
@@ -659,7 +648,6 @@ static void IfUiFrame(float dt, uint32_t buttons)
     g_ifUiTime += dt;
     IfUiProcessEvents();
     IfUiRunScript();
-
     static uint32_t s_prev = 0;
     const uint32_t pressed = buttons & ~s_prev;
     s_prev = buttons;
@@ -694,7 +682,6 @@ static void IfUiBuildScript(bool profileWalk)
         { 14.0f, 0, "main", nullptr },
         { 15.0f, IFUI_P_ACCEPT, nullptr, nullptr },
         { 20.0f, 0, "singleplayer", nullptr },
-
         { 21.0f, 0, nullptr, "select_ia" },
         { 25.0f, IFUI_P_ACCEPT, nullptr, nullptr },
         { 30.0f, 0, "instant", nullptr },
@@ -702,7 +689,6 @@ static void IfUiBuildScript(bool profileWalk)
         { 32.0f, IFUI_P_DOWN, nullptr, nullptr },
         { 34.0f, 0, "instant2", nullptr },
     };
-
     struct { float t; int press; const char* shot; const char* call; } profileRows[] = {
         { 8.0f, 0, "start", nullptr },
         { 9.0f, IFUI_P_START, nullptr, nullptr },
@@ -990,7 +976,6 @@ static void IfUiBindShellFlow()
     lua_register(g_iface0L, "ScriptCB_SetAutoAcquireControllers", IfUiLuaNoop);
     lua_register(g_iface0L, "ScriptCB_ReadAllControllers", IfUiLuaNoop);
     lua_register(g_iface0L, "ScriptCB_SndPlaySound", IfUiLuaNoop);
-
     lua_register(g_iface0L, "ScriptCB_IsAutoNet", IfUiLuaFalse);
     lua_register(g_iface0L, "ScriptCB_SkipToNTGUI", IfUiLuaFalse);
     lua_register(g_iface0L, "ScriptCB_IsNetHWPresent", IfUiLuaFalse);
@@ -1027,23 +1012,19 @@ static void IfUiBoot(bool scripted, bool profileWalk, bool profileOld, bool imeW
     if (scripted) IfUiBuildScript(profileWalk); else g_ifUiScript.clear();
     IfUiBindShellFlow();
     IfUiInstallRealGlobals();
-
     for (const char* s : { "ifs_login", "ifs_movietrans", "ifs_saveop", "ifs_sp",
                            "ifs_instant_top", "ifs_missionselect", "ifs_instant_side",
                            "ifs_instant_options" })
         Iface0LoadScript(s);
     IfUiLog("IFACE2 boot: %u screen(s) after loading the path's scripts (%u script(s))",
             (unsigned)g_ifScreens.size(), (unsigned)g_iface0Loaded.size());
-
     if (!g_uiFont.valid) LoadRealFont("app0:ZeroesThree.ttf", 26, g_uiFont);
     IfUiLog("IFACE2 boot: font %s (lineHeight %d, ascender %d)", g_uiFont.valid ? "ok" : "MISSING",
             g_uiFont.lineHeight, g_uiFont.ascender);
     g_ifUiDispatch = true;
-
     g_iface0Loaded.erase("missionlist");
     Iface0LoadScript("missionlist");
     IfUiLogLuaExpr("table.getn(sp_missionselect_listbox_contents), tostring(gPCBetaBuild)");
-
     IfUiQueueEvent(IFUI_EV_ENTER, "ifs_start", true);
     IfUiProcessEvents();
 }

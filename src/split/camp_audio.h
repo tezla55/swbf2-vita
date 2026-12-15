@@ -13,6 +13,14 @@ static CampHeroRules g_campHeroRules;
 
 static void CampUnlockTeamHero(int team);
 
+static int g_campAcceptHeroHandle = -1;
+static bool CampAcceptHeroOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "scriptacceptold")) s = 1; } }
+    return s == 1;
+}
+
 static bool g_commandPostVoEnabled = true;
 
 struct CampMusicCue
@@ -40,7 +48,6 @@ struct CampAmbientMusic
 static CampAmbientMusic g_campAmbientByTeam[2][3];
 static std::string CampFindMusicConfig()
 {
-
     const std::string worlds = std::string("ux0:data/swbf2/BF2_ModTools/data/Sound/worlds/") + g_map.code.substr(0, 3) + "/";
     auto exists = [](const std::string& p) { FILE* f = fopen(p.c_str(), "rb"); if (f) fclose(f); return f != nullptr; };
     auto readText = [](const std::string& p) {
@@ -51,7 +58,6 @@ static std::string CampFindMusicConfig()
         fclose(f); return out;
     };
     auto lower = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; };
-
     std::vector<std::string> cands;
     auto add = [&](const std::string& p) { if (exists(p) && std::find(cands.begin(), cands.end(), p) == cands.end()) cands.push_back(p); };
     for (const DataFileRequest& req : g_audioManifest)
@@ -75,11 +81,9 @@ static std::string CampFindMusicConfig()
     const bool firstOnly = g_musicPickOldDbg && !cands.empty();
     if (firstOnly) return cands[0];
     const char era = (g_map.mission.size() > 4) ? (char)tolower((unsigned char)g_map.mission[4]) : 0;
-
     for (const char* suffix : { "cw_music_config", "gcw_music_config", "_music_config" })
         add(worlds + g_map.code.substr(0, 3) + suffix + ".snd");
     if (cands.empty()) return std::string();
-
     for (const std::string& c : cands)
     {
         const std::string text = lower(readText(c));
@@ -91,7 +95,6 @@ static std::string CampFindMusicConfig()
                 const size_t at = text.find("\"" + lower(nm) + "\"");
                 if (at != std::string::npos)
                 {
-
                     const size_t sp = text.find("stream(\"", at);
                     const size_t se = (sp == std::string::npos) ? sp : text.find('"', sp + 8);
                     const std::string cueStream = (se == std::string::npos) ? std::string() : text.substr(sp + 8, se - sp - 8);
@@ -113,7 +116,6 @@ static std::string CampFindMusicConfig()
                 }
             }
     }
-
     for (const std::string& c : cands)
     {
         const std::string l = lower(c);
@@ -178,7 +180,6 @@ static void ParseSndBody(const uint8_t* p, size_t n, std::vector<CompiledSndRec>
         o += 8 + sz; o = (o + 3) & ~(size_t)3;
     }
 }
-
 static int LoadCompiledSoundConfigs(const std::string& path, const std::vector<uint32_t>& subHashes, std::vector<CompiledSndRec>& out)
 {
     FILE* f = fopen(path.c_str(), "rb");
@@ -316,14 +317,12 @@ static void CampLoadMusicCues()
 static const CampMusicCue* CampFindMusicCue(const char* name)
 {
     if (name == nullptr) return nullptr;
-
     auto lower = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; };
     const std::string want = lower(name);
     const uint32_t wantH = LibSWBF2::FNV::Hash(String(name));
     for (const CampMusicCue& c : g_campMusicCues) if ((c.nameHash != 0 && c.nameHash == wantH) || lower(c.name) == want) return &c;
     return nullptr;
 }
-
 static bool g_spaMusicOldDbg = false;
 static const CampMusicCue* CampFindAmbientCueOrSibling(const char* name)
 {
@@ -478,7 +477,6 @@ static int Lua_CampSetAmbientMusic(lua_State* L)
     int stage = (int)lua_tonumber(L, 4);
     if (team < 1 || team > 2 || name.empty()) { checkpointf("MUSICERA: SetAmbientMusic(team %d, \"%s\") ignored (team/name)", team, name.c_str()); return 0; }
     if (stage < 0 || stage > 2) stage = 0;
-
     int count = (int)lua_tonumber(L, 2);
     const bool isFraction = (nargs >= 5) && (lua_tonumber(L, 5) != 0.0);
     const float frac = (float)lua_tonumber(L, 2);
@@ -579,10 +577,19 @@ static int Lua_CampUnlockHeroForTeam(lua_State* L)
 
 static int Lua_CampAcceptHero(lua_State* L)
 {
-
     const int handle = (lua_type(L, 1) <= LUA_TNIL) ? -1 : (int)lua_tonumber(L, 1);
-    checkpointf("CAMP4 AcceptHero(%d): %s", handle,
-                handle >= 0 ? "accepted by the hero system (see HEROES offer)" : "no character handle - ignored");
+    if (handle != 0)
+    {
+        checkpointf("CAMP4 AcceptHero(%d): not the player's character handle - retail's Character::GetPtr address only", handle);
+        return 0;
+    }
+    if (CampAcceptHeroOldToken())
+    {
+        checkpointf("CAMP4 AcceptHero(%d): accepted by the hero system (see HEROES offer) [scriptacceptold: log only] t=%.2f", handle, MissionClockSec());
+        return 0;
+    }
+    g_campAcceptHeroHandle = handle;
+    checkpointf("CAMP4 AcceptHero(%d): requested - main's hero block makes the player the hero owner and vanishes his unit (T1d NetGame::AcceptHero + InstantVanish) t=%.2f", handle, MissionClockSec());
     return 0;
 }
 
@@ -607,7 +614,6 @@ static int Lua_CampPlayInGameMusic(lua_State* L)
 static int Lua_CampStopInGameMusic(lua_State* L)
 {
     (void)L;
-
     g_musicCueStopped = true;
     sceKernelLockMutex(g_audioMutex, 1, nullptr);
     g_music.ringHead = g_music.ringTail = g_music.ringFilled = 0;
@@ -652,12 +658,10 @@ static int Lua_CampSetDefeatMusic(lua_State* L)
 
 static int Lua_CampSndPlaySound(lua_State* L)
 {
-
     const char* name = (lua_type(L, 1) == LUA_TSTRING) ? lua_tostring(L, 1) : nullptr;
     const float vol = (lua_type(L, 2) > LUA_TNIL) ? (float)lua_tonumber(L, 2) : 1.0f;
     if (name == nullptr) return 0;
     auto it = g_soundClipIndexByName.find(name);
-
     if (it == g_soundClipIndexByName.end() && VoGenFind(name) >= 0)
     {
         const bool q = RequestVoiceOver(name, vol);
@@ -693,7 +697,6 @@ static int Lua_CampPlayInGameMovie(lua_State* L)
     const char* name = (lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
     if (name == nullptr) { checkpoint("CAMP4 ScriptCB_PlayInGameMovie: no movie name - ignored"); return 0; }
     CampResolveMovie(g_campIntroMovie, mvs, name);
-
     g_musicCueStopped = true;
     sceKernelLockMutex(g_audioMutex, 1, nullptr);
     g_music.ringHead = g_music.ringTail = g_music.ringFilled = 0;
@@ -720,7 +723,6 @@ static void CampInstallAudioVisual(lua_State* L)
     g_commandPostVoEnabled = true;
     g_campMusicCues.clear(); g_campMusicConfigPath.clear(); g_campMusicLoaded = false;
     g_campMusicNow.clear(); g_campMusicDelay = 15.0f;
-
     for (int t = 0; t < 2; ++t) for (int s = 0; s < 3; ++s) g_campAmbientByTeam[t][s] = CampAmbientMusic();
     g_campAmbientAny = false; g_campAmbientStage = -1; g_campAmbientTeam = 0;
     g_campIntroMovie = CampMovieCue(); g_campEndMovie = CampMovieCue();
@@ -731,7 +733,6 @@ static void CampInstallAudioVisual(lua_State* L)
     lua_register(L, "ScriptCB_EnableCommandPostVO", Lua_CampEnableCommandPostVO);
     lua_register(L, "ScriptCB_PlayInGameMusic", Lua_CampPlayInGameMusic);
     lua_register(L, "ScriptCB_StopInGameMusic", Lua_CampStopInGameMusic);
-
     lua_register(L, "SetAmbientMusic", Lua_CampSetAmbientMusic);
     lua_register(L, "SetVictoryMusic", Lua_CampSetVictoryMusic);
     lua_register(L, "SetDefeatMusic", Lua_CampSetDefeatMusic);

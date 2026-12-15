@@ -6,14 +6,12 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
 
 static const float THROWN_FLIGHT_SAFETY_SEC = 10.0f;
 static const float GRENADE_CONTACT_FUSE_SEC = 2.4f;
-
 static bool g_grenStickNoFuseDbg = false;
 
 bool FireRayHitPlayer(const Vector3& origin, const Vector3& dir, float maxRange,
     const Vector3& playerPos, float& outHitDist, bool& outHeadshot);
 void CutTracerBySerial(uint32_t serial, const Vector3& at);
 std::vector<ActiveOrdnance> g_activeOrdnance;
-
 static void OrdTraceRemoved(const ActiveOrdnance& o, const char* why)
 {
     if (o.weaponIndex < 0 || (size_t)o.weaponIndex >= g_weaponTable.size()) return;
@@ -31,7 +29,6 @@ static bool OrdnancePosById(uint32_t id, float out[3])
 }
 
 int CollectTracerLights(float out[][8], int maxN);
-
 struct TerrLight { float pos[3]; float r; float col[3]; float score; };
 static std::vector<TerrLight> g_terrLights;
 static void UpdateDynLights(float dt, const Vector3& cam)
@@ -39,7 +36,6 @@ static void UpdateDynLights(float dt, const Vector3& cam)
     struct Cand { float pos[4]; float col[4]; float score; };
     Cand best[DYN_LIGHTS]; int n = 0;
     g_terrLights.clear();
-
     auto offer = [&](const Vector3& p, float radius, float r, float g, float b, float raw = 1.0f)
     {
         {
@@ -75,7 +71,6 @@ static void UpdateDynLights(float dt, const Vector3& cam)
         const float a = w.ordLightColor[3] / 255.0f;
         offer(Vector3(o.pos.m_X, o.pos.m_Y + 0.5f, o.pos.m_Z)  , w.ordLightRadius, w.ordLightColor[0] / 255.0f * a, w.ordLightColor[1] / 255.0f * a, w.ordLightColor[2] / 255.0f * a, 1.0f / a);
     }
-
     {
         struct LC { const LevelOmniLight* L; float score; float d; };
         std::vector<LC> cand;
@@ -104,7 +99,6 @@ static void UpdateDynLights(float dt, const Vector3& cam)
         const int nt = CollectTracerLights(s_tl, 48);
         for (int i = 0; i < nt; ++i) offer(Vector3(s_tl[i][0], s_tl[i][1], s_tl[i][2]), s_tl[i][3], s_tl[i][4], s_tl[i][5], s_tl[i][6], s_tl[i][7]);
     }
-
     if (g_cpHoloEnabled && g_cpHolo.read && g_cpHolo.lightRadius > 0.0f && g_cpHolo.lightI > 0.0f)
         for (size_t i = 0; i < g_commandPosts.size(); ++i)
         {
@@ -150,7 +144,6 @@ static uint32_t SpawnRealOrdnance(const Vector3& origin, const Vector3& dir, int
     const WeaponStats& w = g_weaponTable[(size_t)weaponIndex];
     if (g_ordPoolOldDbg && g_activeOrdnance.size() >= MAX_ACTIVE_ORDNANCE)
     {
-
         const ActiveOrdnance& old = g_activeOrdnance.front();
         const char* oldName = (old.weaponIndex >= 0 && (size_t)old.weaponIndex < g_weaponTable.size())
                             ? g_weaponTable[(size_t)old.weaponIndex].name.c_str() : "?";
@@ -166,7 +159,6 @@ static uint32_t SpawnRealOrdnance(const Vector3& origin, const Vector3& dir, int
     o.id = g_nextOrdnanceId++;
     o.health = w.ordMaxHealth;
     o.pos = origin;
-
     float vel = w.boltVelocity;
     if (w.hasNextCharge && w.nextChargeVelocity > 0.0f && chargeStrength > 0.0f)
     {
@@ -174,9 +166,7 @@ static uint32_t SpawnRealOrdnance(const Vector3& origin, const Vector3& dir, int
                       ? fminf(1.0f, chargeStrength / w.nextChargeLevel) : 1.0f;
         vel = w.boltVelocity + (w.nextChargeVelocity - w.boltVelocity) * t;
     }
-
     if (w.ordAcceleration > 0.0f && w.ordMinSpeed > 0.0f) vel = w.ordMinSpeed;
-
     if (w.isDispenserToss)
     {
         static const float INTERIM_TOSS_BASE_VELOCITY = 6.0f;
@@ -186,30 +176,24 @@ static uint32_t SpawnRealOrdnance(const Vector3& origin, const Vector3& dir, int
     o.gravity = w.ordGravity;
     o.accel = w.ordAcceleration;
     o.maxSpeed = w.boltVelocity;
-
     if (w.isDispenserToss)
     {
         o.maxSpeed = vel; o.accel = 0.0f;
-
         if (o.gravity <= 0.0f) o.gravity = 1.0f;
     }
     o.rebound = w.ordRebound;
     o.friction = w.ordFriction;
-
     o.bf2Sticky = (w.ordClassLabel == "sticky" || w.ordClassLabel == "grenade") && !w.isDetonatorType;
     o.stickTerrain = w.ordStickTerrain;
     o.stickBuilding = w.ordStickBuilding;
     o.stickPerson = w.ordStickPerson;
     o.stickVehicle = w.ordStickVehicle;
     o.isThrown = w.ordIsThrown;
-
     if (o.isThrown)
     {
-
         o.flightCap = THROWN_FLIGHT_SAFETY_SEC;
         o.lifeRemaining = o.flightCap;
     }
-
     if (!o.isThrown)
         o.lifeRemaining = (w.ordLifeSpan > 0.0001f)
                         ? w.ordLifeSpan
@@ -222,6 +206,10 @@ static uint32_t SpawnRealOrdnance(const Vector3& origin, const Vector3& dir, int
     checkpointf("M195 ord spawn: \"%s\" thrown=%d at (%.1f,%.1f,%.1f) dir(%.2f,%.2f,%.2f) vel=%.0f life=%.2f",
         w.name.c_str(), (int)o.isThrown, origin.m_X, origin.m_Y, origin.m_Z,
         dir.m_X, dir.m_Y, dir.m_Z, vel, o.lifeRemaining);
+    if (JetRocketTrace() && (w.hasExplosion || w.ordIsThrown))
+        checkpointf("JETROCKET spawn t=%.3f id=%u \"%s\" fromPlayer=%d ownerAi=%u at (%.1f,%.1f,%.1f) vel=%.1f life=%.2f",
+                    MissionClockSec(), (unsigned)o.id, w.name.c_str(), (int)fromPlayer, (unsigned)ownerAiIndex,
+                    origin.m_X, origin.m_Y, origin.m_Z, vel, o.lifeRemaining);
 
     const uint32_t newId = o.id;
     g_activeOrdnance.push_back(o);
@@ -255,7 +243,6 @@ static bool DeployRemoteDroid(const WeaponStats& ow, const Vector3& eye, float s
     const Vector3 dir = GetForward(soldierYaw, 0.0f);
     Vector3 p(eye.m_X + dir.m_X * 1.8f, eye.m_Y - 0.2f, eye.m_Z + dir.m_Z * 1.8f);
     float gy = p.m_Y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
-
     if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef, p.m_X, p.m_Y + 0.5f, p.m_Z, hint, gy, gn) && p.m_Y < gy + 0.6f)
         p.m_Y = gy + 0.6f;
     PlacedInstance pi;
@@ -300,7 +287,6 @@ static void UpdateRemoteDroid(float dt, float moveX, float moveY, float lookX, f
         if (!blocked) { g_remoteDroid.pos.m_X += vx * dt; g_remoteDroid.pos.m_Z += vz * dt; }
     }
     float gy = g_remoteDroid.pos.m_Y; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
-
     if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef, g_remoteDroid.pos.m_X, g_remoteDroid.pos.m_Y + 0.5f,
                                   g_remoteDroid.pos.m_Z, hint, gy, gn))
         g_remoteDroid.pos.m_Y += ((gy + 2.0f) - g_remoteDroid.pos.m_Y) * fminf(1.0f, 4.0f * dt);
@@ -330,7 +316,6 @@ static void UpdateRemoteDroid(float dt, float moveX, float moveY, float lookX, f
         return;
     }
     if (buttons & SCE_CTRL_TRIANGLE) { EndRemoteDroid(placedRef, false); return; }
-
     camYaw = g_remoteDroid.yaw; camPitch = g_remoteDroid.pitch;
     {
         static const Vector3 kTC(0.0f, 0.5f, 0.0f), kTO(0.0f, -0.25f, 1.8f);
@@ -362,7 +347,6 @@ struct GuidedRocketState
     VehChaseCam cam;
 };
 static GuidedRocketState g_guided;
-
 float g_guidedFovHDeg = 0.0f;
 static bool GuidedOldToken()
 {
@@ -419,14 +403,12 @@ static void EndGuidedRocket(std::vector<PlacedInstance>& placedRef, const char* 
                 crit ? "critical" : "destruct", g_guided.hits, g_guided.fuel);
     g_guided.exploded = true; g_guided.endT = 0.0f;
 }
-
 static bool GuidedCamOldToken()
 {
     static int s = -1;
     if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "guidedcamold")) s = 1; } }
     return s == 1;
 }
-
 static bool GuidedSteerTraceToken()
 {
     static int s = -1;
@@ -466,7 +448,6 @@ static void UpdateGuidedRocket(float dt, float moveX, float moveY, float lookX, 
     auto chase = [&]()
     {
         if (GuidedCamOldToken()) { oldChase(); return; }
-
         const Vector3 F = GetForward(g_guided.yaw, g_guided.pitch);
         const Vector3 R = GetRight(g_guided.yaw);
         const Vector3 U = V3Norm(Vec3Cross(R, F));
@@ -511,7 +492,6 @@ static void UpdateGuidedRocket(float dt, float moveX, float moveY, float lookX, 
     };
     if (g_guided.exploded)
     {
-
         g_guided.endT += dt;
         if (GuidedCamOldToken()) oldChase();
         else
@@ -549,7 +529,6 @@ static void UpdateGuidedRocket(float dt, float moveX, float moveY, float lookX, 
     const Vector3 dir = GetForward(g_guided.yaw, g_guided.pitch);
     const float step = g_guided.speed * dt;
     const Vector3 next(g_guided.pos.m_X + dir.m_X * step, g_guided.pos.m_Y + dir.m_Y * step, g_guided.pos.m_Z + dir.m_Z * step);
-
     float hd = 0.0f; Vector3 hp; size_t hitPlaced = SIZE_MAX;
     bool contact = FireRayHitTest(g_guided.pos, dir, step + 0.5f, uniqueModels, placedRef, hd, hp,
                                   g_guided.placedIndex >= 0 ? (size_t)g_guided.placedIndex : SIZE_MAX, true, &hitPlaced);
@@ -634,7 +613,6 @@ static void DetonateRealOrdnance(const ActiveOrdnance& o, bool impact,
 {
     if (o.weaponIndex < 0 || (size_t)o.weaponIndex >= g_weaponTable.size()) return;
     const WeaponStats& w = g_weaponTable[(size_t)o.weaponIndex];
-
     {
         auto at = g_autoturretClass.find(w.name);
         if (at != g_autoturretClass.end())
@@ -647,11 +625,13 @@ static void DetonateRealOrdnance(const ActiveOrdnance& o, bool impact,
     const RealExplosion& rx = forceExplosion ? *forceExplosion : (impact ? w.explImpact : w.explExpire);
     if (!rx.valid)
     {
-
         return;
     }
     ++g_ordDetonations;
-
+    if (JetRocketTrace())
+        checkpointf("JETROCKET impact t=%.3f id=%u \"%s\" trigger=%s at (%.1f,%.1f,%.1f)",
+                    MissionClockSec(), (unsigned)o.id, w.name.c_str(), impact ? "impact" : "expire",
+                    o.pos.m_X, o.pos.m_Y, o.pos.m_Z);
     WeaponStats tmp = w;
     tmp.hasExplosion    = true;
     tmp.explDamage      = rx.damage;
@@ -665,7 +645,6 @@ static void DetonateRealOrdnance(const ActiveOrdnance& o, bool impact,
     tmp.explPushRadius  = rx.pushRadiusOuter;
     tmp.explImpact      = rx;
     tmp.explExpire      = RealExplosion();
-
     const bool excludePlayer = o.fromPlayer && w.triggerContact;
     g_blastByPlayer = o.fromPlayer;
     const uint64_t detT0 = g_ordProf ? sceKernelGetProcessTimeWide() : 0;
@@ -692,7 +671,6 @@ static bool FireRayHitOrdnance(const Vector3& origin, const Vector3& dir, float 
             if (omi != (size_t)-1 && omi < uniqueModels.size() && uniqueModels[omi].boundRadius > 0.001f)
                 radius = uniqueModels[omi].boundRadius;
         }
-
         const float toX = o.pos.m_X - origin.m_X, toY = o.pos.m_Y - origin.m_Y, toZ = o.pos.m_Z - origin.m_Z;
         float t = toX*dir.m_X + toY*dir.m_Y + toZ*dir.m_Z;
         if (t < 0.0f) t = 0.0f;
@@ -844,7 +822,6 @@ static void UpdateRealOrdnance(float deltaSec,
                 }
                 else o.stuckVehicle = -1;
             }
-
             bool contactDetonated = false;
             if (o.weaponIndex >= 0 && (size_t)o.weaponIndex < g_weaponTable.size())
             {
@@ -894,7 +871,6 @@ static void UpdateRealOrdnance(float deltaSec,
             else
             {
                 o.scale = fminf(1.0f, o.scale + o.scaleRate * deltaSec);
-
                 const Vector3 tp(placedRef[tv.placedIndex].position.m_X, placedRef[tv.placedIndex].position.m_Y + 1.5f,
                                  placedRef[tv.placedIndex].position.m_Z);
                 float ax = tp.m_X - o.pos.m_X, ay = tp.m_Y - o.pos.m_Y, az = tp.m_Z - o.pos.m_Z;
@@ -905,7 +881,6 @@ static void UpdateRealOrdnance(float deltaSec,
                     ax /= al; ay /= al; az /= al;
                     const float vx = o.vel.m_X / sp2, vy = o.vel.m_Y / sp2, vz = o.vel.m_Z / sp2;
                     const float dot = fmaxf(-1.0f, fminf(1.0f, vx * ax + vy * ay + vz * az));
-
                     float cx = vy * az - vz * ay, cy = vz * ax - vx * az, cz = vx * ay - vy * ax;
                     const float cl = sqrtf(cx * cx + cy * cy + cz * cz);
                     const float maxTurn = o.turnRate * o.scale * deltaSec;
@@ -931,20 +906,17 @@ static void UpdateRealOrdnance(float deltaSec,
                 }
             }
         }
-
         if (o.accel > 0.0f)
         {
             float sp = sqrtf(o.vel.m_X*o.vel.m_X + o.vel.m_Y*o.vel.m_Y + o.vel.m_Z*o.vel.m_Z);
             if (sp > 0.0001f)
             {
-
                 float ns = sp + o.accel * deltaSec;
                 if (o.maxSpeed > 0.0f && ns > o.maxSpeed) ns = o.maxSpeed;
                 const float k = ns / sp;
                 o.vel = Vector3(o.vel.m_X*k, o.vel.m_Y*k, o.vel.m_Z*k);
             }
         }
-
         if (!o.bf2Sticky && o.contactSec > 0.0f && o.friction > 0.0f)
         {
             o.contactSec -= deltaSec;
@@ -955,7 +927,6 @@ static void UpdateRealOrdnance(float deltaSec,
                 o.vel.m_X *= ns / hs; o.vel.m_Z *= ns / hs;
             }
         }
-
         o.vel.m_Y -= 9.8f * o.gravity * deltaSec;
         o.pos = Vector3(o.pos.m_X + o.vel.m_X * deltaSec,
                         o.pos.m_Y + o.vel.m_Y * deltaSec,
@@ -986,7 +957,6 @@ static void UpdateRealOrdnance(float deltaSec,
             const uint64_t ordT2 = g_ordProf ? sceKernelGetProcessTimeWide() : 0;
             if (g_hullCollProbe)
                 HullCollProbeRound(startPos, dir, segLen, hitWorld, worldDist, worldPlaced, placedRef, uniqueModels);
-
             float groundDist = RayTerrainImpactDist(startPos, dir, segLen, terrainData, terrainHint);
             if (g_ordProf) { const uint64_t t3 = sceKernelGetProcessTimeWide(); g_ordUs[0] += ordT1 - ordT0; g_ordUs[1] += ordT2 - ordT1; g_ordUs[2] += t3 - ordT2; ++g_ordN; }
             if (o.bf2Sticky)
@@ -1015,12 +985,29 @@ static void UpdateRealOrdnance(float deltaSec,
                 o.pos = Vector3(startPos.m_X + dir.m_X * best,
                                 startPos.m_Y + dir.m_Y * best,
                                 startPos.m_Z + dir.m_Z * best);
-
                 const WeaponStats& w = g_weaponTable[(size_t)o.weaponIndex];
+                if (g_atteLogDbg && o.fromPlayer && g_playerVehicle >= 0 && g_atteAimValid)
+                {
+                    static int s_atImpactN = 0;
+                    if (s_atImpactN++ < 24)
+                    {
+                        const Vector3 toP(o.pos.m_X - g_atteAimCam.m_X, o.pos.m_Y - g_atteAimCam.m_Y, o.pos.m_Z - g_atteAimCam.m_Z);
+                        const float along = Vec3Dot(toP, g_atteAimDir);
+                        Vector3 upP(0.0f, 1.0f, 0.0f);
+                        upP = Vector3(upP.m_X - g_atteAimDir.m_X * Vec3Dot(upP, g_atteAimDir),
+                                      upP.m_Y - g_atteAimDir.m_Y * Vec3Dot(upP, g_atteAimDir),
+                                      upP.m_Z - g_atteAimDir.m_Z * Vec3Dot(upP, g_atteAimDir));
+                        const float ul = sqrtf(Vec3Dot(upP, upP));
+                        const float upDot = (ul > 1e-4f) ? Vec3Dot(toP, upP) / ul : 0.0f;
+                        const float ang = atan2f(upDot, along) * 57.29578f;
+                        checkpointf("ATTAIM impact \"%s\": (%.1f,%.1f,%.1f) %.1f m from the eye, flight %.2f s | %.2f deg %s the fire-time reticle ray",
+                                    w.name.c_str(), o.pos.m_X, o.pos.m_Y, o.pos.m_Z,
+                                    sqrtf(Vec3Dot(toP, toP)), o.flightSec, ang, ang < 0.0f ? "BELOW" : "above");
+                    }
+                }
                 const BonusDamageScope bonusScopeOrd(o.fromPlayer ? g_playerTeamForScripts
                     : (o.ownerTeam >= 0 ? o.ownerTeam : ((o.ownerAiIndex < g_aiUnits.size() && g_aiUnits[o.ownerAiIndex].placedIndex < placedRef.size())
                                                          ? placedRef[g_aiUnits[o.ownerAiIndex].placedIndex].team : -1)));
-
                 const bool directHits = !o.isThrown;
                 if (directHits && hitPl && plDist <= best + 0.001f && w.maxDamage > 0.0f
                     && PlayerDeflects(Vector3(o.pos.m_X - o.vel.m_X, o.pos.m_Y - o.vel.m_Y, o.pos.m_Z - o.vel.m_Z)))
@@ -1041,7 +1028,6 @@ static void UpdateRealOrdnance(float deltaSec,
                         PlayerHitMarker(placedRef[g_aiUnits[aiIdx].placedIndex].team, headshot && HitLocationMult(true, true) > 1.0f);
                     g_damageByPlayer = o.fromPlayer;
                     if (!o.fromPlayer && o.ownerAiIndex < g_aiUnits.size()) g_damageByAi = (int)o.ownerAiIndex;
-
                     {
                         const char* const savedSrc = g_damageSource;
                         g_damageSource = w.name.c_str();
@@ -1050,7 +1036,6 @@ static void UpdateRealOrdnance(float deltaSec,
                     }
                     g_damageByPlayer = false; g_damageByAi = -2;
                 }
-
                 else if (directHits && hitWorld && worldDist <= best + 0.001f && w.maxDamage > 0.0f && VehicleIndexForPlaced(worldPlaced) >= 0)
                 {
                     const int hv = VehicleIndexForPlaced(worldPlaced);
@@ -1066,7 +1051,6 @@ static void UpdateRealOrdnance(float deltaSec,
                         g_vehicleShooter = -2;
                     }
                 }
-
                 else if (directHits && hitWorld && worldDist <= best + 0.001f && w.maxDamage > 0.0f)
                 {
                     const int shooterTeam = o.fromPlayer ? g_playerTeamForScripts
@@ -1082,31 +1066,26 @@ static void UpdateRealOrdnance(float deltaSec,
                     { if (o.fromPlayer) PlayerHitMarker(hitSysTeam, false); }
                     else
                     {
-
                         int hitObjTeam = 0;
                         if (ApplyPlacedShieldDamage(worldPlaced, RealDamageAtFlightTime(w, o.flightSec) * w.ordBuildingScale,
                                                     shooterTeam, w.name.c_str()))
                         { if (o.fromPlayer) PlayerHitMarker(ShieldCarrierTeamForPlaced(worldPlaced, worldPlaced < placedRef.size() ? placedRef[worldPlaced].team : 0), false); }
-
                         else if (ApplyPlacedDestructibleDamage(worldPlaced, RealDamageAtFlightTime(w, o.flightSec) * w.ordBuildingScale,
                                                           shooterTeam, w.name.c_str(), &hitObjTeam, o.fromPlayer))
                         { if (o.fromPlayer) PlayerHitMarker(hitObjTeam, false); }
                     }
                 }
-
                 else if (directHits && hitWorld && worldDist <= best + 0.001f && w.maxDamage > 0.0f && StationIndexForPlaced(worldPlaced) >= 0)
                 {
                     if (o.fromPlayer) PlayerHitMarker(0, false);
                     DirectHitStation(worldPlaced, RealDamageAtFlightTime(w, o.flightSec), w.ordBuildingScale, placedRef, w.name.c_str());
                 }
-
                 {
                     static float bAcc = 0.0f; bAcc += deltaSec;
                     checkpointf("M195 ord IMPACT: thrown=%d at (%.1f,%.1f,%.1f) hitAI=%d hitWorld=%d ground=%.2f segLen=%.2f",
                         (int)o.isThrown, o.pos.m_X, o.pos.m_Y, o.pos.m_Z,
                         (int)hitAI, (int)hitWorld, groundDist, segLen);
                 }
-
                 bool hsPlayed = false;
                 if (!o.isThrown && w.ordCollisionSnd >= 0 && g_listenerValid)
                 {
@@ -1127,7 +1106,6 @@ static void UpdateRealOrdnance(float deltaSec,
                                         s_hsN, s_hsPlayed, w.name.c_str());
                     }
                 }
-
                 if (g_hitVehSndDbg && worldPlaced != SIZE_MAX)
                 {
                     const int hvO = VehicleIndexForPlaced(worldPlaced);
@@ -1143,23 +1121,18 @@ static void UpdateRealOrdnance(float deltaSec,
                 }
                 if (o.isThrown)
                 {
-
                     const bool terrainWasHit = (groundDist < segLen - 0.001f);
                     const bool hitTerrain = terrainWasHit && (groundDist <= best + 0.001f);
-
                     const bool alwaysSticksOrd = ((size_t)o.weaponIndex < g_weaponTable.size())
                         && g_weaponTable[(size_t)o.weaponIndex].alwaysSticksOnContact;
-
                     const int stickVeh = (o.stickVehicle && hitWorld && worldDist <= best + 0.001f) ? VehicleIndexForPlaced(worldPlaced) : -1;
                     const bool hitAINearest = hitAI && aiDist <= best + 0.001f;
                     const bool sticksHere = alwaysSticksOrd || (hitAINearest && o.stickPerson) || stickVeh >= 0;
-
                     if (!o.fuseLit && !o.bf2Sticky)
                     {
                         o.fuseLit = true;
                         const WeaponStats& fw = g_weaponTable[(size_t)o.weaponIndex];
                         o.lifeRemaining = (fw.ordLifeSpan > 0.0001f) ? fw.ordLifeSpan : 0.6f;
-
                         if ((fw.ordClassLabel == "grenade" || fw.ordClassLabel == "sticky") && !fw.isDetonatorType)
                             o.lifeRemaining = GRENADE_CONTACT_FUSE_SEC;
                         checkpointf("M198 fuse lit: %.2fs at (%.1f,%.1f,%.1f) sticks=%d",
@@ -1169,7 +1142,6 @@ static void UpdateRealOrdnance(float deltaSec,
                     {
                         o.vel = Vector3(0.0f, 0.0f, 0.0f);
                         o.stuck = true;
-
                         if (o.bf2Sticky && !o.fuseLit && !g_grenStickNoFuseDbg
                             && (size_t)o.weaponIndex < g_weaponTable.size())
                         {
@@ -1188,7 +1160,6 @@ static void UpdateRealOrdnance(float deltaSec,
                             o.stuckLocal = QuatRotateVector(inv, Vector3(o.pos.m_X - vp.position.m_X, o.pos.m_Y - vp.position.m_Y, o.pos.m_Z - vp.position.m_Z));
                             checkpointf("M485 grenade stuck to vehicle #%d \"%s\"", stickVeh, g_vehicles[(size_t)stickVeh].cls.c_str());
                         }
-
                         if (hitTerrain && (size_t)o.weaponIndex < g_weaponTable.size())
                         {
                             const size_t omi = g_weaponTable[(size_t)o.weaponIndex].ordModelIndex;
@@ -1198,7 +1169,6 @@ static void UpdateRealOrdnance(float deltaSec,
                     }
                     else
                     {
-
                         Vector3 nrm(0.0f, 1.0f, 0.0f);
                         bool haveNrm = false;
                         if (!hitTerrain)
@@ -1212,7 +1182,6 @@ static void UpdateRealOrdnance(float deltaSec,
 
                         if (o.bf2Sticky)
                         {
-
                             if (hitTerrain)
                             {
                                 float gh = 0.0f; Vector3 gn;
@@ -1251,7 +1220,6 @@ static void UpdateRealOrdnance(float deltaSec,
                         }
                         else if (haveNrm)
                         {
-
                             const float vn = o.vel.m_X*nrm.m_X + o.vel.m_Y*nrm.m_Y + o.vel.m_Z*nrm.m_Z;
                             if (vn < 0.0f)
                             {
@@ -1260,16 +1228,13 @@ static void UpdateRealOrdnance(float deltaSec,
                                                 o.vel.m_Y - nrm.m_Y * k,
                                                 o.vel.m_Z - nrm.m_Z * k);
                             }
-
                             if (nrm.m_Y > 0.5f) o.contactSec = 0.15f;
-
                             o.pos = Vector3(o.pos.m_X + nrm.m_X * 0.25f,
                                             o.pos.m_Y + nrm.m_Y * 0.25f,
                                             o.pos.m_Z + nrm.m_Z * 0.25f);
                         }
                         else
                         {
-
                             o.pos = Vector3(o.pos.m_X - dir.m_X * 0.25f,
                                             o.pos.m_Y - dir.m_Y * 0.25f,
                                             o.pos.m_Z - dir.m_Z * 0.25f);
@@ -1278,7 +1243,6 @@ static void UpdateRealOrdnance(float deltaSec,
                 }
                 else
                 {
-
                     DetonateRealOrdnance(o,  true, placedRef);
                     detonated = true;
                 }
@@ -1287,7 +1251,6 @@ static void UpdateRealOrdnance(float deltaSec,
 
         if (!detonated && o.lifeRemaining <= 0.0f)
         {
-
             DetonateRealOrdnance(o,  false, placedRef);
             detonated = true;
         }
@@ -1299,5 +1262,6 @@ static void UpdateRealOrdnance(float deltaSec,
 }
 
 static std::map<std::string, int> g_deathTally;
-
+static unsigned g_teamLodDeaths = 0;
 static std::map<std::string, int> g_killPairs;
+

@@ -1,4 +1,3 @@
-
 #pragma once
 #include <string>
 #include <vector>
@@ -16,7 +15,6 @@ struct IgmState
     volatile int queued = 0; int head = 0, tail = 0, shown = -1; volatile uint32_t framesDecoded = 0; uint32_t framesShown = 0;
     volatile bool run = false, decodeDone = false, skip = false;
     SceUID thread = -1, athread = -1; int port = -1;
-
     std::vector<int16_t> ring; volatile uint32_t rHead = 0, rTail = 0; volatile uint64_t samplesPlayed = 0; volatile uint64_t lastOutUs = 0;
     uint64_t wallStart = 0; uint32_t prevButtons = 0xffffffffu;
 };
@@ -62,10 +60,8 @@ static void IgmPushAudio(const AVFrame* f)
         __atomic_store_n(&g_igm.rTail, t + 2, __ATOMIC_RELEASE);
     }
 }
-
 static uint32_t g_igmUnderruns = 0;
 static uint32_t g_igmLateOuts = 0; static float g_igmWorstGapMs = 0.0f;
-
 static int IgmGrain()
 {
     static int g = 0;
@@ -81,7 +77,6 @@ static int IgmDecodeThread(SceSize, void*)
     while (g_igm.run && !g_igm.skip)
     {
         const bool roomForVideo = __atomic_load_n(&g_igm.queued, __ATOMIC_ACQUIRE) < IGM_SLOTS - 2;
-
         if (roomForVideo && avcodec_receive_frame(c.cc, c.fr) == 0)
         {
             if (c.fr->width == g_igm.w && c.fr->height == g_igm.h)
@@ -102,7 +97,6 @@ static int IgmDecodeThread(SceSize, void*)
             continue;
         }
         if (g_igm.acc) while (avcodec_receive_frame(g_igm.acc, af) == 0) IgmPushAudio(af);
-
         if (roomForVideo && !vpend.empty())
         {
             AVPacket* vp = vpend.front();
@@ -110,7 +104,6 @@ static int IgmDecodeThread(SceSize, void*)
             continue;
         }
         if (roomForVideo && eof && vpend.empty()) break;
-
         const bool audioRoom = IgmRingUsed() + 8192 < IGM_RING;
         if (!eof && (g_igmPopOld ? roomForVideo : (audioRoom && vpend.size() < 240)))
         {
@@ -124,7 +117,6 @@ static int IgmDecodeThread(SceSize, void*)
         sceKernelDelayThread(2000);
     }
     for (AVPacket* vp : vpend) av_packet_free(&vp);
-
     if (g_igm.acc && !g_igm.skip) { avcodec_send_packet(g_igm.acc, nullptr); while (g_igm.run && avcodec_receive_frame(g_igm.acc, af) == 0) IgmPushAudio(af); }
     av_frame_free(&af);
     g_igm.decodeDone = true;
@@ -149,7 +141,6 @@ static int IgmAudioThread(SceSize, void*)
         }
         else if (g_igm.decodeDone && used > 0)
         {
-
             const uint32_t h = g_igm.rHead;
             std::fill(bufs[bi].begin(), bufs[bi].end(), (int16_t)0);
             for (uint32_t i = 0; i < used; ++i) bufs[bi][(size_t)i] = g_igm.ring[(h + i) % IGM_RING];
@@ -165,7 +156,6 @@ static int IgmAudioThread(SceSize, void*)
         }
         if (g_igm.port >= 0) { sceAudioOutOutput(g_igm.port, bufs[bi].data()); if (!s_dblOld) bi ^= 1; }
         {
-
             const uint64_t now = sceKernelGetProcessTimeWide();
             if (lastOut != 0)
             {
@@ -199,7 +189,6 @@ static void IgmStop()
     std::vector<int16_t> keep; keep.swap(g_igm.ring);
     g_igm = IgmState(); g_igm.prog = prog; g_igm.vbo = vbo; g_igm.uY = uY; g_igm.uU = uU; g_igm.uV = uV;
 }
-
 static bool IgmStartNext()
 {
     while (!g_igmQueue.empty())
@@ -210,7 +199,6 @@ static bool IgmStartNext()
         const MvsEntry* e = nullptr;
         for (const MvsEntry& d : dir) if (d.name == name) { e = &d; break; }
         if (e == nullptr) { checkpointf("INGAMEMOVIE \"%s\": not in %s (%u entries) - skipped", name.c_str(), path.c_str(), (unsigned)dir.size()); continue; }
-
         const std::string keepPath = g_sm.path; g_sm.path = path;
         IgmState& m = g_igm; m.e = *e;
         const bool ok = MvClipOpen(m.c, *e);
@@ -218,7 +206,6 @@ static bool IgmStartNext()
         if (!ok) { checkpointf("INGAMEMOVIE \"%s\": open failed", name.c_str()); MvClipClose(m.c); continue; }
         m.w = m.c.cc->width; m.h = m.c.cc->height; m.fps = m.c.fps;
         if (m.w <= 0 || m.h <= 0 || (m.w % 16) != 0) { checkpointf("INGAMEMOVIE \"%s\": %dx%d unsupported", name.c_str(), m.w, m.h); MvClipClose(m.c); continue; }
-
         for (unsigned i = 0; i < m.c.fmt->nb_streams; ++i)
             if (m.c.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) { m.as = (int)i; break; }
         if (m.as >= 0)
@@ -229,7 +216,6 @@ static bool IgmStartNext()
             { m.aRate = m.acc->sample_rate; m.aCh = m.acc->ch_layout.nb_channels; }
             else { if (m.acc) avcodec_free_context(&m.acc); m.as = -1; }
         }
-
         if (m.prog == 0)
         {
             GLuint vsh = glCreateShader(GL_CG_VERTEX_SHADER_EXT), fsh = glCreateShader(GL_CG_FRAGMENT_SHADER_EXT);
@@ -265,7 +251,6 @@ static bool IgmStartNext()
         if (m.acc)
         {
             m.port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, IgmGrain(), m.aRate, SCE_AUDIO_OUT_MODE_STEREO);
-
             if (m.port < 0) { const int bgmErr = m.port; m.port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, IgmGrain(), m.aRate, SCE_AUDIO_OUT_MODE_STEREO);
                               checkpointf("INGAMEMOVIE: BGM port busy (0x%08x) - MAIN port %s", bgmErr, m.port >= 0 ? "opened" : "failed too"); }
             if (m.port >= 0)
@@ -286,14 +271,12 @@ static bool IgmStartNext()
     }
     return false;
 }
-
 static bool IgmActive() { return g_igm.state != 0 || !g_igmQueue.empty(); }
 static bool IgmFrame(uint32_t buttons)
 {
     if (g_igm.state == 0 && g_igmQueue.empty()) { g_igmMuteGame = false; return false; }
     if (g_igm.state == 0)
     {
-
         sceKernelLockMutex(g_audioMutex, 1, nullptr);
         for (int i = 0; i < MAX_VOICES; ++i) g_voices[i].active = false;
         sceKernelUnlockMutex(g_audioMutex, 1);
@@ -301,14 +284,11 @@ static bool IgmFrame(uint32_t buttons)
         if (!IgmStartNext()) { g_igmMuteGame = false; return false; }
         g_igm.prevButtons = buttons;
     }
-
     const uint32_t pressed = buttons & ~g_igm.prevButtons; g_igm.prevButtons = buttons;
     if (pressed & (SCE_CTRL_CROSS | SCE_CTRL_START)) { IgmStop(); if (!IgmStartNext()) { g_igmMuteGame = false; return false; } }
-
     const uint64_t now = sceKernelGetProcessTimeWide();
     const int q = __atomic_load_n(&g_igm.queued, __ATOMIC_ACQUIRE);
     if (g_igm.wallStart == 0 && q > 0) g_igm.wallStart = now;
-
     double interp = 0.0;
     if (g_igm.acc && g_igm.port >= 0 && g_igm.lastOutUs != 0)
     {
@@ -326,7 +306,6 @@ static bool IgmFrame(uint32_t buttons)
         __atomic_sub_fetch(&g_igm.queued, 1, __ATOMIC_RELEASE);
         if (g_igm.framesShown > due) break;
     }
-
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, SCREEN_W, SCREEN_H);
     glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -346,7 +325,6 @@ static bool IgmFrame(uint32_t buttons)
         for (int i = 2; i >= 0; --i) { glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, 0); }
         glUseProgram(0);
     }
-
     if (g_igm.decodeDone && __atomic_load_n(&g_igm.queued, __ATOMIC_ACQUIRE) == 0 && IgmRingUsed() < 2048)
     {
         IgmStop();

@@ -26,7 +26,6 @@ struct UiChrome
 {
     GLuint topL = 0, topR = 0, upL = 0, upR = 0, midL = 0, midR = 0, botL = 0, botR = 0;
     GLuint itemsC = 0, titleC = 0;
-
     GLuint border3 = 0, flash = 0, flag = 0, north = 0, troop = 0, mask = 0;
     GLuint atte = 0;
     GLuint cpTimer = 0;
@@ -45,3 +44,4 @@ GLuint LvlTex(const char* name);
 static std::map<std::string, size_t> g_classLowModel;
 struct LocalLowBody { std::string path, cls, low; };
 static std::vector<LocalLowBody> g_localLowPending;
+

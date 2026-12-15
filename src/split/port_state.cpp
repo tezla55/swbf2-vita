@@ -1,7 +1,9 @@
-
 #include "split/port_state.h"
 
 std::set<std::string> g_localSideLvls;
+
+uint32_t g_mgObjHits[8] = {};
+double g_mgObjDamage[8] = {};
 
 uint64_t g_throwTouchUs = 0;
 
@@ -11,7 +13,6 @@ static char g_netInitMem[256 * 1024];
 
 void InitNetLog()
 {
-
     if (sceSysmoduleLoadModule(SCE_SYSMODULE_NET) < 0) return;
 
     SceNetInitParam netInitParam;
@@ -49,7 +50,6 @@ void NetLogSend(const char* text)
         if (++g_netLogStrikes >= 8)
         {
             g_netLogDisabled = true;
-
         }
     }
     else if (g_netLogStrikes > 0)
@@ -62,7 +62,6 @@ FILE* g_log = nullptr;
 
 static std::atomic_flag g_logWriteLock = ATOMIC_FLAG_INIT;
 struct LogWriteGuard { LogWriteGuard() { while (g_logWriteLock.test_and_set(std::memory_order_acquire)) sceKernelDelayThread(50); } ~LogWriteGuard() { g_logWriteLock.clear(std::memory_order_release); } };
-
 static bool LoadLogBuffered()
 {
     static int s = -1;
@@ -91,7 +90,6 @@ std::vector<std::string> g_pendingCheckpoints;
 
 void checkpoint(const char* msg)
 {
-
     if (g_log != nullptr)
     {
         NetLogSend(msg);
@@ -100,7 +98,6 @@ void checkpoint(const char* msg)
         if (!LoadLogBuffered()) fflush(g_log);
         return;
     }
-
     if (g_pendingCheckpoints.size() < 512)
     {
         g_pendingCheckpoints.push_back(msg);
@@ -153,7 +150,6 @@ bool g_infVehOldDbg = false;
 uint32_t g_ivContactFrames = 0, g_ivOverlapFrames = 0, g_ivPushFrames = 0, g_ivContactUnits = 0, g_ivPushUnits = 0, g_ivSteerFrames = 0;
 std::vector<float> g_ivHull;
 uint32_t g_ivInsideFrames = 0, g_ivTouchFrames = 0;
-
 std::vector<uint16_t> g_ivPushRun;
 std::vector<uint8_t> g_ivPushGap;
 std::vector<uint8_t> g_ivPushTold;
@@ -182,14 +178,19 @@ Vector4 g_ballGunnerMountQ;
 int g_ballGunnerMountSeat = -1;
 bool g_vehDisableOld = false;
 float g_vehGyroYaw = 0.0f, g_vehGyroPitch = 0.0f;
+bool g_vehGyroPitchOldDbg = false;
+bool g_repairLockOldDbg = false;
+bool g_repairLockLog = false;
 bool g_flyBailOldDbg = false;
+bool g_bailAlwaysOldDbg = false;
+bool g_aiOpenRadOldDbg = false;
+bool g_aidiffDbg = false;
 bool g_landExitOldDbg = false;
 size_t g_playerHiltsAppended = 0;
 Vector3 g_padPlayerPos = Vector3(0.0f, 0.0f, 0.0f); bool g_padPlayerOnFoot = false;
 bool g_flyCrashOldDbg = false;
 bool g_pilotSwapOldDbg = false;
 bool g_pilotSwapDbg = false;
-
 bool g_aiEvadeOldDbg = false;
 bool g_aiEvadeDbg = false;
 bool g_walkTurnOldDbg = false;

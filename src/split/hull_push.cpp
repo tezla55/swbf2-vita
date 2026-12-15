@@ -1,14 +1,15 @@
-
 #include "port_state.h"
 #include "collision_zero.h"
 #include "ai_aim.h"
 #include "hull_push.h"
 
 Vector3 g_playerVehiclePush = Vector3(0.0f, 0.0f, 0.0f);
-
 void PlayerHitMarker(int targetTeam, bool critical)
 {
     { static int s_hmLog = 0; if (s_hmLog < 40) { ++s_hmLog; checkpointf("HITMARK team %d (player team %d) source \"%s\"", targetTeam, g_playerTeam, g_damageSource ? g_damageSource : "-"); } }
+    if (JetRocketTrace())
+        checkpointf("JETROCKET marker t=%.3f team=%d critical=%d source=\"%s\"",
+                    MissionClockSec(), targetTeam, (int)critical, g_damageSource ? g_damageSource : "-");
     SetReticuleHitColorForTeam(targetTeam);
     if (critical) g_reticuleCritTimer = 0.600000f;
     else          g_reticuleHitTimer  = 0.330000f;
@@ -19,6 +20,8 @@ uint32_t g_hullPushWallStops = 0;
 
 void UpdateVehicleContacts(float dt, const std::vector<ModelData>& uniqueModels, std::vector<PlacedInstance>& placedRef)
 {
+    static int s_spiderColOld = -1;
+    if (s_spiderColOld < 0) s_spiderColOld = AutotestHas("spidercolold") ? 1 : 0;
     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
     {
         const VehicleState& v = g_vehicles[vi];
@@ -31,16 +34,39 @@ void UpdateVehicleContacts(float dt, const std::vector<ModelData>& uniqueModels,
         const Vector3 c0 = QuatRotateVector(vpi.rotation, md.boundCenter);
         const float cx = vpi.position.m_X + c0.m_X, cz = vpi.position.m_Z + c0.m_Z, cy = vpi.position.m_Y;
         const float R = md.boundRadius * 0.6f + 0.4f;
+        const bool hasHullBody = !md.solidTris.empty() && !s_spiderColOld;
         auto contact = [&](Vector3& pos, bool enemy, float& outDamage, Vector3& outFling) -> bool {
-            float dx = pos.m_X - cx, dz = pos.m_Z - cz;
-            if (fabsf(pos.m_Y - cy) > 3.0f) return false;
-            float d = sqrtf(dx * dx + dz * dz);
-            if (d >= R) return false;
-            if (d < 0.01f) { dx = 1.0f; dz = 0.0f; d = 1.0f; }
-            const float nx = dx / d, nz = dz / d;
-            const float vn = v.driveVelX * nx + v.driveVelZ * nz;
-
-            Vector3 want(cx + nx * R, pos.m_Y, cz + nz * R);
+            float nx = 0.0f, nz = 0.0f, vn = 0.0f, pen = 0.0f;
+            Vector3 want = pos;
+            if (hasHullBody)
+            {
+                if (fabsf(pos.m_Y - (cy + 2.0f)) > 8.0f) return false;
+                const float ys[2] = { 0.57f, 1.48f };
+                Vector3 bn; float best = 0.0f; bool hit = false;
+                for (int s = 0; s < 2; ++s)
+                {
+                    Vector3 nn; float dd = 0.0f;
+                    if (DeepestVehicleContact((int)vi, Vector3(pos.m_X, pos.m_Y + ys[s], pos.m_Z), 0.57f, nn, dd) && dd > best)
+                    { best = dd; bn = nn; hit = true; }
+                }
+                if (!hit) return false;
+                if (bn.m_Y > 0.6f) return false;
+                const float hl = sqrtf(bn.m_X * bn.m_X + bn.m_Z * bn.m_Z);
+                if (hl < 1e-3f) return false;
+                nx = bn.m_X / hl; nz = bn.m_Z / hl; pen = best;
+                want = Vector3(pos.m_X + nx * pen, pos.m_Y, pos.m_Z + nz * pen);
+            }
+            else
+            {
+                float dx = pos.m_X - cx, dz = pos.m_Z - cz;
+                if (fabsf(pos.m_Y - cy) > 3.0f) return false;
+                float d = sqrtf(dx * dx + dz * dz);
+                if (d >= R) return false;
+                if (d < 0.01f) { dx = 1.0f; dz = 0.0f; d = 1.0f; }
+                nx = dx / d; nz = dz / d; pen = R - d;
+                want = Vector3(cx + nx * R, pos.m_Y, cz + nz * R);
+            }
+            vn = v.driveVelX * nx + v.driveVelZ * nz;
             {
                 const float mx = want.m_X - pos.m_X, mz = want.m_Z - pos.m_Z, ml = sqrtf(mx * mx + mz * mz);
                 if (ml > 1e-3f)
@@ -62,7 +88,6 @@ void UpdateVehicleContacts(float dt, const std::vector<ModelData>& uniqueModels,
             }
             pos.m_X = want.m_X; pos.m_Z = want.m_Z;
             outDamage = (enemy && vn > 7.5f) ? 1.0f * (vn - 7.5f) * (vn - 7.5f) : 0.0f;
-
             auto rdit = g_vehicleClassDefs.find(v.cls);
             const float topSpd = (rdit != g_vehicleClassDefs.end() && rdit->second.forwardSpeed > 0.1f) ? rdit->second.forwardSpeed : 9.0f;
             if (enemy && vn > 4.0f && vn > 0.5f * topSpd) outDamage = fmaxf(outDamage, 10000.0f);
@@ -163,21 +188,18 @@ static bool TriTouchObb(const Vector3& ta, const Vector3& tb, const Vector3& tc,
         for (int j = 0; j < 3; ++j)
             p[i][j] = (j == 0) ? Vec3Dot(d, bl[0]) : (j == 1) ? Vec3Dot(d, bl[1]) : Vec3Dot(d, bl[2]);
     }
-
     for (int j = 0; j < 3; ++j)
     {
         float mn = p[0][j], mx = p[0][j];
         for (int i = 1; i < 3; ++i) { mn = fminf(mn, p[i][j]); mx = fmaxf(mx, p[i][j]); }
         if (mn > hb[j] || mx < -hb[j]) return false;
     }
-
     const float e0[3] = { p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2] };
     const float e1[3] = { p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2] };
     const float nrm[3] = { e0[1] * e1[2] - e0[2] * e1[1], e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0] };
     const float planeD = nrm[0] * p[0][0] + nrm[1] * p[0][1] + nrm[2] * p[0][2];
     const float planeR = hb[0] * fabsf(nrm[0]) + hb[1] * fabsf(nrm[1]) + hb[2] * fabsf(nrm[2]);
     if (fabsf(planeD) > planeR) return false;
-
     float ed[3][3] = { { e0[0], e0[1], e0[2] }, { p[2][0] - p[1][0], p[2][1] - p[1][1], p[2][2] - p[1][2] },
                        { p[0][0] - p[2][0], p[0][1] - p[2][1], p[0][2] - p[2][2] } };
     for (int e = 0; e < 3; ++e)
@@ -217,7 +239,6 @@ static bool CollTrisTouchBox(const ModelData& md, const PlacedInstance& pi, cons
     }
     for (const CollisionFloorTri& t : md.solidTris)
     {
-
         const float mnx = fminf(t.localA.m_X, fminf(t.localB.m_X, t.localC.m_X));
         const float mxx = fmaxf(t.localA.m_X, fmaxf(t.localB.m_X, t.localC.m_X));
         if (mnx > cl.m_X + rb.m_X || mxx < cl.m_X - rb.m_X) continue;
@@ -227,7 +248,6 @@ static bool CollTrisTouchBox(const ModelData& md, const PlacedInstance& pi, cons
         const float mnz = fminf(t.localA.m_Z, fminf(t.localB.m_Z, t.localC.m_Z));
         const float mxz = fmaxf(t.localA.m_Z, fmaxf(t.localB.m_Z, t.localC.m_Z));
         if (mnz > cl.m_Z + rb.m_Z || mxz < cl.m_Z - rb.m_Z) continue;
-
         if (g_vehCollAabbDbg)
         {
             const float hx = (mxx - mnx) * 0.5f, hy = (mxy - mny) * 0.5f, hz = (mxz - mnz) * 0.5f;
@@ -247,7 +267,6 @@ static bool CollTrisTouchBox(const ModelData& md, const PlacedInstance& pi, cons
 static bool TriSetsTouch(const ModelData& mA, const PlacedInstance& piA, const Vector3 axa[3],
                          const ModelData& mB, const PlacedInstance& piB, const Vector3 axb[3])
 {
-
     const Vector3 d = Vec3Sub(piB.position, piA.position);
     const Vector3 off(Vec3Dot(axa[0], d), Vec3Dot(axa[1], d), Vec3Dot(axa[2], d));
     Vector3 col[3];
@@ -258,7 +277,6 @@ static bool TriSetsTouch(const ModelData& mA, const PlacedInstance& piA, const V
                        off.m_Y + col[0].m_Y * v.m_X + col[1].m_Y * v.m_Y + col[2].m_Y * v.m_Z,
                        off.m_Z + col[0].m_Z * v.m_X + col[1].m_Z * v.m_Y + col[2].m_Z * v.m_Z);
     };
-
     auto segTri = [](const Vector3& p, const Vector3& q, const Vector3& a, const Vector3& b, const Vector3& c) -> bool {
         const Vector3 n = Vec3Cross(Vec3Sub(b, a), Vec3Sub(c, a));
         const float dp = Vec3Dot(n, Vec3Sub(p, a)), dq = Vec3Dot(n, Vec3Sub(q, a));
@@ -268,7 +286,6 @@ static bool TriSetsTouch(const ModelData& mA, const PlacedInstance& piA, const V
         const float t = dp / den;
         if (t < 0.0f || t > 1.0f) return false;
         const Vector3 x = Vec3Add(p, Vec3Scale(Vec3Sub(q, p), t));
-
         const float anx = fabsf(n.m_X), any = fabsf(n.m_Y), anz = fabsf(n.m_Z);
         auto cr = [](float ux, float uy, float vx, float vy) { return ux * vy - uy * vx; };
         float e = 0.0f; bool pos = false, neg = false;
@@ -285,7 +302,6 @@ static bool TriSetsTouch(const ModelData& mA, const PlacedInstance& piA, const V
         }
         return !(pos && neg);
     };
-
     struct TriA { Vector3 v0, v1, v2; float x0, x1, y0, y1, z0, z1; };
     auto boxOf = [](const Vector3& p, const Vector3& q, const Vector3& r, TriA& o) {
         o.v0 = p; o.v1 = q; o.v2 = r;
@@ -440,7 +456,6 @@ static void FlyerCollideOne(size_t vi, size_t oi, const Vector3& n, float overla
                         o.cls.c_str(), o.team, (o.pilot == -2 ? " PLAYER" : ""), o.hitPoints,
                         -approach, Vec3Dot(up, n), Vec3Dot(fwd, n), before, fmaxf(v.hitPoints, 0.0f), dmg);
     }
-
     pi.position = Vec3Add(pi.position, Vec3Scale(n, overlap * 0.5f));
     if (!v.alive) return;
     if (bounce)
@@ -478,7 +493,6 @@ void ResolveVehicleVehicleContacts(float dt, const std::vector<ModelData>& uniqu
                 if (!VehCollBox(g_vehicles[j], placedRef[g_vehicles[j].placedIndex], uniqueModels, cb, nb, hb, &mdb)) continue;
                 Vector3 n; float overlap = 0.0f;
                 if (!VehCollBoxOverlap(ca, na, ha, cb, nb, hb, n, overlap)) continue;
-
                 const bool touching = g_vehCollAabbDbg
                     ? ((mda != nullptr && CollTrisTouchBox(*mda, placedRef[g_vehicles[i].placedIndex], na, cb, nb, hb))
                        || (mdb != nullptr && CollTrisTouchBox(*mdb, placedRef[g_vehicles[j].placedIndex], nb, ca, na, ha)))
@@ -486,7 +500,6 @@ void ResolveVehicleVehicleContacts(float dt, const std::vector<ModelData>& uniqu
                        && TriSetsTouch(*mda, placedRef[g_vehicles[i].placedIndex], na,
                                        *mdb, placedRef[g_vehicles[j].placedIndex], nb));
                 if (!touching) continue;
-
                 const bool playerPair = ((int)i == g_playerVehicle || (int)j == g_playerVehicle);
                 const bool dmgOk = playerPair || g_vehCollAiDbg;
                 if (g_vehCollDbg)
@@ -507,12 +520,10 @@ void ResolveVehicleVehicleContacts(float dt, const std::vector<ModelData>& uniqu
             }
         }
     }
-
     if (g_walkYieldDbg)
     {
         auto isWalkerLbl = [](const std::string& l) { return l == "walker" || l == "commandwalker"; };
         auto isHoverLbl  = [](const std::string& l) { return l == "hover" || l == "commandhover"; };
-
         auto massOf = [&](const VehicleState& v) -> float {
             const size_t mi = (v.poseModel < uniqueModels.size()) ? v.poseModel : v.placedIndex < placedRef.size() ? placedRef[v.placedIndex].modelIndex : (size_t)-1;
             if (mi >= uniqueModels.size()) return 1.0f;
@@ -540,7 +551,6 @@ void ResolveVehicleVehicleContacts(float dt, const std::vector<ModelData>& uniqu
                 if (!VehCollBox(B, placedRef[B.placedIndex], uniqueModels, cb, nb, hb)) continue;
                 Vector3 n; float overlap = 0.0f;
                 if (!VehCollBoxOverlap(ca, na, ha, cb, nb, hb, n, overlap)) continue;
-
                 const float mMe = massOf(A), mOther = massOf(B);
                 bool lose;
                 if (mMe > mOther * 3.0f) lose = false;
@@ -587,3 +597,4 @@ void ResolveVehicleVehicleContacts(float dt, const std::vector<ModelData>& uniqu
         }
     }
 }
+

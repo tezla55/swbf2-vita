@@ -8,7 +8,6 @@ struct GcState
     std::map<std::string, std::vector<std::string>> dest;
     std::map<std::string, GcPlanetValue> value;
     GcPlanetValue space;
-
     std::map<std::string, std::vector<std::string>> spaceMission;
     std::map<std::string, std::map<std::string, std::string>> planetMission;
     std::map<std::string, int> planetTeam;
@@ -22,17 +21,14 @@ struct GcState
     GcVictoryRule victoryRule = GC_VICTORY_PLANETS;
     int victoryLimit = -1;
     int winner = 0;
-
     std::set<std::string> unitsOwned[3];
     int techUsing[3][3] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } };
     std::string activeBonus[3];
     std::vector<std::string> recentPlanets;
-
     int humanTeam = 1;
     std::string pendingPlanet, pendingMission, pendingMode;
     int pendingAttacker = 0;
 };
-
 struct GcTech { std::string name, bonus, mesh; int costBuy = 0, costUse = 0; std::vector<std::pair<std::string, int>> hints; };
 struct GcCatalog
 {
@@ -41,7 +37,6 @@ struct GcCatalog
     std::vector<GcTech> techs;
     std::map<int, int> fleetCost;
     std::map<std::string, std::string> unitName;
-
     struct UnitLook { std::string info, body, weapon, unselUpper, unselLower, selStart, loopUpper, loopLower; std::vector<std::string> banks; bool oneshot = false; };
     std::map<std::string, UnitLook> unitLook;
     std::map<std::string, std::string> sideFile;
@@ -59,7 +54,6 @@ static int GcLua_DeleteEntity(lua_State* L)
     if (s_gcLoading && lua_isstring(L, 1)) s_gcLoading->deletedEntities.insert(lua_tostring(L, 1));
     return 0;
 }
-
 static int GcLua_SetVictory(lua_State* L, GcVictoryRule r)
 {
     if (s_gcLoading) { s_gcLoading->victoryRule = r; s_gcLoading->victoryLimit = lua_isnumber(L, 2) ? (int)lua_tonumber(L, 2) : -1; }
@@ -82,7 +76,6 @@ static int GcNum(lua_State* L, int t, const char* k, int def)
     const int v = lua_isnumber(L, -1) ? (int)lua_tonumber(L, -1) : def;
     lua_pop(L, 1); return v;
 }
-
 static int GcPushTable(lua_State* L, int self, const char* name)
 {
     lua_pushstring(L, name); lua_gettable(L, self);
@@ -241,7 +234,6 @@ static bool GcNewGame(Level* shell, const std::string& scenario, unsigned seed)
     if (L == nullptr) return false;
     luaopen_base(L); luaopen_table(L); luaopen_string(L); luaopen_math(L);
     lua_pushstring(L, "gPlatformStr"); lua_pushstring(L, "XBox"); lua_settable(L, LUA_GLOBALSINDEX);
-
     lua_register(L, "DeleteEntity", GcLua_DeleteEntity);
     lua_register(L, "ScriptCB_GetMaxControllers", GcLua_One);
     lua_register(L, "ScriptCB_IsControllerBound", GcLua_True);
@@ -250,7 +242,6 @@ static bool GcNewGame(Level* shell, const std::string& scenario, unsigned seed)
     for (const char* n : { "ScriptCB_ClearMetagameState", "ScriptCB_ClearCampaignState", "ScriptCB_ClearMissionSetup",
                            "ScriptCB_SetLastBattleVictoryValid", "print" })
         lua_register(L, n, GcLua_NoOp);
-
     lua_pushstring(L, "math"); lua_gettable(L, LUA_GLOBALSINDEX);
     lua_pushstring(L, "randomseed"); lua_gettable(L, -2);
     lua_pushnumber(L, (lua_Number)(seed % 2147483647u)); lua_pcall(L, 1, 0, 0);
@@ -259,7 +250,6 @@ static bool GcNewGame(Level* shell, const std::string& scenario, unsigned seed)
            && GcRunChunk(L, shell, scenario == "gcw" || scenario == "imp" || scenario == "all" ? "ifs_freeform_init_gcw" : "ifs_freeform_init_cw")
            && GcRunChunk(L, shell, ("ifs_freeform_start_" + scenario).c_str());
     if (!ok) { lua_close(L); return false; }
-
     lua_newtable(L); const int self = lua_gettop(L);
     struct { const char* n; lua_CFunction f; } kMethods[] = {
         { "SetVictoryPlanetLimit", GcLua_VicPlanets }, { "SetVictoryBaseCapture", GcLua_VicBase },
@@ -270,7 +260,6 @@ static bool GcNewGame(Level* shell, const std::string& scenario, unsigned seed)
     lua_pushstring(L, startFn.c_str()); lua_gettable(L, LUA_GLOBALSINDEX);
     lua_pushvalue(L, self);
     if (lua_pcall(L, 1, 0, 0) != 0) { checkpointf("GALCON: %s failed: %s", startFn.c_str(), lua_isstring(L, -1) ? lua_tostring(L, -1) : "?"); s_gcLoading = nullptr; lua_close(L); return false; }
-
     GcCallMethod(L, self, "Setup");
     GcCallMethod(L, self, "Start");
     s_gcLoading = nullptr;
@@ -296,7 +285,6 @@ static bool GcNewGame(Level* shell, const std::string& scenario, unsigned seed)
         lua_pop(L, 1);
     }
     if (int t = GcPushTable(L, self, "spaceValue")) { st.space.victory = GcNum(L, t, "victory", 0); st.space.defeat = GcNum(L, t, "defeat", 0); lua_pop(L, 1); }
-
     if (int t = GcPushTable(L, self, "spaceMission"))
     {
         lua_pushnil(L);
@@ -343,7 +331,6 @@ static bool GcNewGame(Level* shell, const std::string& scenario, unsigned seed)
         { for (int k = 1; k <= 2; ++k) { lua_rawgeti(L, t, k); if (lua_isstring(L, -1)) out[k] = lua_tostring(L, -1); lua_pop(L, 1); } lua_pop(L, 1); }
     };
     teamStr("planetBase", st.planetBase);
-
     {
         static int s_rand = -1;
         if (s_rand < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s_rand = strstr(b, "gcrandomstart") ? 1 : 0; }
@@ -382,7 +369,6 @@ static bool GcHasFleet(const GcState& s, int team, const std::string& p)
     auto it = s.planetFleet.find(p);
     return it != s.planetFleet.end() && (it->second == team || it->second == 0);
 }
-
 static void GcCreateFleet(GcState& s, int team, const std::string& p)
 {
     auto it = s.planetFleet.find(p);
@@ -390,7 +376,6 @@ static void GcCreateFleet(GcState& s, int team, const std::string& p)
     else if (it->second == 3 - team) it->second = 0;
     s.lastFleet[team] = p;
 }
-
 static void GcDestroyFleet(GcState& s, int team, const std::string& p)
 {
     auto it = s.planetFleet.find(p);
@@ -398,7 +383,6 @@ static void GcDestroyFleet(GcState& s, int team, const std::string& p)
     if (it->second == 0) it->second = 3 - team;
     else if (it->second == team) s.planetFleet.erase(it);
 }
-
 static bool GcCanMove(const GcState& s, int team, const std::string& from, const std::string& to)
 {
     if (!GcHasFleet(s, team, from)) return false;
@@ -413,7 +397,6 @@ static void GcMoveFleet(GcState& s, int team, const std::string& from, const std
     else if (it->second == 3 - team) it->second = 0;
     s.lastFleet[team] = to;
 }
-
 static const char* const kGcModeOrder[] = { "con", "ctf", "1flag", "tdm", "obj" };
 static bool GcFleetBattle(const GcState& s, const std::string& p)
 {
@@ -434,6 +417,16 @@ static std::vector<std::string> GcBattleModes(const GcState& s, const std::strin
     }
     return out;
 }
+static bool GcMapPickLog()
+{
+    static int s = -1;
+    if (s < 0)
+    {
+        s = 0; char b[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "gcmappick")) s = 1; }
+    }
+    return s == 1;
+}
 static std::string GcBattleMission(const GcState& s, const std::string& p, unsigned rnd, const std::string& mode)
 {
     const bool fleetBattle = GcFleetBattle(s, p);
@@ -447,9 +440,14 @@ static std::string GcBattleMission(const GcState& s, const std::string& p, unsig
     auto it = s.spaceMission.find(mode.empty() ? "con" : mode);
     if (it == s.spaceMission.end()) it = s.spaceMission.begin();
     if (it == s.spaceMission.end() || it->second.empty()) return std::string();
+    if (GcMapPickLog())
+    {
+        std::string list; for (const std::string& m : it->second) list += " " + m;
+        checkpointf("GCMAPPICK space battle at %s: the script's spaceMission[%s] =%s; draw %u mod %u -> %s",
+                    p.c_str(), it->first.c_str(), list.c_str(), rnd, (unsigned)it->second.size(), it->second[rnd % it->second.size()].c_str());
+    }
     return it->second[rnd % it->second.size()];
 }
-
 static std::string GcBattleMission(const GcState& s, const std::string& p, unsigned rnd) { return GcBattleMission(s, p, rnd, "con"); }
 static bool GcBattlePending(const GcState& s, const std::string& p)
 {
@@ -459,9 +457,7 @@ static bool GcBattlePending(const GcState& s, const std::string& p)
     auto t = s.planetTeam.find(p);
     return t != s.planetTeam.end() && t->second > 0 && t->second != f->second;
 }
-
 static int g_gcLastBattleRes[3] = { 0, 0, 0 }, g_gcLastPlanetRes[3] = { 0, 0, 0 };
-
 static void GcApplyBattleResult(GcState& s, const std::string& p, int winner)
 {
     const int loser = 3 - winner;
@@ -490,7 +486,6 @@ static void GcApplyBattleResult(GcState& s, const std::string& p, int winner)
     checkpointf("GALCON battle at %s (%s): team %d won, +%d/+%d credits (now %d/%d)", p.c_str(), fleetBattle ? "space" : "planet",
                 winner, battleRes[winner] + planetRes[winner], battleRes[loser] + planetRes[loser], s.resources[1], s.resources[2]);
 }
-
 static int GcCheckVictory(const GcState& s)
 {
     auto planetLimit = [&](int limit) -> int {
@@ -535,13 +530,13 @@ static int GcCheckVictory(const GcState& s)
         default: return planetLimit(s.victoryLimit);
     }
 }
-
 static void GcNextTurn(GcState& s)
 {
     s.winner = GcCheckVictory(s);
     if (s.winner) { checkpointf("GALCON victory: team %d (turn %d)", s.winner, s.turn); return; }
     ++s.turn;
     s.activeTeam = 3 - s.activeTeam;
+    s.activeBonus[1].clear(); s.activeBonus[2].clear();
 }
 
 static bool GcSpend(GcState& s, int team, int amount)
@@ -558,7 +553,6 @@ static int GcFleetCost(const GcState& s, int team)
     auto it = g_gcCatalog.fleetCost.find(GcFleetCount(s, team));
     return it == g_gcCatalog.fleetCost.end() ? -1 : it->second;
 }
-
 static bool GcBuildFleet(GcState& s, int team, const std::string& p)
 {
     const int cost = GcFleetCost(s, team);
@@ -577,7 +571,6 @@ static bool GcBuyUnit(GcState& s, int team, const std::string& unit)
     checkpointf("GALCON team %d bought the %s for %d", team, unit.c_str(), c->second);
     return true;
 }
-
 static bool GcBuyTech(GcState& s, int team, int index  )
 {
     if (index < 1 || (size_t)index > g_gcCatalog.techs.size()) return false;
@@ -588,7 +581,6 @@ static bool GcBuyTech(GcState& s, int team, int index  )
                 g_gcCatalog.techs[(size_t)index - 1].costUse);
     return true;
 }
-
 static bool GcHintMatch(const std::string& mission, const std::string& pat)
 {
     if (pat == ".*") return true;
@@ -600,7 +592,6 @@ static bool GcHintMatch(const std::string& mission, const std::string& pat)
     return mission.find(core) != std::string::npos;
 }
 static float GcRand01(unsigned& r) { r = r * 1664525u + 1013904223u; return (float)((r >> 8) & 0xffffff) / 16777216.0f; }
-
 static void GcAiPickBonus(GcState& s, int team, const std::string& mission, unsigned& rnd)
 {
     float total = 2.0f; std::vector<std::pair<int, float>> items;
@@ -627,7 +618,6 @@ static void GcAiPickBonus(GcState& s, int team, const std::string& mission, unsi
 }
 
 static const float GC_AI_TURNCOUNT = 5.0f, GC_AI_FLEETSCORE = 15.0f, GC_AI_ENEMYVALUESCALE = 0.5f, GC_AI_THREATSCALE = 0.5f, GC_AI_AGGRESSION = 1.0f;
-
 static std::map<std::string, float> GcSpread(const GcState& s, const std::string& start, float w0)
 {
     std::map<std::string, float> closed; std::deque<std::pair<std::string, float>> q; q.push_back({ start, w0 });
@@ -646,7 +636,6 @@ static std::map<std::string, float> GcSpread(const GcState& s, const std::string
     }
     return closed;
 }
-
 static std::map<std::string, float> GcAiWeights(const GcState& s, int myteam)
 {
     std::map<std::string, float> defense[2];
@@ -689,12 +678,10 @@ static std::map<std::string, float> GcAiWeights(const GcState& s, int myteam)
     for (const auto& kv : s.dest) value[kv.first] = defense[0][kv.first] * GC_AI_AGGRESSION + defense[1][kv.first] * (1.0f - GC_AI_AGGRESSION);
     return value;
 }
-
 static std::string GcAiTurn(GcState& s, unsigned& rnd)
 {
     const int myteam = s.activeTeam;
     const std::map<std::string, float> pv = GcAiWeights(s, myteam);
-
     {
         const int funds = s.resources[myteam];
         struct Item { int kind; std::string unit; int tech; float w; };
@@ -723,7 +710,6 @@ static std::string GcAiTurn(GcState& s, unsigned& rnd)
             if (r <= 0.0f) { if (it.kind == 0) GcBuyUnit(s, myteam, it.unit); else GcBuyTech(s, myteam, it.tech); break; }
         }
     }
-
     {
         const int funds = s.resources[myteam], cost = GcFleetCost(s, myteam);
         if (cost >= 0 && funds >= cost)
@@ -742,7 +728,6 @@ static std::string GcAiTurn(GcState& s, unsigned& rnd)
             for (const auto& kv : fw) { r -= kv.second; if (r <= 0.0f) { GcBuildFleet(s, myteam, kv.first); break; } }
         }
     }
-
     {
         std::vector<std::pair<std::pair<std::string, std::string>, float>> moves; float total = 0.0f;
         for (const auto& f : s.planetFleet)
@@ -775,12 +760,28 @@ static std::string GcAiTurn(GcState& s, unsigned& rnd)
 }
 
 static const char* const GC_SAVE_PATH = "ux0:data/swbf2/galactic.txt";
-
 static std::string GcResumePath() { return ProfileFile("galactic.txt", GC_SAVE_PATH); }
 static std::string GcSlotPath(int n) { const std::string d = ProfileDir(); return (d.empty() ? std::string("ux0:data/swbf2") : d) + "/gcsave" + std::to_string(n) + ".txt"; }
+static bool GcEndOld()
+{
+    static int s = -1;
+    if (s < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s = strstr(b, "gcendold") ? 1 : 0; }
+    return s == 1;
+}
+static void GcClearMetagame(const char* path = nullptr)
+{
+    const std::string rp = path ? std::string(path) : GcResumePath();
+    std::remove(rp.c_str());
+}
 static bool GcSave(const GcState& s, const char* path = nullptr)
 {
     const std::string rp = path ? std::string(path) : GcResumePath();
+    if (s.winner && path == nullptr && !GcEndOld())
+    {
+        GcClearMetagame();
+        checkpointf("GCSAVE: game over (winner %d) - metagame cleared, not saved (T1d ScriptCB_ClearMetagameState 0x0058a1e0)", s.winner);
+        return false;
+    }
     FILE* f = fopen(rp.c_str(), "wb");
     if (f == nullptr) return false;
     fprintf(f, "scenario %s\nturn %d\nactive %d\nres %d %d\nwinner %d\nvictory %d %d\n", s.scenario.c_str(), s.turn, s.activeTeam,

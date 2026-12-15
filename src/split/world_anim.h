@@ -82,7 +82,6 @@ static void UpdateWorldAnimations(float dt)
             float t = g.timer;
             if (a.loop && a.runTime > 0.0f) t = fmodf(t, a.runTime); else t = fminf(t, a.runTime);
             const Vector3 r = WAnimSample(a.rot, t), p = WAnimSample(a.pos, t);
-
             const Vector4 qR = QuatMultiply(WAnimQuatAxis(0, 0, 1, r.m_Z), QuatMultiply(WAnimQuatAxis(0, 1, 0, r.m_Y), WAnimQuatAxis(1, 0, 0, r.m_X)));
             PlacedInstance& pi = placed[bd.placed];
             pi.rotation = a.rot.empty() ? bd.baseRot : QuatMultiply(bd.baseRot, qR);
@@ -103,7 +102,6 @@ static int Lua_PlayAnimation(lua_State* L)
     checkpointf("M525 PlayAnimation(\"%s\")%s", lua_tostring(L, 1), g ? "" : " - no such group");
     return 0;
 }
-
 static int Lua_PlayAnimationFromTo(lua_State* L)
 {
     if (!lua_isstring(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) return 0;
@@ -134,11 +132,11 @@ static int Lua_SetAnimationStartPoint(lua_State* L)
     return 0;
 }
 
+static void DestroyStation(size_t si, std::vector<PlacedInstance>& placedRef, const char* why);
 static bool g_shieldKillOldDbg = false;
 static int Lua_KillObject(lua_State* L)
 {
     const char* name = (lua_gettop(L) >= 1) ? lua_tostring(L, 1) : nullptr;
-
     if (name == nullptr && lua_type(L, 1) == LUA_TLIGHTUSERDATA)
     {
         const size_t idx = (size_t)(uintptr_t)lua_touserdata(L, 1);
@@ -148,18 +146,15 @@ static int Lua_KillObject(lua_State* L)
     std::string l = name; for (char& c : l) c = (char)tolower((unsigned char)c);
     if (CtfFlagState* ctfFlag = CtfFlagByName(name))
     {
-
         CtfKillFlagObject(*ctfFlag);
         return 0;
     }
     g_killedObjectNames.insert(l);
-
     if (!g_sysDamageOldDbg)
     {
         const int ci = CriticalSystemByName(l);
         if (ci >= 0)
         {
-
             const int att = g_sysPtsOldDbg ? ((g_criticalSystems[(size_t)ci].team == 1) ? 2 : 1) : 0;
             KillCriticalSystem((size_t)ci, att, "KillObject");
             checkpointf("M525 KillObject(\"%s\") - registered critical system killed through the system path", name);
@@ -169,7 +164,6 @@ static int Lua_KillObject(lua_State* L)
     if (g_placedForScripts != nullptr)
     {
         std::vector<PlacedInstance>& pl = const_cast<std::vector<PlacedInstance>&>(*g_placedForScripts);
-
         if (!g_shieldKillOldDbg)
             for (size_t i = 0; i < pl.size(); ++i)
                 if (strcasecmp(pl[i].instName.c_str(), name) == 0 && SpaceBuildingDamageHit(i, 1.0e9f, 0, "KillObject", true))
@@ -182,18 +176,22 @@ static int Lua_KillObject(lua_State* L)
             if (strcasecmp(pl[i].instName.c_str(), name) == 0)
             {
                 ++killMatches;
-
                 pl[i].modelIndex = MODEL_LOAD_FAILED;
                 g_rscWorld.SetObjectCollision((int32_t)i, false);
             }
-
         KillPlacedVehicleObject(name);
+        for (size_t si = 0; si < g_stations.size(); ++si)
+            if (g_stations[si].alive && strcasecmp(g_stations[si].name.c_str(), name) == 0)
+            {
+                DestroyStation(si, pl, "KillObject");
+                checkpointf("CAMPOBJ1 KillObject(\"%s\") - powerup station destroyed through its own path", name);
+                break;
+            }
         checkpointf("M525 KillObject(\"%s\"): %u placed object(s) removed", name, killMatches);
     }
     checkpointf("M525 KillObject(\"%s\")", name);
     return 0;
 }
-
 static int Lua_DeleteEntity(lua_State* L)
 {
     const char* name = lua_isstring(L, 1) ? lua_tostring(L, 1) : nullptr;
@@ -215,7 +213,6 @@ static int Lua_DeleteEntity(lua_State* L)
     checkpointf("CAMPANIM DeleteEntity(\"%s\"): %u placed object(s) removed", name, n);
     return 0;
 }
-
 static void ScriptSetPostTeam(const std::string& lowerName, int team);
 static float g_mapNorthRad = 0.0f; static bool g_mapNorthSmall = false;
 static int Lua_SetMapNorthAngle(lua_State* L)
@@ -238,7 +235,6 @@ static int Lua_SetObjectTeam(lua_State* L)
     checkpointf("M530 SetObjectTeam(\"%s\", %d)", name, team);
     return 0;
 }
-
 static int Lua_SetAIDamageThreshold(lua_State* L)
 {
     const char* name = (lua_gettop(L) >= 2) ? lua_tostring(L, 1) : nullptr;
@@ -248,7 +244,6 @@ static int Lua_SetAIDamageThreshold(lua_State* L)
     checkpointf("AIDMGFLOOR SetAIDamageThreshold(\"%s\", %.2f)", name, g_aiDamageThreshold[l]);
     return 0;
 }
-
 static int Lua_BroadcastVoiceOver(lua_State* L)
 {
     const char* name = (lua_gettop(L) >= 1) ? lua_tostring(L, 1) : nullptr;
@@ -260,9 +255,7 @@ static int Lua_BroadcastVoiceOver(lua_State* L)
     if (hear) RequestVoiceOver(name);
     return 0;
 }
-
 static int Lua_GetObjectHealth(lua_State* L) { (void)L; lua_pushnumber(L, 100.0); return 1; }
-
 static int Lua_RemoveRegion(lua_State* L)
 {
     const char* name = (lua_gettop(L) >= 1) ? lua_tostring(L, 1) : nullptr;
@@ -334,14 +327,11 @@ static int AudioThreadMain(SceSize  , void*  )
         return 0;
     }
     sceAudioOutSetConfig(port, -1, -1, (SceAudioOutMode)-1);
-
     static int16_t mixBufs[2][AUDIO_OUT_GRAIN * 2]; static int s_mixCur = 0;
     static int s_dblOld = -1;
     if (s_dblOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_dblOld = strstr(ab, "audiodblold") ? 1 : 0; }
     int16_t* mixBuf = mixBufs[0];
-
     static int32_t mixAccum[AUDIO_OUT_GRAIN * 2];
-
     static const float MIX_HEADROOM = 0.6f;
     while (g_audioThreadRunning)
     {
@@ -351,12 +341,10 @@ static int AudioThreadMain(SceSize  , void*  )
         {
             if (!g_voices[v].active) continue;
             const LoadedSoundClip& clip = g_soundClips[(size_t)g_voices[v].clipIndex];
-
             for (int i = 0; i < AUDIO_OUT_GRAIN; ++i)
             {
                 const size_t idx = (size_t)g_voices[v].posF;
                 if (idx >= clip.pcm.size()) { g_voices[v].active = false; break; }
-
                 const float fr = g_voices[v].posF - (float)idx;
                 const float smp = (fr > 0.0f && idx + 1 < clip.pcm.size()) ? (float)clip.pcm[idx] + ((float)clip.pcm[idx + 1] - (float)clip.pcm[idx]) * fr : (float)clip.pcm[idx];
                 const int32_t s = (int32_t)(smp * g_voices[v].volume * MIX_HEADROOM);
@@ -365,7 +353,6 @@ static int AudioThreadMain(SceSize  , void*  )
                 g_voices[v].posF += g_voices[v].rate;
             }
         }
-
         if (g_ambience.valid)
         {
             const size_t capacityFrames = g_ambience.ring.size() / 2;
@@ -379,7 +366,6 @@ static int AudioThreadMain(SceSize  , void*  )
                 g_ambience.ringFilled--;
             }
         }
-
         if (g_music.valid)
         {
             const size_t capacityFrames = g_music.ring.size() / 2;
@@ -433,9 +419,7 @@ static void LoadRealSoundClips()
             COMMON_BNK_PATH.c_str());
         return;
     }
-
     std::unordered_set<LibSWBF2::FNVHash> loadFilter;
-
     auto fireClipWanted = [](const std::string& weapon) {
         if (g_weaponTable.empty()) return g_fireSoundGenOnly.count(weapon) == 0;
         for (const WeaponStats& ws : g_weaponTable) if (ws.name == weapon) return true;
@@ -453,7 +437,6 @@ static void LoadRealSoundClips()
         const EngineDef& e = kEngineDefs[ei];
         for (int li = 0; li < e.layerCount; ++li)
             loadFilter.insert(LibSWBF2::FNV::Hash(String(e.layers[li].sample)));
-
         for (int ci = 0; ci < VEH_CUE_COUNT; ++ci)
             if (e.cues[ci].sample) loadFilter.insert(LibSWBF2::FNV::Hash(String(e.cues[ci].sample)));
         for (int bi = 0; bi < e.boostCount; ++bi)
@@ -475,7 +458,6 @@ static void LoadRealSoundClips()
                 if (ExpLayerDecoded(kExpLayers[li]))
                     for (int si = kExpLayers[li].first; si < kExpLayers[li].first + kExpLayers[li].count; ++si)
                         loadFilter.insert(LibSWBF2::FNV::Hash(String(kExpSamples[si].name)));
-
     std::vector<std::string> footstepNames;
     for (int a = 0; a < FOOTSTEP_ARCHETYPE_COUNT; ++a)
         for (int s = 0; s < SURFACE_COUNT; ++s)
@@ -490,7 +472,6 @@ static void LoadRealSoundClips()
                         footstepNames.push_back(name);
                     }
     for (const std::string& n : footstepNames) loadFilter.insert(LibSWBF2::FNV::Hash(String(n.c_str())));
-
     for (int t = 1; t <= 2; ++t)
     {
         for (const char* n : g_hurtVoiceByTeam[t].clips) loadFilter.insert(LibSWBF2::FNV::Hash(String(n)));
@@ -499,12 +480,10 @@ static void LoadRealSoundClips()
     std::vector<const char*> classPain;
     CollectClassPainSamples(classPain);
     for (const char* n : classPain) loadFilter.insert(LibSWBF2::FNV::Hash(String(n)));
-
     for (const char* n : { "ltsaberswing01", "ltsaberswing02", "ltsaberswing03", "ltsaberswing04", "ltsaberswing05", "ltsaberswing06",
                            "ltsaberswingdbl01", "saber_double", "saber_triple", "saber_deflect01", "saber_deflect02", "saber_deflect03", "saber_throw",
                            "saberon", "saberoff", "saber_idle02" })
         loadFilter.insert(LibSWBF2::FNV::Hash(String(n)));
-
     if (g_soundUiOnly) loadFilter.clear();
     for (const UiSfxData& sfx : g_uiSfxTable)
         for (const char* n : sfx.clips) loadFilter.insert(LibSWBF2::FNV::Hash(String(n)));
@@ -527,14 +506,12 @@ static void LoadRealSoundClips()
 
     auto decodeByName = [&](const char* name) -> int
     {
-
         if (!g_soundClipDedupeOldDbg)
         {
             const auto known = g_soundClipIndexByName.find(name);
             if (known != g_soundClipIndexByName.end()) { ++g_clipDupRequests; return known->second; }
         }
         const String nm(name);
-
         const Sound* found = soundLvl->GetSound(nm);
         if (found == nullptr)
         {
@@ -571,7 +548,6 @@ static void LoadRealSoundClips()
 
     for (const auto& kv : g_realFireClipByWeapon) if (fireClipWanted(kv.first)) decodeByName(kv.second.c_str());
     for (const auto& kv : g_realReloadClipByWeapon) decodeByName(kv.second.c_str());
-
     {
         const int buffClip = decodeByName("com_buff_fire");
         const int poisonClip = decodeByName("buff_poison_fire");
@@ -586,7 +562,6 @@ static void LoadRealSoundClips()
     }
     for (const char* n : g_realThrowClips) decodeByName(n);
     {
-
         int got = 0, want = 0;
         for (const char* n : { "ltsaberswing01", "ltsaberswing02", "ltsaberswing03", "ltsaberswing04", "ltsaberswing05", "ltsaberswing06",
                                "ltsaberswingdbl01", "saber_double", "saber_triple", "saber_deflect01", "saber_deflect02", "saber_deflect03", "saber_throw",
@@ -601,7 +576,6 @@ static void LoadRealSoundClips()
                            "droid_fx7_chatter_01", "droid_fx7_chatter_02", "droid_fx7_chatter_03", "droid_fx7_chatter_04", "crt_medicalDroid04" })
         decodeByName(n);
     checkpointf("M432 vehicle death sound: exp_sub01=%d exp_sub06=%d", decodeByName("exp_sub01"), decodeByName("exp_sub06"));
-
     {
         int got = 0, want = 0;
         for (const auto& s : kVehicleHurtSamples) { ++want; if (decodeByName(s.name) >= 0) ++got; }
@@ -613,7 +587,6 @@ static void LoadRealSoundClips()
         (g_ordHumClip[0][0] >= 0) ? (float)g_soundClips[(size_t)g_ordHumClip[0][0]].pcm.size() / (float)g_soundClips[(size_t)g_ordHumClip[0][0]].sampleRate : 0.0f);
     for (const char* n : { "exp_sub02", "exp_sub03", "exp_sub05" }) decodeByName(n);
     {
-
         std::string engLog;
         for (int ei = 0; ei < kEngineDefCount; ++ei)
         {
@@ -625,7 +598,6 @@ static void LoadRealSoundClips()
             const char* kn[VEH_CUE_COUNT] = { "takeoff", "land", "turnon", "turningoff", "turnoff", "trick", "flip", "collision" };
             for (int ci = 0; ci < VEH_CUE_COUNT; ++ci)
             {
-
                 const EngineCue& cu = e.cues[ci];
                 engLog += std::string(" ") + kn[ci] + "=" +
                           (cu.sample ? (cu.sample + std::string(":") + std::to_string(decodeByName(cu.sample)) +
@@ -654,16 +626,13 @@ static void LoadRealSoundClips()
                         { g_expSampleClip[si] = decodeByName(kExpSamples[si].name); ++n; if (g_expSampleClip[si] >= 0) ++got; }
         checkpointf("M463 explosion sounds: %d of %d samples decoded", got, n);
     }
-
     for (const std::string& n : footstepNames) decodeByName(n.c_str());
-
     for (int t = 1; t <= 2; ++t)
     {
         for (const char* n : g_hurtVoiceByTeam[t].clips) decodeByName(n);
         for (const char* n : g_deathVoiceByTeam[t].clips) decodeByName(n);
     }
     for (const char* n : classPain) decodeByName(n);
-
     for (const UiSfxData& sfx : g_uiSfxTable)
         for (const char* n : sfx.clips) decodeByName(n);
 
@@ -755,3 +724,4 @@ static void ResolvePickupSoundClipsForAllWeapons()
         checkpointf("M469/M470 droid Powerupsound + chatter samples resolved: %d of 13", found);
     }
 }
+

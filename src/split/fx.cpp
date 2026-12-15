@@ -1,4 +1,3 @@
-
 #include "split/port_state.h"
 #include "split/fx.h"
 
@@ -97,14 +96,12 @@ void LoadConsoleEffects()
             fclose(f);
         }
         if (t.empty()) { checkpointf("CONSOLE FX %s: no ModTools source - keeping the PC effect", name); continue; }
-
         for (size_t q = t.find("Texture(\""); q != std::string::npos; q = t.find("Texture(\"", q + 1))
         {
             const size_t a0 = q + 9, a1 = t.find('"', a0);
             if (a1 == std::string::npos) break;
             const std::string tex = t.substr(a0, a1 - a0);
             if (tex.empty() || g_lvlTexPixels.count(tex)) continue;
-
             FILE* f = fopen((dir + tex + ".tga").c_str(), "rb");
             if (f == nullptr) { checkpointf("CONSOLE FX %s: texture %s.tga not in ModTools", name, tex.c_str()); continue; }
             uint8_t h[18] = {};

@@ -39,30 +39,30 @@ struct UiScreenState
 };
 
 static std::vector<UiScreenState> g_uiStack;
-
 static std::string g_shotRequest;
-
 static bool ProofShotsOn()
 {
     static int s = -1;
     if (s < 0) { s = 0; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { char b[8] = {}; s = fread(b, 1, sizeof(b), f) > 0 ? 1 : 0; fclose(f); } }
     return s == 1;
 }
-
 static bool g_camInsideBody = false;
 static bool g_gpuabOn = false;
 static uint32_t g_gpuGroupN[4] = { 0, 0, 0, 0 };
 int g_dbgSkip = 0;
-
 static bool g_showFps = false;
-
 static bool g_optRetailMenus = false;
 static int g_resabShift = 0;
-
 static float g_lodScale = 1.0f;
-
 static bool g_farVisOldDbg = false;
 static bool g_farVisCensus = false;
+static bool g_farUnitsDbg = false;
+static bool g_farUnitsOld = false;
+static size_t g_farAtPlaced = SIZE_MAX;
+static uint32_t g_farUnitsLowdVerts = 0;
+bool g_poseDump = false;
+bool g_vehPoseOldDbg = false;
+bool g_animLodOldDbg = false;
 int g_waterDbg = 0;
 static bool g_waterDrawOn = true;
 
@@ -80,19 +80,15 @@ static int g_dynResBackoff = 0;
 static bool g_dynResOn = true;
 static float g_dynResPinned = -1.0f;
 static std::string g_shotRequestPreHud;
-
 static bool  g_autoWalk = false;
 static float g_autoWalkX = 0.0f, g_autoWalkZ = 0.0f;
 static float g_autoWalkFrom = 0.0f;
-
 static void SaveScreenshotTGA(const std::string& name)
 {
-
     GLint boundFbo = -1;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &boundFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     std::vector<uint8_t> px((size_t)SCREEN_W * SCREEN_H * 4);
-
     glReadPixels(0, 0, SCREEN_W, SCREEN_H, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
     uint64_t firstSum = 0; unsigned firstN = 0;
     for (int y = 0; y < SCREEN_H; y += 16)
@@ -119,12 +115,10 @@ static void SaveScreenshotTGA(const std::string& name)
         fwrite(row.data(), 1, row.size(), f);
     }
     fclose(f);
-
     checkpointf("M452 screenshot saved: %s (mean luma %.1f [first read %.1f], lit %u.%u%% of %u samples, fbo %d -> 0)",
                 path.c_str(), lumaN ? (double)lumaSum / (double)lumaN : 0.0, firstN ? (double)firstSum / (double)firstN : 0.0,
                 lumaN ? (lit * 100u) / lumaN : 0u, lumaN ? ((lit * 1000u) / lumaN) % 10u : 0u, lumaN, (int)boundFbo);
 }
-
 enum UiAction
 {
     UI_ACT_NONE = 0,
@@ -182,7 +176,8 @@ enum UiSoundEvent
     UI_SFX_ERROR,
 };
 static void PlayUiSoundEffect(UiSoundEvent event);
-
+static bool g_uiSndDbg = false;
+static bool g_menuSndOld = false;
 static int g_uiPendingRow = -1;
 static int g_uiPendingDir = 1;
 static int g_uiOptMode = 0;
@@ -192,13 +187,9 @@ static bool g_autoJumpHold = false;
 static bool g_autoBlock = false;
 static bool g_animTraceOn = false;
 static bool g_dekaTraceOn = false;
-
 static bool g_heroAnimTraceOn = false;
-
 static float g_heroTorsoTwistDeg = 0.0f;
-
 static CRCChecksum g_comboClipCrc = 0;
-
 static bool ComboAnimClockOldToken()
 {
     static int s_read = -1;
@@ -210,7 +201,6 @@ static bool ComboAnimClockOldToken()
     }
     return s_read == 1;
 }
-
 static bool ComboRawSampleOldToken()
 {
     static int s_read = -1;
@@ -224,16 +214,13 @@ static bool ComboRawSampleOldToken()
 }
 static bool g_dekaRollOldDbg = false;
 static bool g_jetTraceOn = false;
-
+static bool g_jetClipDbg = false;
 static bool g_jetHoverOldDbg = false;
 static bool g_jetHoverOabDbg = false;
-
 static bool g_jetHoverOldArm = false;
 static bool JetHoverOldRule() { return g_jetHoverOldDbg || (g_jetHoverOabDbg && g_jetHoverOldArm); }
 static bool g_jetHoverRan = false;
-
 static bool g_jetFuelOldDbg = false;
-
 static constexpr float kDekaTableClipRate = 2.0f;
 static float DekaTableClipRate(CRCChecksum a);
 static bool DekaTraceOnce(uint64_t key)
@@ -242,38 +229,37 @@ static bool DekaTraceOnce(uint64_t key)
     if (seen.size() >= 48) return false;
     return seen.insert(key).second;
 }
-
 static int g_uiChosenUnitClass = -1;
+static bool g_spawnSelOldDbg = false;
 
 static std::vector<std::string> g_uiUnitRoster;
 static std::vector<int> g_uiPostRows;
 
 static void UiOpenUnitSelect(int playerTeam);
 static void UiOpenFactionSelect();
-
 static void UiOpenPauseMenu();
 struct UiScreenState; static void UiRefreshPostScreen(UiScreenState& scr);
 static void UiOpenPostSelect(int playerTeam);
-
 static int UiUnlockCostOf(const std::string& cls);
 static bool UiUnitClassLocked(const std::string& cls);
 static int UiUnitClassLockedPointsLeft(const std::string& cls);
 static int UiPlayerPoints();
 static int g_unlockRefusals = 0;
-
 static bool g_unlockOffDbg = getenv("SWBF2_NOLOCK") != nullptr;
-
 static bool g_selPauseOldDbg = false;
 static bool g_pauseBlankOldDbg = false;
+static bool g_rdMenuDbg = false;
+static bool g_menuTextDbg = false;
+static bool g_menuTextOldDbg = false;
+static bool g_shellNoMovieDbg = false;
+static bool g_playerGunDbg = false;
+static bool g_noPlayerWeaponDbg = false;
 static int g_uiPendingAction = UI_ACT_NONE;
-
 static uint32_t g_uiSwallowButtons = 0;
-
 static float g_uiOpenAnimSec = 0.0f;
 static bool g_uiConsumedInputThisFrame = false;
 
 static bool UiIsActive() { return !g_uiStack.empty(); }
-
 static bool g_autoPressEnabled = true;
 static uint64_t g_spkAIUnitsUs = 0, g_spkOrdUs = 0, g_spkVehUs = 0;
 static uint64_t g_aiDrvStageUs[6] = {};
@@ -281,13 +267,10 @@ static bool g_aiVehicleLod = true;
 static uint64_t g_aiDrvUs[3] = { 0, 0, 0 }; static uint32_t g_aiDrvN = 0;
 static uint64_t g_aiuVehUsWindow = 0;
 static uint64_t g_aiuWorstUs = 0, g_aiuNavUs = 0, g_aiuVehUs = 0; static size_t g_aiuWorstUnit = 0; static uint32_t g_aiuNavCalls = 0;
-
 static int g_uiChosenPost = -1;
-
 static bool UiSpawnFlowActive()
 {
     if (g_uiStack.empty()) return false;
-
     for (size_t i = g_uiStack.size(); i-- > 0; )
     {
         const UiScreenId id = g_uiStack[i].id;
@@ -297,15 +280,12 @@ static bool UiSpawnFlowActive()
     }
     return false;
 }
-
 static bool UiMapProject(float wx, float wz, float cx, float cy, float radius, float& sx, float& sy);
-
 bool UiPausesGame()
 {
     return !g_uiStack.empty() && g_uiStack.back().pausesGame;
 }
 static UiScreenState* UiTop() { return g_uiStack.empty() ? nullptr : &g_uiStack.back(); }
-
 static bool  g_pauseAllOldDbg = false;
 static bool  g_pauseAllHoldPress = false;
 static float g_pauseAllGyroDbg = 0.0f;
@@ -351,11 +331,9 @@ static void UiHandleInput(uint32_t buttons, uint32_t prevButtons)
 
     const uint32_t pressed = buttons & ~prevButtons;
     if (scr->id == UI_SCREEN_MISSIONEND) return;
-
     if (!g_selPauseOldDbg && (pressed & SCE_CTRL_START)
         && (scr->id == UI_SCREEN_FACTION || scr->id == UI_SCREEN_POST || scr->id == UI_SCREEN_UNIT))
     {
-
         const int sid = (int)scr->id;
         const std::string stitle = scr->title;
         g_uiSwallowButtons |= SCE_CTRL_START;
@@ -417,7 +395,6 @@ static void UiHandleInput(uint32_t buttons, uint32_t prevButtons)
         }
     }
     if (scr->id == UI_SCREEN_FACTION && (pressed & SCE_CTRL_CIRCLE)) return;
-
     if (scr->id == UI_SCREEN_OPTIONS && !scr->rows.empty() && (pressed & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT))
         && scr->rows[(size_t)scr->cursor].adjust)
     {
@@ -427,7 +404,6 @@ static void UiHandleInput(uint32_t buttons, uint32_t prevButtons)
         g_uiPendingDir = (pressed & SCE_CTRL_LEFT) ? -1 : 1;
         return;
     }
-
     if ((pressed & SCE_CTRL_UP) && !scr->rows.empty())
     {
         UiMoveCursor(*scr, -1);
@@ -449,7 +425,6 @@ static void UiHandleInput(uint32_t buttons, uint32_t prevButtons)
     {
         if (!scr->rows.empty() && scr->rows[(size_t)scr->cursor].selectable)
         {
-
             if (scr->id == UI_SCREEN_UNIT && (size_t)scr->cursor < g_uiUnitRoster.size()
                 && UiUnitClassLocked(g_uiUnitRoster[(size_t)scr->cursor]))
             {
@@ -473,3 +448,4 @@ static void UiHandleInput(uint32_t buttons, uint32_t prevButtons)
         }
     }
 }
+

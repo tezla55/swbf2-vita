@@ -1,14 +1,11 @@
 #include <map>
-
 #include "port_state.h"
 bool g_beamCreditOld = false;
 #include "chatter.h"
 uint32_t g_teamHits[4] = {}; double g_teamDmg[4] = {}; std::map<std::string, uint32_t> g_hitsOnClass;
 
 std::string g_playerClassName;
-
 std::string g_playerLoadoutClass = "rep_inf_ep2_rifleman";
-
 std::string AutotestForcedPlayerClass()
 {
     static bool s_read = false;
@@ -20,7 +17,14 @@ std::string AutotestForcedPlayerClass()
         if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r"))
         { const size_t n = fread(b, 1, sizeof(b) - 1, f); s_script.assign(b, n); fclose(f); }
     }
-
+    if (s_script.find("meleeradcls=") != std::string::npos)
+    {
+        const size_t p = s_script.find("meleeradcls=") + 12;
+        size_t e = p;
+        while (e < s_script.size() && (isalnum((unsigned char)s_script[e]) || s_script[e] == '_')) ++e;
+        const std::string cls = s_script.substr(p, e - p);
+        if (!cls.empty()) return cls;
+    }
     if (s_script.find("animtrace=") != std::string::npos)
     {
         const size_t p = s_script.find("animtrace=") + 10;
@@ -29,7 +33,6 @@ std::string AutotestForcedPlayerClass()
         const std::string cls = s_script.substr(p, e - p);
         if (!cls.empty()) return cls;
     }
-
     if (s_script.find("staminarun=") != std::string::npos)
     {
         const size_t p = s_script.find("staminarun=") + 11;
@@ -54,7 +57,6 @@ std::string AutotestForcedPlayerClass()
         const std::string cls = s_script.substr(p, e - p);
         if (!cls.empty()) return cls;
     }
-
     if (s_script.find("heroff=") != std::string::npos)
     {
         const size_t p = s_script.find("heroff=") + 7;
@@ -63,7 +65,6 @@ std::string AutotestForcedPlayerClass()
         const std::string cls = s_script.substr(p, e - p);
         if (!cls.empty()) return cls;
     }
-
     if (s_script.find("gcbcol=") != std::string::npos)
     {
         const size_t p = s_script.find("gcbcol=") + 7;
@@ -72,7 +73,6 @@ std::string AutotestForcedPlayerClass()
         const std::string cls = s_script.substr(p, e - p);
         if (!cls.empty()) return cls;
     }
-
     if (s_script.find("herosprint=") != std::string::npos)
     {
         const size_t p = s_script.find("herosprint=") + 11;
@@ -81,7 +81,6 @@ std::string AutotestForcedPlayerClass()
         const std::string cls = s_script.substr(p, e - p);
         if (!cls.empty()) return cls;
     }
-
     if (s_script.find("guidedtest") != std::string::npos) return "all_hero_chewbacca";
     if (s_script.find("guidedsteer") != std::string::npos) return "all_hero_chewbacca";
     if (s_script.find("offhandraw=") != std::string::npos)
@@ -106,7 +105,6 @@ std::string AutotestForcedPlayerClass()
         const std::string cls = s_script.substr(p, e - p);
         if (!cls.empty()) return cls;
     }
-
     if (s_script.find("playerhp=") != std::string::npos)
     {
         const size_t p = s_script.find("playerhp=") + 9;
@@ -182,7 +180,6 @@ bool TryChatter(const std::string& speakerCls, const Vector3& at, const char* ev
     if (s_logN < 40) { ++s_logN; checkpointf("M491 chatter %s: \"%s\" says %s (target VOUnitType %d) gain %.2f at %.0f m", event, speakerCls.c_str(), pick->cue.c_str(), ctx.targetVoType, gain, d); }
     return true;
 }
-
 void UpdateBattleChatter(float dt, const std::vector<PlacedInstance>& placedRef)
 {
     g_chatterClock += dt;
@@ -216,12 +213,10 @@ void UpdateBattleChatter(float dt, const std::vector<PlacedInstance>& placedRef)
         }
     }
 }
-
 static void ChatterOnDeath(size_t victimAi, const std::vector<PlacedInstance>& placedRef)
 {
     if (victimAi >= g_aiUnits.size() || g_aiUnits[victimAi].placedIndex >= placedRef.size()) return;
     const PlacedInstance& vp = placedRef[g_aiUnits[victimAi].placedIndex];
-
     if (g_damageByPlayer && IsHostile(g_playerTeamForScripts, vp.team))
     {
         ++g_playerChatterStreak;
@@ -263,6 +258,17 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
     AIUnitState& au = g_aiUnits[aiUnitIndex];
     if (au.placedIndex >= placedRef.size()) return;
     if (placedRef[au.placedIndex].team < 0) return;
+    if (g_damageByPlayer || g_damageByAi >= 0)
+    {
+        au.agentHitBy = g_damageByPlayer ? -1 : g_damageByAi;
+        au.agentHitT = g_aiClock;
+        if (g_damageByPlayer) { au.agentHitX = g_listenerPos.m_X; au.agentHitZ = g_listenerPos.m_Z; }
+        else if ((size_t)g_damageByAi < g_aiUnits.size() && g_aiUnits[(size_t)g_damageByAi].placedIndex < placedRef.size())
+        {
+            const PlacedInstance& ap = placedRef[g_aiUnits[(size_t)g_damageByAi].placedIndex];
+            au.agentHitX = ap.position.m_X; au.agentHitZ = ap.position.m_Z;
+        }
+    }
     if (placedRef[au.placedIndex].unitClass.find("wampa") != std::string::npos)
     {
         static std::map<std::string, std::pair<int, float>> s_tot; static float s_next = 60.0f;
@@ -275,7 +281,6 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
     }
     {
         const bool byPlayer = g_damageByPlayer || (g_damageSource != nullptr && strncmp(g_damageSource, "player", 6) == 0);
-
         if (byPlayer && (int)aiUnitIndex != g_playerChatterTarget)
         {
             g_playerChatterTarget = (int)aiUnitIndex;
@@ -286,7 +291,6 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
         AiOnDamagedByPlayer(aiUnitIndex, placedRef);
     else if (!(g_fightOff & 64) && g_damageByAi >= 0 && (size_t)g_damageByAi < g_aiUnits.size() && (size_t)g_damageByAi != aiUnitIndex && !au.haveCachedTarget && au.vehicle < 0)
     {
-
         const AIUnitState& at = g_aiUnits[(size_t)g_damageByAi];
         if (at.placedIndex < placedRef.size())
         {
@@ -297,13 +301,10 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
             { au.noiseSec = 10.0f; au.noiseX = ap.position.m_X; au.noiseZ = ap.position.m_Z; au.noiseStop = 15.0f; au.lookSec = 0.0f; ++au.noiseSerial; }
         }
     }
-
     if (au.defenseBuffTimer > 0.0f) damage *= au.defenseBuffMult;
-
     if (g_damageByPlayer) damage *= g_playerOffenseMult;
     else if (g_damageByAi >= 0 && (size_t)g_damageByAi < g_aiUnits.size() && g_aiUnits[(size_t)g_damageByAi].offenseBuffTimer > 0.0f)
         damage *= g_aiUnits[(size_t)g_damageByAi].offenseBuffMult;
-
     if (au.shieldRaised && au.shieldPool > 0.0f)
     {
         const float absorbed = (damage < au.shieldPool) ? damage : au.shieldPool;
@@ -312,9 +313,7 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
         if (au.shieldPool <= 0.0f) { au.shieldPool = 0.0f; au.shieldRaised = false; }
         if (damage <= 0.0f) return;
     }
-
     if (au.life != AI_LIFE_ALIVE) return;
-
     if (g_heroFfDbg)
     {
         int atkTeam = -1;
@@ -339,7 +338,7 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
     }
     au.advanceSec = 0.0f;
     if (g_damageByAi >= 0 && (size_t)g_damageByAi < g_aiUnits.size())
-    { const int at = g_aiUnits[(size_t)g_damageByAi].homeTeam; if (at >= 1 && at <= 3) { ++g_teamHits[at]; g_teamDmg[at] += damage; }
+    { const int at = g_aiUnits[(size_t)g_damageByAi].homeTeam; if (at >= 1 && at <= 3) { ++g_teamHits[at]; g_teamDmg[at] += damage; } 
       if (au.placedIndex < placedRef.size()) ++g_hitsOnClass[placedRef[au.placedIndex].unitClass]; }
     au.health -= damage;
     checkpointf("MILESTONE 71 - AI unit took %.1f real damage - health %.1f/%.1f",
@@ -360,14 +359,12 @@ void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedIns
     }
     else
     {
-
         const int team = placedRef[au.placedIndex].team;
         if (team >= 1)
         {
             const Vector3& pos = placedRef[au.placedIndex].position;
             const float dx = pos.m_X - g_playerBlastPos.m_X, dz = pos.m_Z - g_playerBlastPos.m_Z;
             const float dist = sqrtf(dx * dx + dz * dz);
-
             const float kMinDist = 10.0f, kMaxDist = 50.0f, kRollOff = 3.0f;
             if (dist < kMaxDist)
             {
@@ -385,7 +382,6 @@ bool FireRayHitAIUnit(const Vector3& origin, const Vector3& dir, float maxRange,
     outHitDist = maxRange;
     bool hitAnything = false;
     const float HIT_RADIUS = 0.4f;
-
     const float HIT_TOP_Y = 1.85f;
 
     const float DROIDEKA_HIT_RADIUS = 1.14f;
@@ -405,7 +401,6 @@ bool FireRayHitAIUnit(const Vector3& origin, const Vector3& dir, float maxRange,
 
         const float unitRadius = pi.isDroideka ? DROIDEKA_HIT_RADIUS : HIT_RADIUS;
         const float unitBottomY = pi.isDroideka ? DROIDEKA_HIT_BOTTOM_Y : 0.0f;
-
         const float crouchDrop = (!pi.isDroideka && au.currentPose == AIPOSE_CROUCH) ? 0.3f : 0.0f;
         const float unitTopY = (pi.isDroideka ? DROIDEKA_HIT_TOP_Y : HIT_TOP_Y) - crouchDrop;
         float ox = origin.m_X - pi.position.m_X, oz = origin.m_Z - pi.position.m_Z;
@@ -439,7 +434,6 @@ bool FireRayHitPlayer(const Vector3& origin, const Vector3& dir, float maxRange,
 {
     if (g_playerVehicle >= 0) return false;
     const float HIT_RADIUS = 0.4f;
-
     const float HIT_TOP_Y = 1.85f;
 
     float ox = origin.m_X - playerPos.m_X, oz = origin.m_Z - playerPos.m_Z;
@@ -469,7 +463,6 @@ std::vector<std::array<float, 8>> g_boltImpactLights;
 std::vector<ActiveTracer> g_activeTracers;
 std::vector<MuzzleFlashDraw> g_flashDraws;
 float g_playerFlashEnd = -1.0f; Vector3 g_playerFlashDir(0.0f, 0.0f, 1.0f);
-
 float g_flashClock = 0.0f;
 void QueueMuzzleFlash(const WeaponStats& w, float flashEnd, const Vector3& tip, const Vector3& dir)
 {
@@ -482,7 +475,6 @@ void QueueMuzzleFlash(const WeaponStats& w, float flashEnd, const Vector3& tip, 
 }
 
 bool g_aibeamDbg = false;
-
 bool g_beamOneShotDbg = false;
 
 std::vector<ActiveBeam> g_beams;
@@ -529,7 +521,6 @@ static void ApplyBeamDamageFrame(ActiveBeam& bm, float step, std::vector<PlacedI
     }
     else if (bm.hitPlaced != SIZE_MAX)
     {
-
         if (g_laatBallDbg && byP && bm.logs == 0 && bm.hitPlaced < placedRef.size())
         {
             ++bm.logs;
@@ -537,7 +528,6 @@ static void ApplyBeamDamageFrame(ActiveBeam& bm, float step, std::vector<PlacedI
             checkpointf("LAATBALL beam \"%s\": first frame hits placed #%d \"%s\" (%s) at %.1f m | vehicle %d | dmg/frame %.0f x bldg %.2f",
                         bm.weapon, (int)bm.hitPlaced, hpi.instName.c_str(), hpi.worldClass.c_str(), bm.range, bm.hitVehicle, dmg, bm.buildingScale);
         }
-
         bool beamConsumed = false;
         if (!g_laatBallOldDbg)
         {
@@ -555,7 +545,6 @@ static void ApplyBeamDamageFrame(ActiveBeam& bm, float step, std::vector<PlacedI
             {
                 if (byP) PlayerHitMarker(g_vehicles[(size_t)bm.hitVehicle].team, false);
                 const float before = g_vehicles[(size_t)bm.hitVehicle].hitPoints;
-
                 g_vehicleShooter = byP ? -1 : (g_beamCreditOld ? -2 : bm.ownerAi);
                 ApplyDamageToVehicle((size_t)bm.hitVehicle, dmg * bm.vehicleScale, placedRef, bm.weapon);
                 g_vehicleShooter = -2;
@@ -572,7 +561,6 @@ static void ApplyBeamDamageFrame(ActiveBeam& bm, float step, std::vector<PlacedI
         if (!beamConsumed && !g_laatBallOldDbg
             && SpaceBuildingDamageHit(bm.hitPlaced, dmg * bm.buildingScale, bm.ownerTeam, bm.weapon, byP))
         {
-
             if (byP) PlayerHitMarker(0, false);
             bm.dealt += dmg * bm.buildingScale; ++bm.hits;
             if (g_laatBallDbg && byP && bm.hits == 1 && bm.hitPlaced < placedRef.size())
@@ -580,7 +568,6 @@ static void ApplyBeamDamageFrame(ActiveBeam& bm, float step, std::vector<PlacedI
                             placedRef[bm.hitPlaced].instName.c_str(), dmg, bm.buildingScale);
         }
     }
-
     if (!byP && g_playerAliveForAI && g_playerBlastPosValid && g_playerTeamForScripts >= 1 && IsHostile(bm.ownerTeam, g_playerTeamForScripts))
     {
         float pbd = bm.range; bool pHead = false;
@@ -604,7 +591,6 @@ void AdvanceActiveTracers(float deltaSec, std::vector<PlacedInstance>& placedRef
         ActiveBeam& bm = g_beams[bi];
         if (!UiPausesGame())
         {
-
             ApplyBeamDamageFrame(bm, fminf(deltaSec, fmaxf(0.0f, bm.life - bm.age)), placedRef);
             bm.age += deltaSec;
         }
@@ -626,11 +612,9 @@ void AdvanceActiveTracers(float deltaSec, std::vector<PlacedInstance>& placedRef
         const float travelTime = tr.totalDist / vel;
         if (tr.elapsed >= travelTime && !tr.impactDone)
         {
-
             if (!tr.impactFx.empty() && !tr.isRocket)
                 SpawnEffect(tr.impactFx, Vector3(tr.origin.m_X + tr.dir.m_X * tr.totalDist, tr.origin.m_Y + tr.dir.m_Y * tr.totalDist,
                                                  tr.origin.m_Z + tr.dir.m_Z * tr.totalDist),  16);
-
             if (tr.impactSnd >= 0 && !tr.isRocket && g_listenerValid)
             {
                 const float ix = tr.origin.m_X + tr.dir.m_X * tr.totalDist - g_listenerPos.m_X, iy = tr.origin.m_Y + tr.dir.m_Y * tr.totalDist - g_listenerPos.m_Y,
@@ -640,7 +624,6 @@ void AdvanceActiveTracers(float deltaSec, std::vector<PlacedInstance>& placedRef
                 const bool impPlayed = PlayExplosionSound(tr.impactSnd, impD);
                 if (impPlayed) ++s_impPlayed;
                 if ((s_impN & (s_impN - 1)) == 0 && s_impN >= 64) checkpointf("SOUNDPASS bolt impacts: %u, sound played %u (rest past MaxDistance 60 m)", s_impN, s_impPlayed);
-
                 if (g_hitVehSndDbg && tr.hitSurf >= 0)
                 {
                     static uint32_t s_sfN[6] = {}, s_sfPlayed[6] = {};
@@ -652,7 +635,6 @@ void AdvanceActiveTracers(float deltaSec, std::vector<PlacedInstance>& placedRef
                                     s_sfPlayed[4], s_sfN[4], s_sfPlayed[5], s_sfN[5], s_sfPlayed[0], s_sfN[0],
                                     kExpSoundDefs[tr.impactSnd].name, tr.hitSurf);
                 }
-
                 if (g_hitVehSndDbg && tr.hitVeh >= 0)
                 {
                     static uint32_t s_vN = 0, s_vPlayed = 0; ++s_vN; if (impPlayed) ++s_vPlayed;
@@ -685,7 +667,6 @@ void AdvanceActiveTracers(float deltaSec, std::vector<PlacedInstance>& placedRef
                 g_boltImpactLights.push_back(L);
             }
         }
-
         bool gone;
         if (tr.isRocket) gone = tr.elapsed >= travelTime;
         else
@@ -711,7 +692,6 @@ void AddActiveTracer(const Vector3& origin, const Vector3& dir, float totalDist,
 {
     if (g_activeTracers.size() >= MAX_ACTIVE_TRACERS)
     {
-
         size_t far = 0; float farD = -1.0f;
         for (size_t k = 0; k < g_activeTracers.size(); ++k)
         {
@@ -729,7 +709,6 @@ void AddActiveTracer(const Vector3& origin, const Vector3& dir, float totalDist,
     g_activeTracers.back().serial = ++s_serial;
     if (s_serial == 0) g_activeTracers.back().serial = s_serial = 1;
 }
-
 void CutTracerBySerial(uint32_t serial, const Vector3& at)
 {
     for (ActiveTracer& t : g_activeTracers)
@@ -740,7 +719,6 @@ void CutTracerBySerial(uint32_t serial, const Vector3& at)
             return;
         }
 }
-
 void SetNewestTracerShape(const WeaponStats& w)
 {
     if (g_activeTracers.empty()) return;
@@ -752,7 +730,6 @@ void SetNewestTracerShape(const WeaponStats& w)
     tr.fadeOut = w.fadeOutTime;
     tr.hum = w.ordHum;
     tr.humPitch = (w.ordHum == 2 ? 0.8f : 1.0f) * (1.0f + (((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f) * 0.15f);
-
     if (w.ordLightRadius > 0.0f && w.ordLightColor[3] > 0.0f)
     {
         tr.lightR = w.ordLightRadius;

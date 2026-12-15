@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <math.h>
@@ -11,7 +10,6 @@ static inline float AngleDiff(float a, float b)
     if (d < -3.14159265f) d += 2.0f * 3.14159265f;
     return d;
 }
-
 static inline float WrapAngle(float a) { return AngleDiff(0.0f, a); }
 
 enum AnimScope { AS_UPPER = 0, AS_LOWER, AS_FULL };
@@ -25,15 +23,12 @@ static inline float AnimRealBlendTime(AnimCategory cat, const char* anim, AnimPo
 {
     if (cat == ACAT_WEAPON)
     {
-
         return (strncmp(anim, "shoot", 5) == 0) ? 0.02f : 0.5f;
     }
     if (cat == ACAT_MOVEMENT)
     {
-
         return (posture == AP_PRONE || posture == AP_PRONEALERT) ? 0.4f : 0.15f;
     }
-
     if (strcmp(anim, "fall") == 0)            return 0.8f;
     if (strcmp(anim, "thrown_flail") == 0)    return 0.5f;
     if (strncmp(anim, "jump", 4) == 0)        return 0.4f;
@@ -50,14 +45,12 @@ static const float HEADSHOT_DAMAGE_MULT = SOLDIER_HEAD_MULT;
 
 enum { AI_RULES_PS2 = 0, AI_RULES_PC = 1 };
 inline int& AiRulesMode() { static int m = AI_RULES_PS2; return m; }
-
 inline int& AiDifficultyLevel() { static int l = 2; return l; }
 
 static const int kAiDifficultyPlayer[3] = { 6, 11, 11 };
 static const int kAiDifficultyEnemy[3]  = { 4, 14, 17 };
 inline int* AiScriptPlayerModifier() { static int m[3] = { 0, 0, 0 }; return m; }
 inline int* AiScriptEnemyModifier()  { static int m[3] = { 0, 0, 0 }; return m; }
-
 inline bool& AiScriptModifierOff() { static bool b = false; return b; }
 
 inline int&  AiAutoBalancePlayerMod() { static int m = 0; return m; }
@@ -65,7 +58,6 @@ inline int&  AiAutoBalanceEnemyMod()  { static int m = 0; return m; }
 inline bool& AiAutoBalanceLuaOff()    { static bool b = false; return b; }
 inline bool& AiAutoBalanceOld()       { static bool b = false; return b; }
 inline int&  AiAutoBalanceLastMode()  { static int m = 3; return m; }
-
 static inline int AiAutoBalanceMode(int flagType, bool spaceAssaultOn, int reins1, int reins2)
 {
     if (flagType == 2 || flagType == 3) return 0;
@@ -74,7 +66,6 @@ static inline int AiAutoBalanceMode(int flagType, bool spaceAssaultOn, int reins
     if (reins1 >= 1000 || reins2 >= 1000 || reins1 < 0 || reins2 < 0) return 3;
     return 2;
 }
-
 static inline void AiAutoBalanceUpdate(int mode, int playerPoints, int enemyPoints, int playerCur,
                                        int enemyCur, int enemyMax)
 {
@@ -120,7 +111,6 @@ static inline float HitLocationMult(bool isHeadshot, bool attackerIsHuman, int l
     if (m > 1.0f && level < 3 && !attackerIsHuman) m = 1.0f;
     return m;
 }
-
 static inline float ApplyHitLocation(float damage, bool isHeadshot, bool attackerIsHuman)
 {
     return damage * HitLocationMult(isHeadshot, attackerIsHuman);

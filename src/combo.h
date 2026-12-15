@@ -1,4 +1,3 @@
-
 #pragma once
 #include <LibSWBF2/Wrappers/Level.h>
 #include <LibSWBF2/Wrappers/Config.h>
@@ -27,7 +26,6 @@ struct Time
 enum Button { B_NONE = 0, B_FIRE = 1, B_FIRE2 = 2, B_JUMP = 3, B_SPRINT = 4, B_CROUCH = 5, B_RELOAD = 6, B_FIREBOTH = 7, B_COUNT = 8 };
 enum ButtonMode { BM_PRESS = 0, BM_TAP = 1, BM_HOLD = 2, BM_HOLDRELEASE = 3, BM_TAPPRESS = 4, BM_DOUBLETAP = 5,
                   BM_TAPHOLD = 6, BM_TAPHOLDRELEASE = 7, BM_UP = 8, BM_RELEASE = 9, BM_DOWN = 10 };
-
 enum PostureBit { P_STAND = 1, P_CROUCH = 2, P_UNNAMED = 4, P_SPRINT = 8, P_JUMP = 16, P_ROLL = 32, P_JET = 64,
                   P_ALL = 0x7f };
 
@@ -45,7 +43,6 @@ struct Cond
     bool velYAbs = false;
     char velXZOp = 0; float velXZ = 0.0f;
     bool hasVelXZAngle = false; float velXZAngMin = 0.0f, velXZAngMax = 0.0f;
-
     unsigned pressedMask = 0, releasedMask = 0;
     bool syncIfOvertime = false;
 };
@@ -59,8 +56,9 @@ struct Transition
 struct Attack
 {
     Time t0, t1;
-    float length = 0.0f; bool lengthFromEdge = false;
-    float width = 0.0f, damage = 0.0f, push = 0.0f, distance = 0.0f;
+    float length = 1.0f; bool lengthFromEdge = true;
+    float width = 1.0f; bool widthFromEdge = true;
+    float damage = 0.0f, push = 0.0f, distance = 0.0f;
     int edge = -1;
     std::string id;
     bool playExplosion = false;
@@ -75,10 +73,8 @@ struct Deflect
 struct State
 {
     std::string name;
-
     unsigned soldierStates = 0;
     std::string anim; bool loop = false, loopFinal = false, restart = false;
-
     std::string animUpper, animLower;
     std::string aimType;
     float blendIn = 0.15f, blendOut = 0.15f;
@@ -90,7 +86,6 @@ struct State
     unsigned saberOffMask = 0;
     float turnFactor = -1.0f, strafeFactor = -1.0f, thrustFactor = -1.0f;
     bool hasEnergyRestore = false, energyFromSoldier = false; float energyRestore = 0.0f;
-
     bool animatedMove = false;
     float velX = 0.0f, velZ = 0.0f, velFromThrust = 0.0f, velFromStrafe = 0.0f;
     bool hasVelY = false; float velY = 0.0f;
@@ -137,7 +132,6 @@ inline float Num(const Field& f, uint8_t i)
     if (IsStr(f, i)) return (float)atof(f.GetString(i).Buffer());
     return f.GetFloat(i);
 }
-
 inline Time ReadTime(const Field& f, uint8_t first = 0)
 {
     Time t; t.set = f.GetNumValues() > first; t.v = Num(f, first);
@@ -157,7 +151,6 @@ inline unsigned PostureBits(const std::string& p)
     for (int i = 0; i < 7; ++i) if (*n[i] != 0 && strcasecmp(p.c_str(), n[i]) == 0) return 1u << i;
     return 0;
 }
-
 inline unsigned ReadPostures(const Field& f)
 {
     unsigned m = 0;
@@ -188,7 +181,6 @@ inline int ModeOf(const std::string& m)
     for (int i = 0; i < 11; ++i) if (strcasecmp(m.c_str(), n[i]) == 0) return i;
     return BM_PRESS;
 }
-
 inline unsigned ReadButtonMask(const Field& f, Combo& out)
 {
     unsigned mask = 0;
@@ -234,7 +226,6 @@ inline void ReadCond(const List<const Field*>& fields, Cond& c, Combo& out)
         else if (h == H("VelocityXZAngle")) { c.hasVelXZAngle = true; c.velXZAngMin = Num(f, 0); c.velXZAngMax = Num(f, 1); }
         else out.unknown.insert(std::string("cond:") + f.GetName().Buffer());
     }
-
     if (!c.tEnd.set) { c.tEnd.fromEnd = true; c.tEnd.v = 0.0f; }
 }
 
@@ -343,8 +334,18 @@ inline void ReadState(const Field& sf, State& st, Combo& out)
                         if (strcasecmp(u.c_str(), "frames") == 0) { a.t0.v = Num(g, 0) * 0.033333335f; a.t1.v *= 0.033333335f; }
                         else if (strcasecmp(u.c_str(), "fromanim") == 0) a.t0.fromAnim = a.t1.fromAnim = true;
                     } }
-                else if (gh == H("DamageLength")) { a.length = Num(g, 0); a.lengthFromEdge = strcasecmp(Str(g, 1).c_str(), "FromEdge") == 0; }
-                else if (gh == H("DamageWidth")) a.width = Num(g, 0);
+                else if (gh == H("DamageLength") || gh == H("DamageDistance"))
+                {
+                    a.length = Num(g, 0);
+                    a.lengthFromEdge = (g.GetNumValues() >= 2 && strcasecmp(Str(g, 1).c_str(), "FromEdge") == 0) || a.length < 0.0f;
+                    if (a.length < 0.0f) a.length = -a.length;
+                }
+                else if (gh == H("DamageWidth"))
+                {
+                    a.width = Num(g, 0);
+                    a.widthFromEdge = (g.GetNumValues() >= 2 && strcasecmp(Str(g, 1).c_str(), "FromEdge") == 0) || a.width < 0.0f;
+                    if (a.width < 0.0f) a.width = -a.width;
+                }
                 else if (gh == H("Damage")) a.damage = Num(g, 0);
                 else if (gh == H("Push")) a.push = Num(g, 0);
                 else if (gh == H("DamageDistance")) a.distance = Num(g, 0);

@@ -40,7 +40,6 @@ static void EnsureRetailWorld(const std::vector<ModelData>& uniqueModels, const 
         }
     }
     g_rscWorld.curObj = -1;
-
     size_t nTerr = 0;
     if (td.valid && td.verts != nullptr && td.indices != nullptr)
         for (uint32_t k = 0; k + 2 < td.iCount; k += 3)
@@ -59,6 +58,219 @@ static void EnsureRetailWorld(const std::vector<ModelData>& uniqueModels, const 
     logLoadTiming("M532 retail soldier world built (M499)");
 }
 
+static bool g_vehHullBodyOld = false;
+static bool g_vehHullEagerOld = false;
+static bool g_vehDynOld = false;
+static bool g_vehPerfDbg = false;
+static uint32_t g_vehHullBodies = 0, g_vehHullTris = 0, g_vehHullRebuilds = 0;
+static uint32_t g_vehHullLive = 0;
+static uint32_t g_vehHullXfN = 0, g_vehHullAabbs = 0;
+static uint32_t g_vehFrameNo = 0;
+static uint64_t g_vehHullUs = 0;
+struct VehLocalTri { rsc::V3 lo, hi; uint32_t idx; };
+struct VehLocalModel { std::vector<VehLocalTri> tri; const std::vector<CollisionFloorTri>* src = nullptr; rsc::V3 lo, hi, c; float r = 0.0f; };
+static std::vector<VehLocalModel> s_vehLocalModels;
+static void EnsureVehLocalModel(size_t modelIndex, const ModelData& md)
+{
+    if (s_vehLocalModels.size() <= modelIndex) s_vehLocalModels.resize(modelIndex + 1);
+    VehLocalModel& m = s_vehLocalModels[modelIndex];
+    if (m.src != &md.solidTris) { m.tri.clear(); m.src = &md.solidTris; }
+    if (!m.tri.empty() || md.solidTris.empty()) return;
+    m.lo = rsc::V3(1e30f, 1e30f, 1e30f); m.hi = rsc::V3(-1e30f, -1e30f, -1e30f);
+    m.tri.reserve(md.solidTris.size());
+    for (size_t ti = 0; ti < md.solidTris.size(); ++ti)
+    {
+        const CollisionFloorTri& t = md.solidTris[ti];
+        VehLocalTri e;
+        e.lo = rsc::V3(fminf(t.localA.m_X, fminf(t.localB.m_X, t.localC.m_X)), fminf(t.localA.m_Y, fminf(t.localB.m_Y, t.localC.m_Y)), fminf(t.localA.m_Z, fminf(t.localB.m_Z, t.localC.m_Z)));
+        e.hi = rsc::V3(fmaxf(t.localA.m_X, fmaxf(t.localB.m_X, t.localC.m_X)), fmaxf(t.localA.m_Y, fmaxf(t.localB.m_Y, t.localC.m_Y)), fmaxf(t.localA.m_Z, fmaxf(t.localB.m_Z, t.localC.m_Z)));
+        e.idx = (uint32_t)ti;
+        m.lo.x = fminf(m.lo.x, e.lo.x); m.lo.y = fminf(m.lo.y, e.lo.y); m.lo.z = fminf(m.lo.z, e.lo.z);
+        m.hi.x = fmaxf(m.hi.x, e.hi.x); m.hi.y = fmaxf(m.hi.y, e.hi.y); m.hi.z = fmaxf(m.hi.z, e.hi.z);
+        m.tri.push_back(e);
+    }
+    m.c = (m.lo + m.hi) * 0.5f;
+    m.r = Len(m.hi - m.c);
+}
+struct VehHullCache
+{
+    Vector3 pos; Vector4 rot;
+    Vector4 inv;
+    bool xfValid = false;
+    std::vector<rsc::DynTri> tri;
+    rsc::V3 lo, hi;
+    uint32_t modelIndex = 0xffffffffu;
+    uint32_t epoch = 0;
+    uint32_t lastBuildFrame = 0;
+    bool built = false;
+    int32_t bx0 = 0, bz0 = 0, bx1 = -1, bz1 = -1;
+    bool listed = false, always = false;
+    uint32_t bucketFrame = 0;
+};
+static std::vector<VehHullCache> s_vehHullCache;
+static inline void VehXformTri(VehHullCache& c, const CollisionFloorTri& st, rsc::DynTri& t)
+{
+    const auto W = [&](const Vector3& lv) { const Vector3 w = QuatRotateVector(c.rot, lv);
+        return rsc::V3(c.pos.m_X + w.m_X, c.pos.m_Y + w.m_Y, c.pos.m_Z + w.m_Z); };
+    t.a = W(st.localA); t.b = W(st.localB); t.c = W(st.localC);
+    t.lo = rsc::V3(fminf(t.a.x, fminf(t.b.x, t.c.x)), fminf(t.a.y, fminf(t.b.y, t.c.y)), fminf(t.a.z, fminf(t.b.z, t.c.z)));
+    t.hi = rsc::V3(fmaxf(t.a.x, fmaxf(t.b.x, t.c.x)), fmaxf(t.a.y, fmaxf(t.b.y, t.c.y)), fmaxf(t.a.z, fmaxf(t.b.z, t.c.z)));
+    t.epoch = c.epoch;
+    ++g_vehHullXfN;
+}
+static void VehEnsureHullTris(const rsc::World&  , const rsc::DynBody& b, const rsc::V3& s, float r)
+{
+    if (b.obj < 0) return;
+    const size_t u = (size_t)b.obj;
+    if (u >= s_vehHullCache.size()) return;
+    VehHullCache& c = s_vehHullCache[u];
+    if (c.modelIndex >= s_vehLocalModels.size()) return;
+    const VehLocalModel& lm = s_vehLocalModels[c.modelIndex];
+    if (!lm.src || lm.tri.empty() || c.tri.size() != lm.tri.size()) return;
+    if (c.lastBuildFrame != g_vehFrameNo) { c.lastBuildFrame = g_vehFrameNo; ++g_vehHullRebuilds; }
+    if (!c.xfValid) { c.inv = Vector4(-c.rot.m_X, -c.rot.m_Y, -c.rot.m_Z, c.rot.m_W); c.xfValid = true; }
+    const Vector3 d(s.x - c.pos.m_X, s.y - c.pos.m_Y, s.z - c.pos.m_Z);
+    const Vector3 l = QuatRotateVector(c.inv, d);
+    const float rr = r + 0.01f;
+    const bool prof = rsc::DynProf();
+    for (const VehLocalTri& e : lm.tri)
+    {
+        if (prof) ++rsc::DynPicks();
+        rsc::DynTri& t = c.tri[e.idx];
+        if (t.epoch == c.epoch) continue;
+        if (e.hi.x < l.m_X - rr || e.lo.x > l.m_X + rr ||
+            e.hi.y < l.m_Y - rr || e.lo.y > l.m_Y + rr ||
+            e.hi.z < l.m_Z - rr || e.lo.z > l.m_Z + rr) continue;
+        VehXformTri(c, (*lm.src)[e.idx], t);
+    }
+}
+void UpdateRetailVehicleBodies(const std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placed,
+                               const Vector3& playerPos)
+{
+    (void)playerPos;
+    const uint64_t vehT0 = g_vehPerfDbg ? PerfRealUs() : 0;
+    if (g_vehPerfDbg && !rsc::DynClock()) rsc::DynClock() = &PerfRealUs;
+    const bool grid = !g_vehDynOld && !g_vehHullBodyOld;
+    if (g_rscWorld.dynUseGrid != grid)
+    {
+        g_rscWorld.dynGrid.Clear();
+        g_rscWorld.dynUseGrid = grid;
+        for (VehHullCache& c : s_vehHullCache) { c.listed = false; c.always = false; }
+    }
+    if (grid) g_rscWorld.dynOfVeh.assign(g_vehicles.size(), -1);
+    ++g_vehFrameNo;
+    std::vector<rsc::DynBody>& dyn = g_rscWorld.dyn;
+    if (s_vehHullCache.size() < g_vehicles.size()) s_vehHullCache.resize(g_vehicles.size());
+    size_t k = 0; g_vehHullTris = 0; g_vehHullLive = 0;
+    if (!g_vehHullBodyOld)
+        for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+        {
+            const VehicleState& v = g_vehicles[vi];
+            if (!v.alive || v.placedIndex >= placed.size()) continue;
+            const PlacedInstance& pi = placed[v.placedIndex];
+            if (pi.modelIndex >= uniqueModels.size()) continue;
+            const ModelData& md = uniqueModels[pi.modelIndex];
+            if (md.solidTris.empty()) continue;
+            ++g_vehHullLive;
+            EnsureVehLocalModel(pi.modelIndex, md);
+            const VehLocalModel& lm = s_vehLocalModels[pi.modelIndex];
+            VehHullCache& c = s_vehHullCache[vi];
+            const bool modelChanged = c.modelIndex != (uint32_t)pi.modelIndex || c.tri.size() != md.solidTris.size();
+            const bool moved = modelChanged || !c.built ||
+                c.pos.m_X != pi.position.m_X || c.pos.m_Y != pi.position.m_Y || c.pos.m_Z != pi.position.m_Z ||
+                c.rot.m_X != pi.rotation.m_X || c.rot.m_Y != pi.rotation.m_Y || c.rot.m_Z != pi.rotation.m_Z || c.rot.m_W != pi.rotation.m_W;
+            if (modelChanged)
+            {
+                c.modelIndex = (uint32_t)pi.modelIndex;
+                c.tri.assign(md.solidTris.size(), rsc::DynTri());
+                c.xfValid = false;
+            }
+            if (moved)
+            {
+                c.pos = pi.position; c.rot = pi.rotation; c.xfValid = false;
+                ++c.epoch; if (c.epoch == 0) c.epoch = 1;
+                c.lo = rsc::V3(1e30f, 1e30f, 1e30f); c.hi = rsc::V3(-1e30f, -1e30f, -1e30f);
+                for (int corner = 0; corner < 8; ++corner)
+                {
+                    const Vector3 lp((corner & 1) ? lm.hi.x : lm.lo.x, (corner & 2) ? lm.hi.y : lm.lo.y,
+                                     (corner & 4) ? lm.hi.z : lm.lo.z);
+                    const Vector3 w = QuatRotateVector(pi.rotation, lp);
+                    const float x = pi.position.m_X + w.m_X, y = pi.position.m_Y + w.m_Y, z = pi.position.m_Z + w.m_Z;
+                    c.lo.x = fminf(c.lo.x, x); c.lo.y = fminf(c.lo.y, y); c.lo.z = fminf(c.lo.z, z);
+                    c.hi.x = fmaxf(c.hi.x, x); c.hi.y = fmaxf(c.hi.y, y); c.hi.z = fmaxf(c.hi.z, z);
+                }
+                c.lo = rsc::V3(c.lo.x - 0.01f, c.lo.y - 0.01f, c.lo.z - 0.01f);
+                c.hi = rsc::V3(c.hi.x + 0.01f, c.hi.y + 0.01f, c.hi.z + 0.01f);
+                c.built = true;
+                ++g_vehHullAabbs;
+                if (g_vehHullEagerOld)
+                {
+                    for (size_t ti = 0; ti < md.solidTris.size(); ++ti) VehXformTri(c, md.solidTris[ti], c.tri[ti]);
+                    c.lastBuildFrame = g_vehFrameNo; ++g_vehHullRebuilds;
+                }
+            }
+            if (grid)
+            {
+                const float gc = g_rscWorld.cell > 0.0f ? g_rscWorld.cell : 4.0f;
+                const int x0 = (int)floorf(c.lo.x / gc), x1 = (int)floorf(c.hi.x / gc);
+                const int z0 = (int)floorf(c.lo.z / gc), z1 = (int)floorf(c.hi.z / gc);
+                const bool big = ((int64_t)(x1 - x0 + 1) * (int64_t)(z1 - z0 + 1)) > 4096;
+                const bool changed = !c.listed || c.always != big ||
+                    (!big && (c.bx0 != x0 || c.bx1 != x1 || c.bz0 != z0 || c.bz1 != z1));
+                if (changed)
+                {
+                    if (c.listed)
+                    {
+                        if (c.always)
+                        {
+                            std::vector<int32_t>& al = g_rscWorld.dynGrid.always;
+                            for (size_t ai = 0; ai < al.size(); ++ai)
+                                if (al[ai] == (int32_t)vi) { al[ai] = al.back(); al.pop_back(); break; }
+                        }
+                        else g_rscWorld.dynGrid.RemoveRange(c.bx0, c.bz0, c.bx1, c.bz1, (int32_t)vi);
+                    }
+                    if (big) g_rscWorld.dynGrid.always.push_back((int32_t)vi);
+                    else g_rscWorld.dynGrid.AddRange(x0, z0, x1, z1, (int32_t)vi);
+                    c.listed = true; c.always = big;
+                    c.bx0 = x0; c.bz0 = z0; c.bx1 = x1; c.bz1 = z1;
+                }
+                c.bucketFrame = g_vehFrameNo;
+                g_rscWorld.dynOfVeh[vi] = (int32_t)k;
+            }
+            if (k >= dyn.size()) dyn.push_back(rsc::DynBody());
+            rsc::DynBody& b = dyn[k++];
+            b.obj = (int32_t)vi; b.tri = &c.tri; b.lo = c.lo; b.hi = c.hi; b.epoch = c.epoch;
+            g_vehHullTris += (uint32_t)c.tri.size();
+        }
+    if (grid)
+        for (size_t vi = 0; vi < s_vehHullCache.size(); ++vi)
+        {
+            VehHullCache& c = s_vehHullCache[vi];
+            if (!c.listed || c.bucketFrame == g_vehFrameNo) continue;
+            if (c.always)
+            {
+                std::vector<int32_t>& al = g_rscWorld.dynGrid.always;
+                for (size_t ai = 0; ai < al.size(); ++ai)
+                    if (al[ai] == (int32_t)vi) { al[ai] = al.back(); al.pop_back(); break; }
+            }
+            else g_rscWorld.dynGrid.RemoveRange(c.bx0, c.bz0, c.bx1, c.bz1, (int32_t)vi);
+            c.listed = false; c.always = false;
+        }
+    g_rscWorld.dynN = k;
+    g_rscWorld.dynEnsure = VehEnsureHullTris;
+    g_vehHullBodies = (uint32_t)k;
+    if (g_vehPerfDbg) g_vehHullUs += PerfRealUs() - vehT0;
+}
+bool DeepestVehicleContact(int vi, const Vector3& pos, float r, Vector3& nOut, float& depthOut)
+{
+    if (vi < 0 || (size_t)vi >= g_vehicles.size()) return false;
+    if (g_rscWorld.dynN == 0 || g_rscWorld.dyn.empty()) return false;
+    rsc::Contact c;
+    const rsc::V3 s(pos.m_X, pos.m_Y, pos.m_Z);
+    if (!rsc::DeepestContactObj(g_rscWorld, vi, s, r, c)) return false;
+    nOut = Vector3(c.n.x, c.n.y, c.n.z); depthOut = c.depth;
+    return true;
+}
 static void ResolveSoldierCollisionZero(Vector3& pos, const Vector3& startPos,
     const std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placed,
     size_t selfIndex = SIZE_MAX)
@@ -67,7 +279,6 @@ static void ResolveSoldierCollisionZero(Vector3& pos, const Vector3& startPos,
     g_resolveSumN = Vector3(0.0f, 0.0f, 0.0f);
     const float radius = PLAYER_COLLISION_RADIUS;
     const float SOLDIER_HEIGHT = 1.8f;
-
     const float sampleY[3] = { radius, SOLDIER_HEIGHT * 0.5f, SOLDIER_HEIGHT - radius };
 
     {
@@ -179,7 +390,6 @@ void ResolveSoldierCollision(Vector3& pos, float feetY, float headY,
     for (size_t placedI = 0; placedI < placed.size(); ++placedI)
     {
         if (placedI == selfIndex) continue;
-
         const PlacedInstance& pi = placed[placedI];
         if (pi.modelIndex >= uniqueModels.size()) continue;
         const ModelData& md = uniqueModels[pi.modelIndex];
@@ -256,14 +466,12 @@ void ResolveSoldierCollision(Vector3& pos, float feetY, float headY,
                     float wallAX, wallAZ, wallBX, wallBZ;
                     if (seg.isTri)
                     {
-
                         Vector3 rc = QuatRotateVector(pi.rotation, seg.localC);
                         const float vx[3] = { pi.position.m_X + ra.m_X, pi.position.m_X + rb.m_X, pi.position.m_X + rc.m_X };
                         const float vy[3] = { pi.position.m_Y + ra.m_Y, pi.position.m_Y + rb.m_Y, pi.position.m_Y + rc.m_Y };
                         const float vz[3] = { pi.position.m_Z + ra.m_Z, pi.position.m_Z + rb.m_Z, pi.position.m_Z + rc.m_Z };
                         const float triLo = fminf(vy[0], fminf(vy[1], vy[2]));
                         const float triHi = fmaxf(vy[0], fmaxf(vy[1], vy[2]));
-
                         const float bandLo = fmaxf(triLo, feetY);
                         const float bandHi = fminf(triHi, headY);
                         if (bandHi <= bandLo) continue;
@@ -296,7 +504,6 @@ static void ResolveCharacterVsCharacter(Vector3& pos, const std::vector<PlacedIn
     size_t selfPlacedIndex, const Vector3* extraOther)
 {
     const float minDist = PLAYER_COLLISION_RADIUS * 2.0f;
-
     const int selfTeam = (selfPlacedIndex < placed.size()) ? placed[selfPlacedIndex].team : -99;
     float pushScale = 1.0f;
     auto pushFrom = [&](const Vector3& otherPos)
@@ -314,7 +521,6 @@ static void ResolveCharacterVsCharacter(Vector3& pos, const std::vector<PlacedIn
         }
         else
         {
-
             const float ang = (float)(selfPlacedIndex % 997u) * 2.39996f;
             pos.m_X += cosf(ang) * minDist * fmaxf(pushScale, 0.15f);
             pos.m_Z += sinf(ang) * minDist * fmaxf(pushScale, 0.15f);
@@ -327,7 +533,6 @@ static void ResolveCharacterVsCharacter(Vector3& pos, const std::vector<PlacedIn
         const PlacedInstance& other = placed[i];
         if (!other.isSoldier || other.team < 0 || other.corpse) continue;
         if (other.inVehicle) continue;
-
         pushScale = (selfTeam >= 0 && other.team == selfTeam) ? 0.15f : 1.0f;
         pushFrom(other.position);
     }
@@ -348,18 +553,15 @@ static void RebuildModelRayReach(const std::vector<ModelData>& uniqueModels)
     }
 }
 static uint32_t g_rayCalls = 0, g_rayMarch = 0, g_rayTris = 0;
-
 static bool g_rayMarchOld = false;
 static bool g_ordProf = false; static uint64_t g_ordUs[4] = {}; static uint32_t g_ordN = 0; static uint64_t g_ordEraseUs = 0, g_ordRestUs[4] = {}; static uint32_t g_ordDetN = 0;
 static uint32_t g_rayWorstTris = 0; static size_t g_rayWorstPlaced = SIZE_MAX; static float g_rayWorstRange = 0.0f;
 static Vector3 g_rayWorstOrigin;
 uint32_t g_rayCnt[4] = {};
-
 static bool g_rayBlockFromBelow = false;
 static bool g_rayHitFromBelow = false;
 static bool g_raySawFloorFromAbove = false;
 static Vector3 g_rayHitBelowNormal;
-
 static bool g_rayWantNormal = false;
 static bool g_rayHitNormalOk = false;
 static Vector3 g_rayHitNormal;
@@ -371,9 +573,7 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
     bool frontOnly,
     bool staticsOnly,
     bool exactCells,
-
     bool vehicleLayer,
-
     bool anyHit)
 {
     g_rayCalls++;
@@ -387,15 +587,11 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
     for (size_t placedI = 0; placedI < placed.size(); ++placedI)
     {
         if (placedI == selfIndex) continue;
-
         const PlacedInstance& pi = placed[placedI];
         if (pi.isActiveOrdnance) continue;
-
         if (pi.corpse) continue;
         if (staticsOnly && (pi.isVehicle || pi.isSoldier)) continue;
-
         if (vehicleLayer && pi.vehiclePassable) continue;
-
         if (pi.doorIndex >= 0 && g_rscWorld.Off((int32_t)placedI)) continue;
         if (pi.modelIndex >= uniqueModels.size()) continue;
 
@@ -411,7 +607,6 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
             if (qx * qx + qz * qz > rr * rr) continue;
         }
         const ModelData& md = uniqueModels[pi.modelIndex];
-
         Vector3 rotatedBoundCenter = QuatRotateVector(pi.rotation, md.boundCenter);
         float boundWorldX = pi.position.m_X + rotatedBoundCenter.m_X;
         float boundWorldZ = pi.position.m_Z + rotatedBoundCenter.m_Z;
@@ -419,7 +614,6 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
         float maxReach = md.boundRadius + maxRange;
         if (dxBroad * dxBroad + dzBroad * dzBroad > maxReach * maxReach) continue;
         {
-
             const float sx = dir.m_X * maxRange, sz = dir.m_Z * maxRange, sl2 = sx * sx + sz * sz;
             float u = (sl2 > 1e-9f) ? (dxBroad * sx + dzBroad * sz) / sl2 : 0.0f;
             u = fmaxf(0.0f, fminf(1.0f, u));
@@ -472,7 +666,6 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
 
             const float MARCH_STEP = SEGMENT_GRID_CELL * 0.5f;
             float marchLimit = fminf(maxRange, outHitDist);
-
             float marchStart = 0.0f;
             {
                 const float ax = dir.m_X * dir.m_X + dir.m_Z * dir.m_Z;
@@ -490,10 +683,8 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
                     }
                 }
             }
-
             const float rayY0 = localOrigin.m_Y, rayY1 = localOrigin.m_Y + localDir.m_Y * maxRange;
             const float rayYlo = fminf(rayY0, rayY1) - 0.01f, rayYhi = fmaxf(rayY0, rayY1) + 0.01f;
-
             if (md.solidYHi < md.solidYLo)
             {
                 float lo = FLT_MAX, hi = -FLT_MAX;
@@ -514,12 +705,10 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
             }
             else if (localOrigin.m_Y < md.solidYLo - 0.01f || localOrigin.m_Y > md.solidYHi + 0.01f)
                 marchLimit = -1.0f;
-
             const float lo3[3] = { localOrigin.m_X, localOrigin.m_Y, localOrigin.m_Z };
             const float ld3[3] = { localDir.m_X, localDir.m_Y, localDir.m_Z };
             int32_t lastCx = INT32_MIN, lastCz = INT32_MIN;
             uint32_t instTris = 0;
-
             float travelled = marchStart;
             for (int guard = 0; guard < 4096 && travelled <= marchLimit; ++guard)
             {
@@ -540,7 +729,6 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
                             const float tz = ((localDir.m_Z > 0.0f ? (float)(cz + 1) : (float)cz) * SEGMENT_GRID_CELL - localOrigin.m_Z) / localDir.m_Z;
                             if (tz < nextT) nextT = tz;
                         }
-
                         travelled = (nextT > 1.0e29f) ? marchLimit + 1.0f : fmaxf(nextT + 0.001f, travelled + 0.001f);
                     }
                 }
@@ -565,7 +753,6 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
                                           ld3[0]*e2[1] - ld3[1]*e2[0] };
                     const float det = e1[0]*pv[0] + e1[1]*pv[1] + e1[2]*pv[2];
                     if (fabsf(det) < 0.000001f) continue;
-
                     if (frontOnly && det > -0.000001f) continue;
                     const float invDet = 1.0f / det;
                     const float tv[3] = { lo3[0] - p0[0], lo3[1] - p0[1], lo3[2] - p0[2] };
@@ -581,9 +768,7 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
                     bool fromBelow = false; Vector3 belowN(0.0f, 0.0f, 0.0f);
                     if (!blockOnWalkable)
                     {
-
                         const float WALKABLE_NORMAL_Y_MIN = AI_WALKABLE_NY_MIN;
-
                         const Vector3 wn = QuatRotateVector(pi.rotation, Vector3(e1[1]*e2[2] - e1[2]*e2[1],
                                                                                  e1[2]*e2[0] - e1[0]*e2[2],
                                                                                  e1[0]*e2[1] - e1[1]*e2[0]));
@@ -592,7 +777,6 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
                         if (wnlen > 0.000001f && fabsf(wny) / wnlen > WALKABLE_NORMAL_Y_MIN)
                         {
                             if (!g_rayBlockFromBelow) continue;
-
                             const float sgn = (wny > 0.0f) ? 1.0f / wnlen : -1.0f / wnlen;
                             if ((dir.m_X * wnx + dir.m_Y * wny + dir.m_Z * wnz) * sgn <= 0.0f) { g_raySawFloorFromAbove = true; continue; }
                             fromBelow = true;
@@ -630,6 +814,9 @@ bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
 
 static void BuildBoneCache(ModelData& md, CRCChecksum attachBoneCRC)
 {
+    static int s_attachOld = -1;
+    if (s_attachOld < 0) { s_attachOld = 0; char tb[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f); if (strstr(tb, "attachold")) s_attachOld = 1; } }
+    if (attachBoneCRC == 0 && !s_attachOld) attachBoneCRC = CRC::CalcLowerCRC("hp_weapons");
     const List<Bone>& bones = md.bindBones;
     const size_t n = bones.Size();
     md.boneParentIdx.assign(n, -1);
@@ -655,7 +842,6 @@ static void BuildBoneCache(ModelData& md, CRCChecksum attachBoneCRC)
         auto it = nameToIdx.find(parent);
         if (it != nameToIdx.end()) md.boneParentIdx[i] = (int)it->second;
     }
-
     std::vector<uint8_t> placed(n, 0);
     bool progress = true;
     while (progress)
@@ -779,7 +965,6 @@ static const std::vector<uint8_t>& MaskForScope(ModelData& md, AnimScope sc)
     if (!md.boneMasksBuilt)
     {
         md.upperMask = ComputeBoneMask(md.bindBones, "bone_a_spine");
-
         {
             bool any = false; for (uint8_t b : md.upperMask) if (b) { any = true; break; }
             static int s_old = -1;
@@ -820,7 +1005,6 @@ static bool SampleCurvePairVec(const std::vector<uint16_t>& indices,
 static bool SampleCurveAtFrame(const List<uint16_t>& indices, const List<float>& values, uint16_t frame, float& outValue)
 {
     if (indices.Size() == 0) return false;
-
     float best = values[0];
     for (size_t i = 0; i < indices.Size(); ++i)
     {
@@ -846,7 +1030,6 @@ struct RealBoneCurves
     std::vector<float>    val[7];
     bool valid = false;
 };
-
 struct BoneCurveKeyHash { size_t operator()(const std::pair<const void*, uint64_t>& k) const
     { return std::hash<uint64_t>()(k.second) ^ (std::hash<const void*>()(k.first) * 1099511628211ull); } };
 static std::unordered_map<std::pair<const void*, uint64_t>, RealBoneCurves, BoneCurveKeyHash> g_boneCurveCache;
@@ -894,7 +1077,6 @@ static AnimatedBonePose SampleBonePose(const AnimationBank& bank, CRCChecksum an
 }
 
 static const CRCChecksum DUMMYROOT_BONE_CRC = 0x4446e9b8u;
-
 static CRCChecksum BoneRootCrc() { static const CRCChecksum c = CRC::CalcLowerCRC("bone_root"); return c; }
 static CRCChecksum HpWeaponsCrc() { static const CRCChecksum c = CRC::CalcLowerCRC("hp_weapons"); return c; }
 
@@ -904,12 +1086,10 @@ static void ApplyAnimationToSkeleton(List<Bone>& bones, const AnimationBank& ban
                                      const std::vector<CRCChecksum>* boneCRCs = nullptr, float retargetRoot = 0.0f,
                                      bool ownLengths = false)
 {
-
     const bool ownBones = ownLengths && !g_boneLensOldDbg;
     float kAll = 1.0f;
     if (retargetRoot > 0.0f && ownBones)
     {
-
         kAll = retargetRoot;
     }
     else if (retargetRoot > 0.0f)
@@ -943,14 +1123,12 @@ static void ApplyAnimationToSkeleton(List<Bone>& bones, const AnimationBank& ban
         AnimatedBonePose pose = SampleBonePose(bank, animCRC, boneCRC, frame);
         if (pose.valid)
         {
-
             const float ql = pose.rotation.m_X * pose.rotation.m_X + pose.rotation.m_Y * pose.rotation.m_Y
                            + pose.rotation.m_Z * pose.rotation.m_Z + pose.rotation.m_W * pose.rotation.m_W;
             if (!isfinite(pose.position.m_X) || !isfinite(pose.position.m_Y) || !isfinite(pose.position.m_Z)
                 || !isfinite(ql) || ql < 1e-8f) continue;
             if (ownBones)
             {
-
                 if (boneCRC == BoneRootCrc())
                     bones[i].m_Position = Vector3(pose.position.m_X * kAll, pose.position.m_Y * kAll, pose.position.m_Z * kAll);
                 else if (boneCRC == HpWeaponsCrc())
@@ -986,7 +1164,6 @@ static void SampleAndBlendBoneList(const List<Bone>& bindBones, const AnimationB
     if (bank == nullptr) return;
     List<Bone> targetBones = bindBones;
     ApplyAnimationToSkeleton(targetBones, *bank, animCRC, frame, nullptr, retargetRoot, ownLengths);
-
     bool sameSkeleton = (blendState.Size() == targetBones.Size());
     for (size_t i = 0; sameSkeleton && i < blendState.Size(); ++i)
     {
@@ -1011,3 +1188,4 @@ static void SampleAndBlendBoneList(const List<Bone>& bindBones, const AnimationB
         blendState = targetBones;
     }
 }
+

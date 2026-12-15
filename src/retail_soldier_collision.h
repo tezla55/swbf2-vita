@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -27,7 +26,6 @@ static const float kMaxPush       = 2.0f;
 static const float kSteepNy       = 0.7f;
 static const float kGravity       = 18.0f;
 static const float kAirGrace      = 1.0f;
-
 static inline float UpperY(float scale, bool crouch = false)
 {
     const float u = scale * (crouch ? 1.6f : 1.9f) - 0.57f;
@@ -37,7 +35,6 @@ static inline float UpperY(float scale, bool crouch = false)
 struct Cyl { V3 c; float r, halfH; };
 struct Sph { V3 c; float r; };
 struct Box { V3 c, h, ax, ay, az; };
-
 struct CellList
 {
     const uint32_t* b = nullptr; const uint32_t* e = nullptr;
@@ -80,7 +77,6 @@ public:
     void Freeze() const
     {
         dirty_ = false;
-
         std::vector<Rec> all;
         all.reserve(ids_.size() + pend_.size());
         if (!ids_.empty())
@@ -134,16 +130,51 @@ private:
     mutable size_t cells_ = 0;
 };
 
+struct DynTri { V3 a, b, c, lo, hi; uint32_t epoch = 0; };
+struct DynBody
+{
+    const std::vector<DynTri>* tri = nullptr;
+    V3 lo, hi;
+    int32_t obj = -1;
+    uint32_t epoch = 0;
+};
+struct DynGrid
+{
+    std::unordered_map<int64_t, std::vector<int32_t>> cell;
+    std::vector<int32_t> always;
+    static int64_t Key(int ix, int iz) { return ((int64_t)ix << 32) ^ (int64_t)(uint32_t)iz; }
+    void Clear() { cell.clear(); always.clear(); }
+    void AddRange(int x0, int z0, int x1, int z1, int32_t id)
+    {
+        for (int ix = x0; ix <= x1; ++ix) for (int iz = z0; iz <= z1; ++iz) cell[Key(ix, iz)].push_back(id);
+    }
+    void RemoveRange(int x0, int z0, int x1, int z1, int32_t id)
+    {
+        for (int ix = x0; ix <= x1; ++ix) for (int iz = z0; iz <= z1; ++iz)
+        {
+            const auto it = cell.find(Key(ix, iz));
+            if (it == cell.end()) continue;
+            std::vector<int32_t>& v = it->second;
+            for (size_t k = 0; k < v.size(); ++k)
+                if (v[k] == id) { v[k] = v.back(); v.pop_back(); break; }
+            if (v.empty()) cell.erase(it);
+        }
+    }
+    const std::vector<int32_t>* Find(int ix, int iz) const
+    {
+        const auto it = cell.find(Key(ix, iz));
+        return it == cell.end() ? nullptr : &it->second;
+    }
+};
+
 struct World
 {
     std::vector<V3> tri;
-
     std::vector<float> triY;
     static inline bool s_triYOff = false;
     std::vector<Cyl> cyl;
     std::vector<Sph> sph;
     std::vector<Box> box;
-
     int32_t curObj = -1;
     std::vector<int32_t> triObj, boxObj;
     std::vector<uint8_t> objOff;
@@ -151,6 +182,16 @@ struct World
     void SetObjectCollision(int32_t o, bool on) { if (o < 0) return; if ((size_t)o >= objOff.size()) objOff.resize((size_t)o + 1, 0); objOff[(size_t)o] = on ? 0 : 1; }
     float cell = 4.0f;
     CellGrid grid;
+    std::vector<DynBody> dyn;
+    size_t dynN = 0;
+    DynGrid dynGrid;
+    bool dynUseGrid = false;
+    std::vector<int32_t> dynOfVeh;
+    mutable std::vector<uint32_t> dynStamp;
+    mutable uint32_t dynQuerySerial = 0;
+    mutable std::vector<int32_t> dynCand;
+    typedef void (*DynEnsureFn)(const World&, const DynBody&, const V3&, float);
+    DynEnsureFn dynEnsure = nullptr;
     static int64_t Key(int ix, int iz) { return ((int64_t)ix << 32) ^ (int64_t)(uint32_t)iz; }
     void Insert(uint32_t id, float x0, float z0, float x1, float z1)
     {
@@ -158,7 +199,6 @@ struct World
         if ((int64_t)(bx - ax + 1) * (bz - az + 1) > 4096) return;
         for (int ix = ax; ix <= bx; ++ix) for (int iz = az; iz <= bz; ++iz) grid.Add(ix, iz, id);
     }
-
     void BeginBatch() {}
     void EndBatch() { grid.Freeze(); }
     void AddTri(V3 a, V3 b, V3 c)
@@ -169,7 +209,6 @@ struct World
         triY.push_back(fminf(a.y, fminf(b.y, c.y))); triY.push_back(fmaxf(a.y, fmaxf(b.y, c.y)));
         Insert(id, fminf(a.x, fminf(b.x, c.x)), fminf(a.z, fminf(b.z, c.z)), fmaxf(a.x, fmaxf(b.x, c.x)), fmaxf(a.z, fmaxf(b.z, c.z)));
     }
-
     void AddBox(V3 c, V3 h, V3 ax, V3 ay, V3 az)
     {
         V3 p[8];
@@ -179,7 +218,6 @@ struct World
         for (int i = 0; i < 6; ++i) { AddTri(p[f[i][0]], p[f[i][1]], p[f[i][2]]); AddTri(p[f[i][0]], p[f[i][2]], p[f[i][3]]); }
         AddSolidBox(c, h, ax, ay, az);
     }
-
     void AddSolidBox(V3 c, V3 h, V3 ax, V3 ay, V3 az)
     {
         box.push_back({ c, h, ax, ay, az }); boxObj.push_back(curObj);
@@ -215,6 +253,16 @@ static inline float& CeilingDepth() { static float s = 0.0f; return s; }
 static inline uint32_t& DeepestId() { static uint32_t s = 0; return s; }
 static inline int& BoxInsideHits() { static int s = 0; return s; }
 static inline int& BoxInsideDown() { static int s = 0; return s; }
+static inline bool& DynProf() { static bool s = false; return s; }
+typedef uint64_t (*DynClockFn)();
+inline DynClockFn& DynClock() { static DynClockFn f = nullptr; return f; }
+static inline uint64_t DynNow() { return DynClock() ? DynClock()() : 0; }
+static inline uint32_t& DynBodiesTested() { static uint32_t s = 0; return s; }
+static inline uint32_t& DynTrisTested() { static uint32_t s = 0; return s; }
+static inline uint32_t& DynQueries() { static uint32_t s = 0; return s; }
+static inline uint32_t& DynCandidates() { static uint32_t s = 0; return s; }
+static inline uint32_t& DynPicks() { static uint32_t s = 0; return s; }
+static inline uint64_t& DynUs() { static uint64_t s = 0; return s; }
 
 static inline V3 ClosestOnTri(V3 p, V3 a, V3 b, V3 c)
 {
@@ -235,10 +283,9 @@ static inline V3 ClosestOnTri(V3 p, V3 a, V3 b, V3 c)
     return a + ab * (vb * den) + ac * (vc * den);
 }
 
-static bool DeepestContact(const World& w, V3 s, float r, TerrainFn tf, void* tu, Contact& out, const std::vector<uint32_t>** cache = nullptr)
+static bool DeepestContact(const World& w, V3 s, float r, TerrainFn tf, void* tu, Contact& out, const std::vector<uint32_t>** cache = nullptr, int32_t ignoreDyn = -1)
 {
     bool any = false; float best = 0.0f; uint32_t curId = 0xffffffffu;
-
     auto consider = [&](V3 n, float depth)
     {
         if (n.y < 0.0f && n.x * n.x + n.z * n.z < 1e-6f) { if (depth > 0) { CeilingHit() = true; if (depth > CeilingDepth()) CeilingDepth() = depth; } return; }
@@ -255,7 +302,6 @@ static bool DeepestContact(const World& w, V3 s, float r, TerrainFn tf, void* tu
             if ((id & 0xC0000000u) == 0xC0000000u)
             {
                 if (w.Off(w.boxObj[id & 0x3fffffffu])) continue;
-
                 const Box& q = w.box[id & 0x3fffffffu];
                 const V3 d = s - q.c;
                 const float lx = Dot(d, q.ax), ly = Dot(d, q.ay), lz = Dot(d, q.az);
@@ -305,17 +351,101 @@ static bool DeepestContact(const World& w, V3 s, float r, TerrainFn tf, void* tu
             }
         }
     }
+    const uint64_t dynT0 = DynProf() ? DynNow() : 0;
+    if (DynProf()) ++DynQueries();
+    auto dynTest = [&](const DynBody& d)
+    {
+        if (d.obj == ignoreDyn) return;
+        if (s.x + r < d.lo.x || s.x - r > d.hi.x || s.y + r < d.lo.y || s.y - r > d.hi.y ||
+            s.z + r < d.lo.z || s.z - r > d.hi.z) return;
+        if (w.dynEnsure) w.dynEnsure(w, d, s, r);
+        if (DynProf()) ++DynBodiesTested();
+        for (const DynTri& t : *d.tri)
+        {
+            if (w.dynEnsure && t.epoch != d.epoch) continue;
+            if (s.x + r < t.lo.x || s.x - r > t.hi.x || s.y + r < t.lo.y || s.y - r > t.hi.y ||
+                s.z + r < t.lo.z || s.z - r > t.hi.z) continue;
+            if (DynProf()) ++DynTrisTested();
+            const V3 cp = ClosestOnTri(s, t.a, t.b, t.c);
+            const V3 dd = s - cp; const float l = Len(dd);
+            if (l >= r) continue;
+            V3 n;
+            if (l > 1e-5f) n = dd * (1.0f / l);
+            else { n = Norm(Cross(t.b - t.a, t.c - t.a)); if (n.y < 0) n = n * -1.0f; }
+            consider(n, r - l);
+        }
+    };
+    if (w.dynUseGrid)
+    {
+        uint32_t serial = ++w.dynQuerySerial;
+        if (serial == 0) { std::fill(w.dynStamp.begin(), w.dynStamp.end(), 0u); serial = ++w.dynQuerySerial; }
+        if (w.dynStamp.size() < w.dynOfVeh.size()) w.dynStamp.resize(w.dynOfVeh.size(), 0u);
+        std::vector<int32_t>& cands = w.dynCand;
+        cands.clear();
+        const float gc = w.cell > 0.0f ? w.cell : 4.0f;
+        const int gx0 = (int)floorf((s.x - r) / gc), gx1 = (int)floorf((s.x + r) / gc);
+        const int gz0 = (int)floorf((s.z - r) / gc), gz1 = (int)floorf((s.z + r) / gc);
+        auto take = [&](int32_t vi)
+        {
+            if (vi < 0 || (size_t)vi >= w.dynOfVeh.size()) return;
+            if (w.dynStamp[(size_t)vi] == serial) return;
+            w.dynStamp[(size_t)vi] = serial;
+            const int32_t di = w.dynOfVeh[(size_t)vi];
+            if (di >= 0 && (size_t)di < w.dynN) cands.push_back(di);
+        };
+        for (int ix = gx0; ix <= gx1; ++ix) for (int iz = gz0; iz <= gz1; ++iz)
+            if (const std::vector<int32_t>* ids = w.dynGrid.Find(ix, iz))
+                for (int32_t vi : *ids) take(vi);
+        for (int32_t vi : w.dynGrid.always) take(vi);
+        if (DynProf()) DynCandidates() += (uint32_t)cands.size();
+        if (cands.size() > 1) std::sort(cands.begin(), cands.end());
+        for (int32_t di : cands) dynTest(w.dyn[(size_t)di]);
+    }
+    else
+    {
+        for (size_t di = 0; di < w.dynN && di < w.dyn.size(); ++di) dynTest(w.dyn[di]);
+        if (DynProf()) DynCandidates() += (uint32_t)(w.dynN < w.dyn.size() ? w.dynN : w.dyn.size());
+    }
+    if (DynProf()) DynUs() += DynNow() - dynT0;
     if (tf)
     {
         float ty; V3 tn;
         if (tf(tu, s.x, s.z, ty, tn))
         {
-
             const float dist = (s.y - ty) * tn.y;
             if (dist < r) consider(tn, r - dist);
         }
     }
     (void)cache;
+    return any;
+}
+
+static bool DeepestContactObj(const World& w, int32_t obj, V3 s, float r, Contact& out)
+{
+    bool any = false; float best = 0.0f;
+    if (DynProf()) ++DynQueries();
+    for (const DynBody& d : w.dyn)
+    {
+        if (d.obj != obj) continue;
+        if (s.x + r < d.lo.x || s.x - r > d.hi.x || s.y + r < d.lo.y || s.y - r > d.hi.y ||
+            s.z + r < d.lo.z || s.z - r > d.hi.z) continue;
+        if (w.dynEnsure) w.dynEnsure(w, d, s, r);
+        if (DynProf()) ++DynBodiesTested();
+        for (const DynTri& t : *d.tri)
+        {
+            if (w.dynEnsure && t.epoch != d.epoch) continue;
+            if (s.x + r < t.lo.x || s.x - r > t.hi.x || s.y + r < t.lo.y || s.y - r > t.hi.y ||
+                s.z + r < t.lo.z || s.z - r > t.hi.z) continue;
+            if (DynProf()) ++DynTrisTested();
+            const V3 cp = ClosestOnTri(s, t.a, t.b, t.c);
+            const V3 dd = s - cp; const float l = Len(dd);
+            if (l >= r) continue;
+            V3 n;
+            if (l > 1e-5f) n = dd * (1.0f / l);
+            else { n = Norm(Cross(t.b - t.a, t.c - t.a)); if (n.y < 0) n = n * -1.0f; }
+            if (r - l > best) { best = r - l; out.n = n; out.depth = r - l; any = true; }
+        }
+    }
     return any;
 }
 
@@ -326,14 +456,14 @@ struct Body
     V3 groundN = V3(0, 1, 0);
     bool grounded = false;
     float airTime = 0.0f;
-
+    bool airRise = false;
     V3 wallPush = V3(0, 0, 0);
 };
 
 inline bool& LastGroundUpperOnly() { static bool v = false; return v; }
 inline bool& UpperNeverGrounds() { static bool v = false; return v; }
-
-static int ResolveContacts(const World& w, Body& b, float facingX, float facingZ, float scale, TerrainFn tf, void* tu, int iters = 4, bool crouch = false)
+inline bool& UpperBodyOld() { static bool v = false; return v; }
+static int ResolveContacts(const World& w, Body& b, float facingX, float facingZ, float scale, TerrainFn tf, void* tu, int iters = 4, bool crouch = false, int32_t ignoreDyn = -1)
 {
     const float up = UpperY(scale, crouch);
     int hits = 0;
@@ -344,11 +474,10 @@ static int ResolveContacts(const World& w, Body& b, float facingX, float facingZ
     {
         const V3 fo(facingX * kForward, 0, facingZ * kForward);
         Contact cl, cu; cl.depth = cu.depth = 0;
-        const bool hl = DeepestContact(w, b.pos + fo + V3(0, kLowerY, 0), kRadius, tf, tu, cl);
-        const bool hu = DeepestContact(w, b.pos + fo + V3(0, up, 0), kRadius, tf, tu, cu);
+        const bool hl = DeepestContact(w, b.pos + fo + V3(0, kLowerY, 0), kRadius, tf, tu, cl, nullptr, ignoreDyn);
+        const bool hu = DeepestContact(w, b.pos + fo + V3(0, up, 0), kRadius, tf, tu, cu, nullptr, ignoreDyn);
         if (!hl && !hu) break;
         bool useLower = hl && (!hu || cl.depth >= cu.depth);
-
         if (!useLower && cu.n.y > kGroundNy && UpperNeverGrounds()) { if (hl) useLower = true; else break; }
         const Contact c = useLower ? cl : cu;
         ++hits;
@@ -356,9 +485,23 @@ static int ResolveContacts(const World& w, Body& b, float facingX, float facingZ
         if (depth > kMaxPush) break;
         if (n.y > kGroundNy)
         {
+            if (!useLower && b.airRise && !UpperBodyOld() && (n.x * n.x + n.z * n.z) > 1e-6f)
+            {
+                const float h2 = sqrtf(n.x * n.x + n.z * n.z);
+                if (depth / h2 <= kMaxPush)
+                {
+                    const V3 nTrue = n;
+                    depth /= h2; n = V3(n.x / h2, 0.0f, n.z / h2);
+                    b.wallPush = b.wallPush + n;
+                    b.pos = b.pos + n * depth;
+                    const V3 nVel = UpperBodyOld() ? n : nTrue;
+                    const float vn2 = Dot(b.vel, nVel);
+                    if (vn2 < 0) b.vel = b.vel - nVel * vn2;
+                    continue;
+                }
+            }
             if (!ground || n.y > bestN.y) bestN = n;
             ground = true; if (useLower) groundLower = true;
-
             const float lift = depth / n.y - kSinkIn;
             if (lift <= 0.0f) break;
             b.pos.y += lift;
@@ -366,33 +509,31 @@ static int ResolveContacts(const World& w, Body& b, float facingX, float facingZ
             if (vn < 0) b.vel = b.vel - n * vn;
             continue;
         }
-
         const float h = sqrtf(n.x * n.x + n.z * n.z);
         if (h < 1e-3f)
         {
-
             if (b.vel.y > 0) b.vel.y = 0;
             break;
         }
         const bool wallFace = fabsf(c.n.y) < 0.3f;
+        const V3 nTrue = n;
         depth /= h; n = V3(n.x / h, 0, n.z / h);
         if (depth > kMaxPush) break;
         if (wallFace) b.wallPush = b.wallPush + n;
         b.pos = b.pos + n * depth;
-        const float vn = Dot(b.vel, n);
-        if (vn < 0) b.vel = b.vel - n * vn;
+        const V3 nVel = (b.airRise && !UpperBodyOld()) ? nTrue : n;
+        const float vn = Dot(b.vel, nVel);
+        if (vn < 0) b.vel = b.vel - nVel * vn;
     }
     if (!ground && b.vel.y <= 0.0f)
     {
-
         const V3 fo(facingX * kForward, kLowerY, facingZ * kForward);
         Contact c;
-        if (DeepestContact(w, b.pos + fo, kRadius + kGroundSep, tf, tu, c) && c.n.y > kGroundNy)
+        if (DeepestContact(w, b.pos + fo, kRadius + kGroundSep, tf, tu, c, nullptr, ignoreDyn) && c.n.y > kGroundNy)
         { ground = true; groundLower = true; bestN = c.n; }
     }
     if (CeilingHit() && rising)
     {
-
         b.pos.y -= CeilingDepth();
         b.vel.y = 0;
     }
@@ -402,29 +543,28 @@ static int ResolveContacts(const World& w, Body& b, float facingX, float facingZ
     return hits;
 }
 
-static bool LiftOutOfFloor(const World& w, Body& b, float fx, float fz, float scale, bool crouch, TerrainFn tf = nullptr, void* tu = nullptr)
+static bool LiftOutOfFloor(const World& w, Body& b, float fx, float fz, float scale, bool crouch, TerrainFn tf = nullptr, void* tu = nullptr, int32_t ignoreDyn = -1)
 {
     const Body before = b;
     b.pos.y += 1.3f; b.vel.y = 0.0f; b.grounded = false;
-    for (int k = 0; k < 7 && !b.grounded; ++k) { b.pos.y -= 0.2f; ResolveContacts(w, b, fx, fz, scale, tf, tu, 4, crouch); }
+    for (int k = 0; k < 7 && !b.grounded; ++k) { b.pos.y -= 0.2f; ResolveContacts(w, b, fx, fz, scale, tf, tu, 4, crouch, ignoreDyn); }
     if (b.grounded && !LastGroundUpperOnly() && b.pos.y > before.pos.y + 0.2f && b.pos.y < before.pos.y + 1.35f) return true;
     b = before; LastGroundUpperOnly() = true;
     return false;
 }
 
-static bool FollowGround(const World& w, Body& b, float travelH, float facingX, float facingZ, float scale, TerrainFn tf, void* tu, bool crouch = false)
+static bool FollowGround(const World& w, Body& b, float travelH, float facingX, float facingZ, float scale, TerrainFn tf, void* tu, bool crouch = false, int32_t ignoreDyn = -1)
 {
-
     if (b.grounded || b.vel.y > 0.5f || b.airTime > 0.3f) return false;
     const float maxDrop = travelH * 1.3333f + 0.1f;
     const V3 fo(facingX * kForward, kLowerY, facingZ * kForward);
     for (float dy = 0.05f; dy <= maxDrop + 1e-4f; dy += 0.05f)
     {
         Contact c;
-        if (DeepestContact(w, b.pos + fo - V3(0, dy, 0), kRadius, tf, tu, c) && c.n.y > kGroundNy)
+        if (DeepestContact(w, b.pos + fo - V3(0, dy, 0), kRadius, tf, tu, c, nullptr, ignoreDyn) && c.n.y > kGroundNy)
         {
             b.pos.y -= dy;
-            ResolveContacts(w, b, facingX, facingZ, scale, tf, tu, 4, crouch);
+            ResolveContacts(w, b, facingX, facingZ, scale, tf, tu, 4, crouch, ignoreDyn);
             if (!b.grounded) return false;
             b.vel = b.vel - b.groundN * Dot(b.vel, b.groundN);
             return true;
@@ -435,13 +575,12 @@ static bool FollowGround(const World& w, Body& b, float travelH, float facingX, 
 
 inline uint32_t& StepSubCount() { static uint32_t v = 0; return v; }
 inline float& StepMaxLen() { static float v = 0.0f; return v; }
-
 static bool StepMove(const World& w, Body& b, V3 start, float dx, float dz, float dt, float fx, float fz, float scale, bool crouch,
-                     V3* outPre = nullptr, int* outRedo = nullptr, TerrainFn tf = nullptr, void* tu = nullptr)
+                     V3* outPre = nullptr, int* outRedo = nullptr, TerrainFn tf = nullptr, void* tu = nullptr,
+                     int32_t ignoreDyn = -1)
 {
     float travel = sqrtf(dx * dx + dz * dz);
     { const float vy0 = b.grounded ? 0.0f : fabsf(b.vel.y) * dt; const float l0 = sqrtf(travel * travel + vy0 * vy0); if (l0 > StepMaxLen()) StepMaxLen() = l0; }
-
     if (travel > 3.0f) { start.x += dx; start.z += dz; dx = dz = 0.0f; travel = 0.0f; }
     const float vyStep = b.grounded ? 0.0f : fabsf(b.vel.y - kGravity * dt) * dt;
     const float stepLen = sqrtf(travel * travel + vyStep * vyStep);
@@ -464,9 +603,9 @@ static bool StepMove(const World& w, Body& b, V3 start, float dx, float dz, floa
         }
         if (dt > 0.0f) { b.vel.x = dx / dt; b.vel.z = dz / dt; }
         pre = b.pos;
-        ResolveContacts(w, b, fx, fz, scale, tf, tu, 4, crouch);
+        ResolveContacts(w, b, fx, fz, scale, tf, tu, 4, crouch, ignoreDyn);
         upperOnly = LastGroundUpperOnly();
-        FollowGround(w, b, travel / (float)nSub, fx, fz, scale, tf, tu, crouch);
+        FollowGround(w, b, travel / (float)nSub, fx, fz, scale, tf, tu, crouch, ignoreDyn);
     }
     if (outPre) *outPre = pre;
     return upperOnly;

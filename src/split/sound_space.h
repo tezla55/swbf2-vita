@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../sound_spaces_gen.h"
 
@@ -41,7 +40,6 @@ static float SoundSpaceConnection(int from, int to)
     }
     return -1.0f;
 }
-
 static float SoundSpaceGain(const Vector3& src)
 {
     if (g_soundSpaceOld || g_listenerSoundSpace < 0) return 1.0f;

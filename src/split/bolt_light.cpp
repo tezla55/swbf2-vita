@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "collision_zero.h"
 #include "engine_sound.h"
@@ -20,7 +19,6 @@ int CollectTracerLights(float out[][8], int maxN)
         if (n >= maxN) break;
         if (tr.isRocket || tr.lightR <= 0.0f) continue;
         const float front = tr.vel * tr.elapsed;
-
         if (front >= tr.totalDist) continue;
         float p[3];
         const float mid = 0.5f * (front + fmaxf(0.0f, tr.vel * tr.prevElapsed));
@@ -53,7 +51,6 @@ void UpdateBoltHums()
             if (front >= tr.totalDist) continue;
             const float px = ox - tr.dir.m_X * front, py = oy - tr.dir.m_Y * front, pz = oz - tr.dir.m_Z * front;
             float d = sqrtf(px * px + py * py + pz * pz);
-
             if (g_playerBlastPosValid)
             {
                 const float qx = g_playerBlastPos.m_X - tr.origin.m_X, qy = g_playerBlastPos.m_Y + 1.2f - tr.origin.m_Y, qz = g_playerBlastPos.m_Z - tr.origin.m_Z;
@@ -132,7 +129,6 @@ void ImmEnd()
 void DrawBeamQuad(const Vector3& a, const Vector3& b, const Vector3& camPos, GLuint texId, float r, float g, float bl, float width, float glow)
 {
     if (texId == 0) return;
-
     if (!isfinite(a.m_X) || !isfinite(a.m_Y) || !isfinite(a.m_Z)
         || !isfinite(b.m_X) || !isfinite(b.m_Y) || !isfinite(b.m_Z)
         || !isfinite(camPos.m_X) || !isfinite(camPos.m_Y) || !isfinite(camPos.m_Z)
@@ -146,7 +142,6 @@ void DrawBeamQuad(const Vector3& a, const Vector3& b, const Vector3& camPos, GLu
     float rx = dy * vz - dz * vy, ry = dz * vx - dx * vz, rz = dx * vy - dy * vx;
     const float rl = sqrtf(rx * rx + ry * ry + rz * rz);
     if (rl < 1e-4f) { rx = 1; ry = 0; rz = 0; } else { rx /= rl; ry /= rl; rz /= rl; }
-
     if (rl < 0.20f)
     {
         float ux = dz * 1.0f, uy = 0.0f, uz = -dx;
@@ -196,7 +191,6 @@ void DrawTowCable(const TowCableState& g_towCable, const Vector3& camPos)
     ApplyPass(PASS_TOW_CABLE);
     glBindTexture(GL_TEXTURE_2D, 0);
     const Vector3 a = g_towCable.a, c = g_towCable.miss ? g_towCable.b : g_towCable.wraps.back();
-
     const Vector3 ctl = Vec3Add(a, Vec3Scale(g_towCable.aim, 15.0f / 3.0f));
     Vector3 pts[20];
     for (int i = 0; i < 20; ++i)
@@ -273,7 +267,6 @@ void DrawLaserBoltQuad(const Vector3& segStart, const Vector3& segEnd, const Vec
 
     for (int p = 0; p < 3; ++p)
     {
-
         float halfLen = (laserLen + REAL_LASER_LENGTH * (passes[p].scale - 1.0f)) * 0.5f;
         float halfWid = (laserWid * passes[p].scale) * 0.5f;
         float ax = midX - dirX * halfLen, ay = midY - dirY * halfLen, az = midZ - dirZ * halfLen;
@@ -373,7 +366,6 @@ void DrawFogCloud(float dt, const Vector3& camPos, const float view[16], const T
     const float rMin = fminf(fc.rMin, fc.rMax), rMax = fc.rMax, band = fmaxf(1.0f, rMax - rMin);
     static float s_xyz[256 * 6 * 3], s_uv[256 * 6 * 2];
     static uint8_t s_rgba[256 * 6 * 4];
-
     float rx = view[0], rz = view[8];
     const float rl = sqrtf(rx * rx + rz * rz);
     if (rl < 1e-4f) { rx = 1.0f; rz = 0.0f; } else { rx /= rl; rz /= rl; }
@@ -385,7 +377,6 @@ void DrawFogCloud(float dt, const Vector3& camPos, const float view[16], const T
         float d = sqrtf(dx * dx + dz * dz);
         if (!p.live || d < rMin || d > rMax)
         {
-
             const float a = rnd() * 6.2831853f;
             const float r = sqrtf(rMin * rMin + rnd() * (rMax * rMax - rMin * rMin));
             p.x = camPos.m_X + cosf(a) * r; p.z = camPos.m_Z + sinf(a) * r;
@@ -394,7 +385,6 @@ void DrawFogCloud(float dt, const Vector3& camPos, const float view[16], const T
         }
         p.x += fc.vel[0] * dt; p.z += fc.vel[1] * dt;
         p.ang += fc.rot * dt; p.age += dt;
-
         const float edge = fminf(1.0f, fminf((d - rMin) / (0.25f * band), (rMax - d) / (0.25f * band)));
         const float alpha = fc.col[3] * fmaxf(0.0f, edge) * fminf(1.0f, p.age * 0.5f);
         if (alpha <= 0.004f) continue;
@@ -402,7 +392,6 @@ void DrawFogCloud(float dt, const Vector3& camPos, const float view[16], const T
         GetTerrainHeightAt(td, p.x, p.z, gy, gn, s_hint);
         const float cy = gy + fc.height, h = fc.size * 0.5f;
         const float ca = cosf(p.ang), sa = sinf(p.ang);
-
         const float cu[4] = { -h, h, h, -h }, cv[4] = { -h, -h, h, h }, tu[4] = { 0, 1, 1, 0 }, tv[4] = { 1, 1, 0, 0 };
         float px[4], py[4], pz[4];
         for (int k = 0; k < 4; ++k)
@@ -439,7 +428,6 @@ void DrawFogCloud(float dt, const Vector3& camPos, const float view[16], const T
 
 struct PrecipParticle { float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0, a = 0, ang = 0, spin = 0; bool live = false; };
 static std::vector<PrecipParticle> g_precipParts;
-
 static const char* kWaterVertCg = R"(
 uniform float4x4 Umvp;
 uniform float4 Uuv;      // xy: sheet UV per metre, zw: scroll
@@ -516,7 +504,6 @@ float4 main(float2 vUV : TEXCOORD0, float2 vSUV : TEXCOORD1, float3 vW : TEXCOOR
     return float4(c * a + s, a); // premultiplied: the body source-over and the speckle added, in one pass
 }
 )";
-
 static const char* kWaterRippleDecl = R"(
 uniform sampler2D Unrm0 : TEXUNIT3;
 uniform sampler2D Unrm1 : TEXUNIT4;
@@ -556,7 +543,6 @@ static bool BuildWaterProg(WaterProg& p, bool ripples)
         ripples ? " (ripples)" : "", p.mvp, p.mn, p.spec, p.spkS, p.main, p.spec0, p.nrm0, p.anim);
     return p.mvp >= 0;
 }
-
 std::vector<GLuint> g_mipTextures;
 float g_mipTexAniso = 1.0f;
 void RecordMipTexture()
@@ -578,7 +564,6 @@ void SetPs2TextureFilter(bool ps2)
     }
     glBindTexture(GL_TEXTURE_2D, 0);
 }
-
 bool g_terrainWrap = true;
 void ApplyTerrainTextureFilter(const TerrainData& td, bool pc)
 {
@@ -591,7 +576,6 @@ void ApplyTerrainTextureFilter(const TerrainData& td, bool pc)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, pc ? -0.75f : 0.0f);
         if (g_mipTexAniso > 1.0f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, pc ? g_mipTexAniso : 1.0f);
-
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, g_terrainWrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, g_terrainWrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     };
@@ -611,7 +595,6 @@ void DrawWater(const Vector3& camPos, const float view[16], bool fogOn, bool far
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(w.verts.size() * sizeof(float)), w.verts.data(), GL_STATIC_DRAW);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         if (w.texId == 0 && !w.tex.empty()) w.texId = LvlTex(w.tex.c_str());
-
         auto resolve = [](const std::vector<std::string>& names, std::vector<GLuint>& ids)
         {
             ids.clear();
@@ -628,7 +611,6 @@ void DrawWater(const Vector3& camPos, const float view[16], bool fogOn, bool far
         checkpointf("WATERV water: texture %u, %d vertices, normal %u frame(s), speckle %u frame(s) @ %.0f fps, ripples %d",
             (unsigned)w.texId, w.nVerts, (unsigned)w.nrmIds.size(), (unsigned)w.specIds.size(), w.specFps, (int)g_waterRipples);
     }
-
     const bool ripples = !farPass && g_waterRipples && w.nrmIds.size() > 0 && g_waterProgs[1].prog != (GLuint)-1;
     const WaterProg& p = g_waterProgs[ripples ? 1 : 0];
     if (p.prog == (GLuint)-1) return;
@@ -657,7 +639,6 @@ void DrawWater(const Vector3& camPos, const float view[16], bool fogOn, bool far
     float hx = g_sunWorldDir[0], hz = g_sunWorldDir[2]; const float hl = sqrtf(hx * hx + hz * hz);
     if (hl > 1e-4f) { hx /= hl; hz /= hl; } else { hx = 1.0f; hz = 0.0f; }
     const float sun[4] = { hx, hz, w.spkShift[0], w.spkShift[1] };
-
     const float fog[2] = { g_fogEnd, fogOn ? (g_fogEnd - g_fogStart) : 0.0f };
     glUseProgram(p.prog);
     glUniformMatrix4fv(p.mvp, 1, GL_FALSE, mvp); glUniform4fv(p.uv, 1, uv); glUniform4fv(p.suv, 1, suv); glUniform1f(p.bob, bob);
@@ -674,7 +655,6 @@ void DrawWater(const Vector3& camPos, const float view[16], bool fogOn, bool far
     if (p.main >= 0) glUniform1i(p.main, 0);
     if (p.spec0 >= 0) glUniform1i(p.spec0, 1); if (p.spec1 >= 0) glUniform1i(p.spec1, 2);
     if (p.nrm0 >= 0) glUniform1i(p.nrm0, 3); if (p.nrm1 >= 0) glUniform1i(p.nrm1, 4);
-
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE); glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, g_worldAlphaMask ? GL_FALSE : GL_TRUE);
@@ -688,7 +668,6 @@ void DrawWater(const Vector3& camPos, const float view[16], bool fogOn, bool far
     }
     glBindBuffer(GL_ARRAY_BUFFER, w.vbo);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 16, (const void*)0);
-
     float cap = 1.0e9f;
     if (!farPass)
     {
@@ -724,7 +703,6 @@ void DrawGodrays(const Vector3& camPos, const float view[16])
     if (!g.on || g.insts.empty() || (g_dbgSkip & 1024)) return;
     if (g.texId == 0) g.texId = LvlTex(g.tex.c_str());
     if (g.texId == 0) { static bool s_warned = false; if (!s_warned) { s_warned = true; checkpointf("M530 Godray texture \"%s\" not loaded - no godrays", g.tex.c_str()); } return; }
-
     const float fx = -view[2], fy = -view[6], fz = -view[10];
     std::vector<std::pair<float, size_t>> near;
     for (size_t i = 0; i < g.insts.size(); ++i)
@@ -749,7 +727,6 @@ void DrawGodrays(const Vector3& camPos, const float view[16])
         if (g_godCover && !gi.cover) continue;
         const float dist = sqrtf(n.first);
         const float fade = (dist <= g.fadeView) ? 1.0f : fmaxf(0.0f, (g.maxView - dist) / fmaxf(1.0f, g.maxView - g.fadeView));
-
         const int rays = std::max(1, std::min(gi.numRays, 16));
         for (int r = 0; r < rays; ++r)
         {
@@ -757,21 +734,17 @@ void DrawGodrays(const Vector3& camPos, const float view[16])
             auto rnd01 = [](uint32_t& x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
                                            return (float)(x >> 8) * (1.0f / 16777216.0f); };
             const float ux = rnd01(seed), uy = rnd01(seed), uz = rnd01(seed), ula = rnd01(seed), uph = rnd01(seed);
-
             const float o[3] = { (ux - 0.5f) * 2.0f * gi.spread, (uy - 0.5f) * 2.0f * gi.spread, (uz - 0.5f) * 2.0f * gi.spread };
             const float s0[3] = { gi.pos.m_X + o[0], gi.pos.m_Y + o[1], gi.pos.m_Z + o[2] };
-
             float len = fminf(g.maxLen, gi.losLen - (o[0] * sd[0] + o[1] * sd[1] + o[2] * sd[2]));
             if (len < 1.5f) continue;
             const float s1[3] = { s0[0] + sd[0] * len, s0[1] + sd[1] * len, s0[2] + sd[2] * len };
-
             const float tc[3] = { camPos.m_X - s0[0], camPos.m_Y - s0[1], camPos.m_Z - s0[2] };
             float w[3] = { sd[1] * tc[2] - sd[2] * tc[1], sd[2] * tc[0] - sd[0] * tc[2], sd[0] * tc[1] - sd[1] * tc[0] };
             const float wl = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]); if (wl < 1e-4f) continue;
             const float hw = gi.radius * 0.45f;
             for (float& v : w) v = v / wl * hw;
             const float v0 = t * g.texVel[1], v1 = v0 + len / (8.0f * g.texScale[1]), u0 = ux, u1 = ux + 1.0f / g.texScale[0];
-
             const float life = gi.life0 + (gi.life1 - gi.life0) * ula;
             const float a = (gi.a0 + (gi.a1 - gi.a0) * (0.5f - 0.5f * cosf(6.2831853f * (t / fmaxf(0.1f, life) + uph)))) * fade;
             const float P[4][3] = { { s0[0] - w[0], s0[1] - w[1], s0[2] - w[2] }, { s0[0] + w[0], s0[1] + w[1], s0[2] + w[2] },
@@ -787,7 +760,6 @@ void DrawGodrays(const Vector3& camPos, const float view[16])
         }
     }
     if (xyz.empty()) return;
-
     glDisable(GL_CULL_FACE); glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     glDisable(GL_LIGHTING); glDisable(GL_ALPHA_TEST); glColor4f(1, 1, 1, 1);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, g_worldAlphaMask ? GL_FALSE : GL_TRUE);
@@ -799,15 +771,22 @@ void DrawGodrays(const Vector3& camPos, const float view[16])
     glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_VERTEX_ARRAY);
     ApplyPass(PASS_WORLD_BASELINE);
 }
-
 static bool WeatherOldToken()
 {
     static int s = -1;
     if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "weatherold")) s = 1; } }
     return s == 1;
 }
+static bool SplashTerrainOnlyToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "splashterrain")) s = 1; } }
+    return s == 1;
+}
 struct WxPart { float px, py, pz, vx, vy, vz, a, rr, rot; };
 static std::vector<WxPart> g_wx;
+static uint32_t s_splashTotal = 0;
+static uint32_t s_splashTries = 0, s_splashNoSurf = 0, s_splashShadow = 0;
 static float g_wxDensity = 0.0f, g_wxDrift = 0.0f;
 static float g_windVel[2] = { 0, 0 }, g_windPrev[2] = { 0, 0 }, g_windTgt[2] = { 0, 0 }, g_windT = 0.0f; static bool g_windInit = false;
 static uint32_t g_wxRng = 0x2545f491u;
@@ -825,16 +804,16 @@ static bool WxInShadow(const Vector3& c, float pad)
     return false;
 }
 static void DrawPrecipitationOld(float dt, const Vector3& camPos, const float view[16]);
-void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
+void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16],
+                       const std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placed,
+                       const TerrainData& terrainData)
 {
-    if (WeatherOldToken()) { DrawPrecipitationOld(dt, camPos, view); return; }
-    PrecipFx& pr = g_precip;
+    if (WeatherOldToken()) { DrawPrecipitationOld(dt, camPos, view); return; }    PrecipFx& pr = g_precip;
     if (!pr.on || pr.count <= 0 || pr.range <= 0.0f || (g_dbgSkip & 256)) return;
     if (!pr.streaks && pr.texId == 0) pr.texId = LvlTex(pr.tex.c_str());
     if (!pr.streaks && pr.texId == 0) return;
     const float B = 5.0f, BI = 0.2f;
     const int MAXP = std::max(1, std::min(512, (int)(pr.count + pr.densityRange)));
-
     if ((int)g_wx.size() != MAXP)
     {
         g_wx.assign((size_t)MAXP, WxPart());
@@ -849,7 +828,6 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
         }
         g_wxDensity = (float)pr.count; g_wxDrift = 0.0f;
     }
-
     if (!g_windInit) { g_windInit = true; for (int k = 0; k < 2; ++k) g_windVel[k] = g_windPrev[k] = g_windTgt[k] = g_wind.on ? g_wind.base[k] : 0.0f; g_windT = 0.0f; }
     if (g_wind.on && dt > 0.0f)
     {
@@ -873,7 +851,6 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
             }
         }
     }
-
     if (dt > 0.0f)
     {
         g_wxDrift += 0.4f * dt;
@@ -899,7 +876,6 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
             if (!pr.streaks) { p.rot += p.rr * dt; p.rot -= floorf(p.rot); }
         }
     }
-
     static Vector3 s_prevCam; static bool s_prevOk = false;
     Vector3 camVel(0, 0, 0);
     if (s_prevOk && dt > 0.0f) camVel = Vector3((camPos.m_X - s_prevCam.m_X) / dt, (camPos.m_Y - s_prevCam.m_Y) / dt, (camPos.m_Z - s_prevCam.m_Z) / dt);
@@ -909,7 +885,6 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
     const float fx = -view[2], fy = -view[6], fz = -view[10];
     const int n = std::max(0, std::min(MAXP, (int)ceilf(g_wxDensity)));
     if (n == 0) return;
-
     static std::vector<float> s_xyz, s_uv; static std::vector<uint8_t> s_rgba[4];
     const uint8_t cr = (uint8_t)(pr.col[0] * 255.0f), cg = (uint8_t)(pr.col[1] * 255.0f), cb = (uint8_t)(pr.col[2] * 255.0f);
     const float hb = -0.5f * B;
@@ -917,7 +892,6 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
     if (pr.streaks)
     {
         vpp = 2;
-
         Vector3 cv = camVel;
         if (pr.camCross != 1.0f || pr.camAxial != 1.0f)
         {
@@ -977,10 +951,8 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
             }
         }
     }
-
     const float R = pr.range, fadeStart = R * 0.66f;
     const float half = 0.5f * B, cellRad = half * 1.7320508f;
-
     const int i0 = (int)floorf((camPos.m_X - R) * BI), i1 = (int)floorf((camPos.m_X + R) * BI);
     const int j0 = (int)floorf((camPos.m_Y - R) * BI), j1 = (int)floorf((camPos.m_Y + R) * BI);
     const int k0 = (int)floorf((camPos.m_Z - R) * BI), k1 = (int)floorf((camPos.m_Z + R) * BI);
@@ -1016,12 +988,12 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
         ++cells;
     }
     if (++s_wxLog == 120)
-        checkpointf("WEATHER draw: %s, %d particle(s) per cell, %d cell(s), wind %.2f %.2f, rain shadows %u",
-                    pr.streaks ? "streaks" : "quads", n, cells, g_windVel[0], g_windVel[1], (unsigned)g_rainShadows.size());
+        checkpointf("WEATHER draw: %s, %d particle(s) per cell, %d cell(s), cam (%.1f %.1f %.1f), wind %.2f %.2f, rain shadows %u | ground effects: %u spawns of %u tries, %u no surface, %u in a rain shadow",
+                    pr.streaks ? "streaks" : "quads", n, cells, camPos.m_X, camPos.m_Y, camPos.m_Z, g_windVel[0], g_windVel[1], (unsigned)g_rainShadows.size(),
+                    s_splashTotal, s_splashTries, s_splashNoSurf, s_splashShadow);
     glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_VERTEX_ARRAY);
     ApplyPass(PASS_WORLD_BASELINE);
-
-    if (!pr.groundFx.empty() && dt > 0.0f && g_rscTerrain != nullptr)
+    if (!pr.groundFx.empty() && dt > 0.0f)
     {
         static float s_gt = 0.0f; static uint32_t s_gh = 0;
         const float reach = pr.groundSpread + 3.0f;
@@ -1035,26 +1007,48 @@ void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16])
         }
         const float dens = pr.groundPerSec / (pr.groundSpread * pr.groundSpread * 0.65f);
         const float area = (mxx - mnx) * (mxz - mnz);
-        if (area > 1.0f && dens > 0.0f)
-        {
+        if (area > 1.0f && dens > 0.0f)        {
             const float interval = 1.0f / (area * dens);
             int spawned = 0;
             for (s_gt += dt; s_gt > interval; s_gt -= interval)
             {
                 if (++spawned > 6) { s_gt = 0.0f; break; }
                 Vector3 at(mnx + WxRnd() * (mxx - mnx), camPos.m_Y, mnz + WxRnd() * (mxz - mnz));
-                float gy = at.m_Y; Vector3 gn;
-                if (!GetTerrainHeightAt(*g_rscTerrain, at.m_X, at.m_Z, gy, gn, s_gh)) continue;
-                at.m_Y = gy;
-                if (WxInShadow(at, 1.0f)) continue;
+                ++s_splashTries;
+                float top = at.m_Y + 50.0f, surf = -1e30f;
+                if (SplashTerrainOnlyToken())
+                {
+                    float gy = 0.0f; Vector3 gn;
+                    if (g_rscTerrain != nullptr && GetTerrainHeightAt(*g_rscTerrain, at.m_X, at.m_Z, gy, gn, s_gh)) surf = gy;
+                }
+                else
+                {
+                    float hd = 0.0f; Vector3 hp;
+                    if (FireRayHitTest(Vector3(at.m_X, top, at.m_Z), Vector3(0.0f, -1.0f, 0.0f), 100.0f,
+                                       uniqueModels, placed, hd, hp, SIZE_MAX, true))
+                        surf = top - hd;
+                    if (surf < -1e29f)
+                    {
+                        Vector3 gn; float gy = 0.0f;
+                        for (float y = top; y > top - 100.0f && surf < -1e29f; y -= 8.0f)
+                            if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, at.m_X, y, at.m_Z, s_gh, gy, gn)
+                                && gy <= y + 1.8f && gy >= y - 8.0f) surf = gy;
+                    }
+                    if (s_splashNoSurf < 3)
+                        checkpointf("WEATHER splash probe: at (%.1f %.1f) from y %.1f -> ray %d surf %.1f (cam y %.1f, terrain %d, placed %u)",
+                                    at.m_X, at.m_Z, top, surf > -1e29f ? 1 : 0, surf, camPos.m_Y, g_rscTerrain ? 1 : 0, (unsigned)placed.size());
+                }
+                if (surf < -1e29f) { ++s_splashNoSurf; if (s_splashNoSurf <= 3) checkpointf("WEATHER splash probe: no surface under (%.1f %.1f %.1f) ray from y %.1f, terrain %d", at.m_X, at.m_Y, at.m_Z, top, g_rscTerrain ? 1 : 0); continue; }
+                at.m_Y = surf;
+                if (WxInShadow(at, 1.0f)) { ++s_splashShadow; continue; }
                 SpawnEffect(pr.groundFx, at, 48);
+                ++s_splashTotal;
             }
         }
     }
 }
 static void DrawPrecipitationOld(float dt, const Vector3& camPos, const float view[16])
 {
-
     PrecipFx& pr = g_precip;
     if (!pr.on || pr.count <= 0 || pr.range <= 0.0f || (g_dbgSkip & 256)) return;
     if (pr.texId == 0) pr.texId = LvlTex(pr.tex.c_str());
@@ -1097,7 +1091,6 @@ static void DrawPrecipitationOld(float dt, const Vector3& camPos, const float vi
         const float wx = bx0 + ti * R + p.x, wy = by0 + tj * R + p.y, wz = bz0 + tk * R + p.z;
         const float dx = wx - camPos.m_X, dy = wy - camPos.m_Y, dz = wz - camPos.m_Z;
         if (dx * dx + dy * dy + dz * dz > maxD2 || dx * fx + dy * fy + dz * fz < 0.2f) continue;
-
         const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
         const float h = pr.size * dist * 0.5f, ca = cosf(p.ang) * h, sa = sinf(p.ang) * h;
         const float cx[4] = { -ca + sa, ca + sa, ca - sa, -ca - sa }, cy[4] = { -sa - ca, sa - ca, sa + ca, -sa + ca };
@@ -1125,3 +1118,4 @@ static void DrawPrecipitationOld(float dt, const Vector3& camPos, const float vi
     glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_VERTEX_ARRAY);
     ApplyPass(PASS_WORLD_BASELINE);
 }
+

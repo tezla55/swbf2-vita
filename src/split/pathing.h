@@ -3,7 +3,6 @@ struct NavHub
 {
     Vector3 position;
     float radius = 0.0f;
-
     int16_t slotNext[5][8];
     uint8_t rowCount[5] = { 0, 0, 0, 0, 0 };
     uint32_t setBase = 0, setCount = 0;
@@ -12,15 +11,10 @@ struct NavHub
 };
 static std::vector<NavHub> g_navHubs;
 static std::vector<std::vector<uint16_t>> g_navAdj;
-
 static std::vector<std::vector<float>> g_navArcPenalty;
-
 static std::unordered_map<uint32_t, uint8_t> g_navArcFlags;
-
 static std::unordered_set<uint32_t> g_navArcJump;
-
 struct NavArcRec { uint16_t a, b; uint8_t attr; };
-
 static std::map<std::string, std::vector<std::pair<uint16_t, uint16_t>>> g_navArcByName;
 static std::set<uint32_t> g_navBlocked;
 static std::set<std::string> g_navBlockedNames;
@@ -68,7 +62,6 @@ struct NavBarrier
     uint32_t realFlag = 0;
     std::string name;
 };
-
 static std::vector<NavBarrier> g_navBarriers;
 static std::unordered_map<int64_t, std::vector<uint32_t>> g_navBarrierGrid;
 static const float BARRIER_GRID_CELL = 16.0f;
@@ -77,7 +70,6 @@ static const uint32_t BARRIER_BANS_SOLDIER = 1u;
 
 static bool PointInBarrier(const NavBarrier& b, float x, float z, float inflate)
 {
-
     const Vector4 invRot(-b.rotation.m_X, -b.rotation.m_Y, -b.rotation.m_Z, b.rotation.m_W);
     const Vector3 local = QuatRotateVector(invRot, Vector3(x - b.position.m_X, 0.0f, z - b.position.m_Z));
     return fabsf(local.m_X) <= (b.halfX + inflate) && fabsf(local.m_Z) <= (b.halfZ + inflate);
@@ -111,7 +103,6 @@ static void BuildNavBarriersFromLevel(Level* lvl)
         for (uint32_t i = 0; i < (uint32_t)barrs.Size(); ++i)
         {
             NavBarrier nb;
-
             nb.position = barrs[i].GetPosition();
             nb.position.m_Z = -nb.position.m_Z;
             {
@@ -176,13 +167,9 @@ static rbl::Box ToLegBox(const NavBarrier& b)
     const Vector3 v = QuatRotateVector(b.rotation, Vector3(0.0f, 0.0f, 1.0f));
     return rbl::Box{ b.position.m_X, b.position.m_Z, u.m_X, u.m_Z, v.m_X, v.m_Z, b.halfX, b.halfZ };
 }
-
 static bool g_iv3OldDbg = true;
-
 static bool g_iv3AheadDbg = false;
-
 static uint32_t g_iv3VehLegs = 0;
-
 struct PlanVehBox
 {
     float x = 0.0f, z = 0.0f;
@@ -219,7 +206,6 @@ static void ForEachSoldierBarrier(float x0, float z0, float x1, float z1, float 
         fn(rbl::Box{ b.x, b.z, b.fx, b.fz, -b.fz, b.fx, b.sx, b.sz });
     }
 }
-
 static bool PlanBarrierLeg(float sx, float sz, float gx, float gz, float r, std::vector<float>& corners,
                            const std::vector<PlanVehBox>* vehBoxes = nullptr, int ignoreVeh = -1)
 {
@@ -272,7 +258,6 @@ struct HintNodeData
     int reservedBy = -1;
 };
 static std::vector<HintNodeData> g_hintNodes;
-
 static std::vector<int> g_landHintIdx;
 
 static bool g_restartStateLog = false;
@@ -395,7 +380,6 @@ static std::string BuildMatchStateDump(unsigned matchNo, const char* when, const
         for (const auto& kv : g_aiGoalsByTeam) n += (unsigned)kv.second.size();
         add("RSTATE   goals teams=%u goals=%u\n", (unsigned)g_aiGoalsByTeam.size(), n);
     }
-
     add("RSTATE   fx ord=%u trc=%u blasts=%u beams=%u fx=%u worldfx=%u tow=%u boltlights=%u\n",
         (unsigned)g_activeOrdnance.size(), (unsigned)g_activeTracers.size(), (unsigned)g_blastFlashes.size(),
         (unsigned)g_beams.size(), (unsigned)g_fxLive.size(), (unsigned)g_worldFx.size(),
@@ -432,7 +416,6 @@ static void BuildHintNodesFromLevel(Level* lvl)
             HintNodeData hn;
             hn.position = hints[i].GetPosition();
             const Vector4 rot = hints[i].GetRotation();
-
             hn.forward = QuatRotateVector(rot, Vector3(0.0f, 0.0f, -1.0f));
 
             const uint16_t rawType = hints[i].GetType();
@@ -460,7 +443,6 @@ static void BuildHintNodesFromLevel(Level* lvl)
         counts[HINT_FORTIFICATION], counts[HINT_VEHICLECOVER],
         counts[1] + counts[3] + counts[4] + counts[5] + counts[6]);
     {
-
         std::map<int, int> raw;
         for (const HintNodeData& h : g_hintNodes) raw[h.type]++;
         std::string s = "BuildHintNodesFromLevel: raw hint types:";
@@ -477,8 +459,37 @@ static void BuildHintNodesFromLevel(Level* lvl)
     }
 }
 
+static bool g_navGraphDbg = false, g_navGraphOldDbg = false, g_nodePointOldDbg = false, g_navDirectOldDbg = false;
+static bool g_navFollowDbg = false, g_navFollowOldDbg = false;
+static bool g_navTokensRead = false;
+static void NavTokens()
+{
+    if (g_navTokensRead) return;
+    g_navTokensRead = true;
+    char b[512] = {};
+    if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
+    g_navGraphDbg = strstr(b, "navgraph") != nullptr;
+    g_navGraphOldDbg = strstr(b, "navgraphold") != nullptr;
+    g_nodePointOldDbg = strstr(b, "nodepointold") != nullptr;
+    g_navDirectOldDbg = strstr(b, "navdirectold") != nullptr;
+    g_navFollowDbg = strstr(b, "navfollow") != nullptr;
+    g_navFollowOldDbg = strstr(b, "navfollowold") != nullptr;
+}
+static uint32_t g_ngPlans = 0;
+static uint32_t g_ngOk = 0;
+static uint32_t g_ngDirect = 0;
+static uint32_t g_ngRoute = 0;
+static uint32_t g_ngAstar = 0;
+static uint32_t g_ngFail = 0;
+static double g_ngDetourSum = 0.0;
+static uint32_t g_ngDetourN = 0;
+static uint32_t g_ngLegs = 0;
+static uint32_t g_ngStalls = 0;
+static uint32_t g_ngBlocked = 0;
+
 static void BuildNavGraphFromLevel(Level* lvl)
 {
+    NavTokens();
     g_navHubs.clear();
     g_navAdj.clear();
     g_navArcList.clear(); g_navHubSoldier.clear(); g_navComp.clear();
@@ -500,7 +511,6 @@ static void BuildNavGraphFromLevel(Level* lvl)
             NavHub nh;
             nh.position = hubs[h].m_Position;
             nh.radius = hubs[h].m_Radius;
-
             nh.setBase = base; nh.setCount = (uint32_t)hubs.Size();
             size_t layerOff = 0;
             for (int t = 0; t < 5; ++t)
@@ -534,7 +544,6 @@ static void BuildNavGraphFromLevel(Level* lvl)
             const uint32_t b = base + (uint32_t)cons[c].m_End;
             if (a >= g_navHubs.size() || b >= g_navHubs.size()) continue;
             soldierArcs++;
-
             g_navAdj[a].push_back((uint16_t)b);
             const bool oneWay = ((uint32_t)cons[c].m_AttributeFlags & (uint32_t)LibSWBF2::EArcAttributeFlags::OneWay) != 0;
             if (!oneWay) g_navAdj[b].push_back((uint16_t)a);
@@ -565,13 +574,30 @@ static void BuildNavGraphFromLevel(Level* lvl)
         logf("VEHNAV route table by type (soldier hover small medium huge): hubs with rows %u %u %u %u %u | arc ends %u %u %u %u %u\n",
              withRows[0], withRows[1], withRows[2], withRows[3], withRows[4], slots[0], slots[1], slots[2], slots[3], slots[4]);
     }
+    if (g_navGraphDbg)
+    {
+        std::vector<int> comp(g_navHubs.size(), -1);
+        uint32_t isolated = 0, untyped = 0;
+        for (size_t i = 0; i < g_navHubs.size(); ++i)
+            if (i >= g_navAdj.size() || g_navAdj[i].empty()) { ++isolated; ++untyped; }
+        int nc = 0;
+        for (size_t s = 0; s < g_navHubs.size(); ++s)
+        {
+            if (comp[s] >= 0 || s >= g_navAdj.size() || g_navAdj[s].empty()) continue;
+            std::vector<size_t> st{ s }; comp[s] = nc;
+            while (!st.empty()) { size_t h = st.back(); st.pop_back(); for (uint16_t nb : g_navAdj[h]) if (nb < comp.size() && comp[nb] < 0 && !g_navAdj[nb].empty()) { comp[nb] = nc; st.push_back(nb); } }
+            ++nc;
+        }
+        uint32_t soldierArcsTotal = 0;
+        for (const auto& v : g_navAdj) soldierArcsTotal += (uint32_t)v.size();
+        checkpointf("NAVGRAPH graph: nodes %u (soldier %u), soldier arc directions %u, components %u, isolated %u",
+                    (unsigned)g_navHubs.size(), (unsigned)(g_navHubs.size() - untyped), soldierArcsTotal, nc, isolated);
+    }
 
     BuildNavBarriersFromLevel(lvl);
-
     BuildHintNodesFromLevel(lvl);
 
     {
-
         const float BARRIER_ARC_PENALTY = 12.0f;
         g_navArcPenalty.assign(g_navAdj.size(), std::vector<float>());
         uint32_t prunedByBarrier = 0;
@@ -612,7 +638,6 @@ static void PruneNavArcsBlockedByWorld(const std::vector<ModelData>& uniqueModel
                                        std::vector<PlacedInstance>& placed)
 {
     const float CHEST_Y = 1.0f;
-
     const float WORLD_ARC_PENALTY = 1.0f;
     uint32_t pruned = 0, kept = 0;
     for (size_t h = 0; h < g_navAdj.size(); ++h)
@@ -632,7 +657,6 @@ static void PruneNavArcsBlockedByWorld(const std::vector<ModelData>& uniqueModel
             const Vector3 origin(pa.m_X, pa.m_Y + CHEST_Y, pa.m_Z);
             const Vector3 dir(dx / len, dy / len, dz / len);
             float hitDist = 0.0f; Vector3 hitPt;
-
             const bool wallBetween = FireRayHitTest(origin, dir, len, uniqueModels, placed, hitDist, hitPt,
                                                     SIZE_MAX,  false);
             if (wallBetween) pruned++; else kept++;
@@ -640,7 +664,6 @@ static void PruneNavArcsBlockedByWorld(const std::vector<ModelData>& uniqueModel
                 logf("M404 world-penalized arc (%.1f,%.1f,%.1f) -> (%.1f,%.1f,%.1f) hit at %.1f of %.1fm\n",
                     pa.m_X, pa.m_Y, pa.m_Z, pb.m_X, pb.m_Y, pb.m_Z, hitDist, len);
             survivors.push_back(nb);
-
             survivorPenalty.push_back((h < g_navArcPenalty.size() && survivorPenalty.size() < g_navArcPenalty[h].size()
                                        ? g_navArcPenalty[h][survivorPenalty.size()] : 1.0f)
                                       * (wallBetween ? WORLD_ARC_PENALTY : 1.0f));
@@ -723,7 +746,6 @@ static bool NavFindPath(int startHub, int goalHub, std::vector<uint16_t>& outPat
                 auto fl = g_navArcFlags.find(((uint32_t)current << 16) | nb);
                 if (fl == g_navArcFlags.end() || (fl->second & requireFlag) == 0) continue;
             }
-
             const float penalty = (current < g_navArcPenalty.size() && ni < g_navArcPenalty[current].size())
                                   ? g_navArcPenalty[current][ni] : 1.0f;
             const float tentative = gScore[current] + heuristic(current, nb) * penalty;
@@ -789,7 +811,6 @@ static RnLocate RetailNavLocate(const Vector3& p)
     }
     return r;
 }
-
 static float RnRouteLen(const std::vector<uint16_t>& path)
 {
     float s = 0.0f;
@@ -801,7 +822,6 @@ static float RnRouteLen(const std::vector<uint16_t>& path)
     return s;
 }
 static uint32_t g_rnLocHub = 0, g_rnLocCorridor = 0, g_rnLocNearest = 0;
-
 static int NavComponentOf(const Vector3& p)
 {
     if (g_navComp.size() != g_navHubs.size())
@@ -822,7 +842,6 @@ static int NavComponentOf(const Vector3& p)
     const int h = l.hub >= 0 ? l.hub : l.arcA;
     return h >= 0 ? g_navComp[(size_t)h] : -1;
 }
-
 static uint32_t g_routeLcg = 0x2545f491u;
 static uint32_t RouteRand()
 {
@@ -831,7 +850,6 @@ static uint32_t RouteRand()
     return (g_routeLcg & 0xffff0000u) | (a >> 16);
 }
 static uint32_t g_routeWalks = 0, g_routeFallbacks = 0;
-
 static int RouteNextHop(int h, int arr, int dest, int type = 0)
 {
     const NavHub& H = g_navHubs[(size_t)h];
@@ -865,7 +883,6 @@ static int RouteNextHop(int h, int arr, int dest, int type = 0)
     }
     return -1;
 }
-
 static bool RouteWalk(int start, int goal, std::vector<uint16_t>& out, int type = 0)
 {
     out.clear(); out.push_back((uint16_t)start);
@@ -889,7 +906,6 @@ static bool SameArcOldToken()
     if (r < 0) { r = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "samearcold")) r = 1; } }
     return r == 1;
 }
-
 static bool GoalLegOldToken()
 {
     static int r = -1;
@@ -898,13 +914,14 @@ static bool GoalLegOldToken()
 }
 static bool RetailNavPlan(const Vector3& from, const Vector3& to, std::vector<uint16_t>& out, const int* avoid = nullptr)
 {
+    NavTokens();
     out.clear();
+    ++g_ngPlans;
     { static bool s_hd = false; if (!s_hd) { s_hd = true; char tb[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f); }
         if (strstr(tb, "hubdump")) for (size_t q = 0; q < g_navHubs.size(); ++q) { std::string ad; if (q < g_navAdj.size()) for (uint16_t o : g_navAdj[q]) { ad += std::to_string(o); ad += ","; }
             checkpointf("HUBGRAPH %u (%.1f,%.1f,%.1f) r %.1f comp %d soldier %d adj %s", (unsigned)q, g_navHubs[q].position.m_X, g_navHubs[q].position.m_Y, g_navHubs[q].position.m_Z, g_navHubs[q].radius,
                         q < g_navComp.size() ? g_navComp[q] : -9, q < g_navHubSoldier.size() ? (int)g_navHubSoldier[q] : -1, ad.c_str()); } } }
     const RnLocate s = RetailNavLocate(from), g = RetailNavLocate(to);
-
     if (!SameArcOldToken())
     {
         const bool sameNode = s.hub >= 0 && s.hub == g.hub;
@@ -912,7 +929,7 @@ static bool RetailNavPlan(const Vector3& from, const Vector3& to, std::vector<ui
                           && ((s.arcA == g.arcA && s.arcB == g.arcB) || (s.arcA == g.arcB && s.arcB == g.arcA));
         const bool nodeToArc = s.hub >= 0 && g.hub < 0 && (g.arcA == s.hub || g.arcB == s.hub);
         const bool arcToNode = s.hub < 0 && g.hub >= 0 && (s.arcA == g.hub || s.arcB == g.hub);
-        if (sameNode || sameArc || nodeToArc || arcToNode) { ++g_rnDirect; return true; }
+        if (sameNode || sameArc || nodeToArc || arcToNode) { ++g_rnDirect; ++g_ngDirect; ++g_ngOk; return true; }
     }
     std::vector<int> starts, goals;
     if (s.hub >= 0) starts.push_back(s.hub);
@@ -920,9 +937,10 @@ static bool RetailNavPlan(const Vector3& from, const Vector3& to, std::vector<ui
     if (s.tier == 1) ++g_rnLocHub; else if (s.tier == 2) ++g_rnLocCorridor; else if (s.tier == 3) ++g_rnLocNearest;
     if (g.hub >= 0) goals.push_back(g.hub);
     else if (g.arcA >= 0) { goals.push_back(g.arcA); goals.push_back(g.arcB); }
-    if (starts.empty() || goals.empty()) return false;
+    if (starts.empty() || goals.empty()) { ++g_ngFail; return false; }
     float best = 3.4e38f;
     std::vector<uint16_t> path;
+    bool usedRoute = false, usedAstar = false;
     for (int sh : starts)
         for (int gh : goals)
         {
@@ -931,14 +949,30 @@ static bool RetailNavPlan(const Vector3& from, const Vector3& to, std::vector<ui
             {
                 ++g_routeFallbacks;
                 if (!NavFindPath(sh, gh, path, 1, avoid) && !(avoid && NavFindPath(sh, gh, path))) continue;
+                usedAstar = true;
             }
+            else usedRoute = true;
             const Vector3& a = g_navHubs[sh].position; const Vector3& b = g_navHubs[gh].position;
             const float c = sqrtf((from.m_X - a.m_X) * (from.m_X - a.m_X) + (from.m_Z - a.m_Z) * (from.m_Z - a.m_Z))
                           + RnRouteLen(path)
                           + sqrtf((to.m_X - b.m_X) * (to.m_X - b.m_X) + (to.m_Z - b.m_Z) * (to.m_Z - b.m_Z));
             if (c < best) { best = c; out = path; }
         }
-    return !out.empty();
+    if (out.empty()) { ++g_ngFail; return false; }
+    ++g_ngOk;
+    if (usedRoute) ++g_ngRoute; else if (usedAstar) ++g_ngAstar;
+    {
+        const float straight = sqrtf((to.m_X - from.m_X) * (to.m_X - from.m_X) + (to.m_Z - from.m_Z) * (to.m_Z - from.m_Z));
+        if (straight >= 1.0f)
+        {
+            const Vector3& a = g_navHubs[out.front()].position; const Vector3& b = g_navHubs[out.back()].position;
+            const float walked = sqrtf((a.m_X - from.m_X) * (a.m_X - from.m_X) + (a.m_Z - from.m_Z) * (a.m_Z - from.m_Z))
+                               + RnRouteLen(out)
+                               + sqrtf((to.m_X - b.m_X) * (to.m_X - b.m_X) + (to.m_Z - b.m_Z) * (to.m_Z - b.m_Z));
+            g_ngDetourSum += (double)(walked / straight); ++g_ngDetourN;
+        }
+    }
+    return true;
 }
 
 static const char* FactionSuffixForTeam(int team)
@@ -959,8 +993,8 @@ static float CpValue(const std::map<std::string, float>& m, const char* fac)
 }
 
 static int NavComponentOf(const Vector3& p);
-
-static int RetailConquestPost(int team, const Vector3& fromPos, bool& outDefend)
+static int RetailConquestPost(int team, const Vector3& fromPos, bool& outDefend,
+                              bool retailAffiliation = false, int excludeCp = -1, uint32_t banMask = 0)
 {
     const char* fac = FactionSuffixForTeam(team);
     const size_t n = g_commandPosts.size();
@@ -973,8 +1007,12 @@ static int RetailConquestPost(int team, const Vector3& fromPos, bool& outDefend)
         for (size_t i = 0; i < n; ++i)
         {
             const CommandPostState& cp = g_commandPosts[i];
-            const bool ally = cp.team == team, enemy = cp.team >= 1 && cp.team != team && IsHostile(cp.team, team);
+            const bool ally = retailAffiliation ? (cp.team >= 1 && IsFriend(team, cp.team)) : (cp.team == team);
+            const bool enemy = retailAffiliation ? (cp.team >= 1 && IsHostile(team, cp.team))
+                                                 : (cp.team >= 1 && cp.team != team && IsHostile(cp.team, team));
             if (pass == 0 && ally) continue;
+            if (excludeCp >= 0 && (int)i == excludeCp) continue;
+            if (banMask != 0 && ((uint32_t)cp.strategicBan & banMask) != 0) continue;
             const float v = ally ? CpValue(cp.valueDef, fac) : enemy ? CpValue(cp.valueAtk, fac)
                                  : 0.5f * (CpValue(cp.valueAtk, fac) + CpValue(cp.valueDef, fac));
             if (v <= 0.0f) continue;
@@ -987,23 +1025,25 @@ static int RetailConquestPost(int team, const Vector3& fromPos, bool& outDefend)
         {
             if (w[i] <= 0.0f) continue;
             acc += w[i];
-            if (r <= acc) { outDefend = (g_commandPosts[i].team == team); return (int)i; }
+            if (r <= acc) { outDefend = retailAffiliation ? IsFriend(team, g_commandPosts[i].team) : (g_commandPosts[i].team == team); return (int)i; }
         }
-        for (size_t i = n; i-- > 0; ) if (w[i] > 0.0f) { outDefend = (g_commandPosts[i].team == team); return (int)i; }
+        for (size_t i = n; i-- > 0; ) if (w[i] > 0.0f) { outDefend = retailAffiliation ? IsFriend(team, g_commandPosts[i].team) : (g_commandPosts[i].team == team); return (int)i; }
     }
-    const int i = rand() % (int)n;
-    outDefend = (g_commandPosts[(size_t)i].team == team);
+    if (excludeCp >= 0 && n <= 1) return -1;
+    int i = rand() % (int)n;
+    if (excludeCp >= 0 && i == excludeCp) i = (i + 1) % (int)n;
+    outDefend = retailAffiliation ? IsFriend(team, g_commandPosts[(size_t)i].team) : (g_commandPosts[(size_t)i].team == team);
     return i;
 }
 static bool g_retailConquest = true;
 static int ChooseConquestPost(int team, const Vector3& fromPos, int currentCp,
                               const std::vector<int>& assigned, const std::vector<int>& enemiesNear,
-                              int teamUnits, bool& outDefend)
+                              int teamUnits, bool& outDefend, bool retailAffiliation = false)
 {
-    if (g_retailConquest) return RetailConquestPost(team, fromPos, outDefend);
+    if (g_retailConquest) return RetailConquestPost(team, fromPos, outDefend, retailAffiliation,
+                                                    retailAffiliation ? currentCp : -1);
     const char* fac = FactionSuffixForTeam(team);
     const size_t n = g_commandPosts.size();
-
     bool dmOnly = TeamDeathmatchOnly(team);
     std::vector<float> w(n, 0.0f);
     float sumW = 0.0f;
@@ -1013,7 +1053,6 @@ static int ChooseConquestPost(int team, const Vector3& fromPos, int currentCp,
         if (cp.team == team)
         {
             if (dmOnly) continue;
-
             float threat = 0.25f + 0.5f * (float)enemiesNear[i];
             if (cp.captureCount > 0 && cp.captureTeam != team) threat += 2.0f;
             w[i] = CpValue(cp.valueDef, fac) * fminf(threat, 4.0f);
@@ -1025,7 +1064,6 @@ static int ChooseConquestPost(int team, const Vector3& fromPos, int currentCp,
     if (sumW <= 0.0f)
     {
         if (!dmOnly) return -1;
-
         int best = -1; float bd = -1.0f;
         for (size_t i = 0; i < n; ++i)
         {
@@ -1075,7 +1113,6 @@ static const CommandPostState* ChooseAITargetCP(int team, const Vector3& fromPos
         if (cp.team == team) continue;
         float dx = cp.position.m_X - fromPos.m_X, dz = cp.position.m_Z - fromPos.m_Z;
         float distSq = dx * dx + dz * dz;
-
         int insertAt = candidateCount < 3 ? candidateCount : -1;
         for (int i = 0; i < candidateCount && i < 3; ++i)
         {
@@ -1093,7 +1130,6 @@ static const CommandPostState* ChooseAITargetCP(int team, const Vector3& fromPos
             if (candidateCount < 3) candidateCount++;
         }
     }
-
     for (int i = 0; i < candidateCount; ++i)
         if (currentCpIndex >= 0 && candidates[i] == &g_commandPosts[(size_t)currentCpIndex]) return candidates[i];
     if (candidateCount > 0) return candidates[unitIndex % (size_t)candidateCount];
@@ -1112,18 +1148,13 @@ static const CommandPostState* ChooseAITargetCP(int team, const Vector3& fromPos
 
 static uint64_t g_aiCollisionUs = 0;
 static uint64_t g_postFxUs = 0;
-
 static uint64_t g_aiLapT = 0, g_aiSecUs[15] = {};
 static int g_aiLapSec = -1;
 static bool g_aiProf = false;
-
 static bool g_spkFrameDbg = false;
-
 static uint64_t g_spkMark[8] = {};
 static inline void SpkMark(int i) { if (g_spkFrameDbg) g_spkMark[i] = PerfRealUs(); }
-
 static uint64_t g_spkAiPart[6] = {};
-
 static inline void AiLap(int nextSec)
 {
     if (!g_aiProf) return;
@@ -1131,7 +1162,6 @@ static inline void AiLap(int nextSec)
     if (g_aiLapSec >= 0) g_aiSecUs[g_aiLapSec] += t - g_aiLapT;
     g_aiLapT = t; g_aiLapSec = nextSec;
 }
-
 static bool TumbleRollOldToken()
 {
     static int s = -1;
@@ -1157,7 +1187,6 @@ static void IntegrateAIBlastPush(AIUnitState& au, PlacedInstance& pi, float delt
                 au.pushVelY -= 9.81f * deltaSec;
                 const float decay = fmaxf(0.0f, 1.0f - deltaSec * 2.0f);
                 au.pushVelX *= decay; au.pushVelZ *= decay;
-
                 bool retailLanded = false;
                 if (g_retailSoldierCollision)
                 {
@@ -1165,22 +1194,19 @@ static void IntegrateAIBlastPush(AIUnitState& au, PlacedInstance& pi, float delt
                     rsc::Body& rb = au.rscBody;
                     rb.pos = rsc::V3(pi.position.m_X, pi.position.m_Y, pi.position.m_Z);
                     rb.vel = rsc::V3(au.pushVelX, au.pushVelY, au.pushVelZ);
-                    rsc::ResolveContacts(g_rscWorld, rb, 0.0f, 0.0f, au.rscScale > 0.0f ? au.rscScale : 1.0f, nullptr, nullptr, 4, false);
+                    rsc::ResolveContacts(g_rscWorld, rb, 0.0f, 0.0f, au.rscScale > 0.0f ? au.rscScale : 1.0f, nullptr, nullptr, 4, false, au.vehicleClaim >= 0 ? au.vehicleClaim : -1);
                     pi.position = Vector3(rb.pos.x, rb.pos.y, rb.pos.z);
                     au.pushVelX = rb.vel.x; au.pushVelZ = rb.vel.z;
                     if (au.pushVelY < 0.0f || rb.vel.y < au.pushVelY) au.pushVelY = rb.vel.y;
                     retailLanded = rb.grounded && au.pushVelY <= 0.0f;
-
                     if (retailLanded && (g_thrownFreezeOldDbg ? au.pushVelY < 0.0f : au.pushVelY <= 0.0f))
                     {
                         if (au.pushVelY == 0.0f && au.thrown && au.thrownPhase == 1) ++g_thrownFreezeFixed;
                         au.pushVelY = -0.01f;
                     }
                 }
-
                 if (au.pushVelY < 0.0f)
                 {
-
                     float gy = pi.position.m_Y; Vector3 gn;
                     if (g_retailSoldierCollision ? retailLanded
                         : (GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef,
@@ -1190,9 +1216,7 @@ static void IntegrateAIBlastPush(AIUnitState& au, PlacedInstance& pi, float delt
                     {
                         pi.position.m_Y = gy;
                         if (g_retailSoldierCollision) { au.rscBody.vel = rsc::V3(0, 0, 0); au.rscBody.airTime = 0.0f; }
-
                         const float hs = sqrtf(au.pushVelX * au.pushVelX + au.pushVelZ * au.pushVelZ);
-
                         const bool rollOld = TumbleRollOldToken();
                         if (au.thrown && au.thrownPhase == 1 && (rollOld ? hs > 3.0f : (hs >= 4.0f || au.thrownTimer < 0.5f) && au.thrownTimer < 0.75f))
                         {
@@ -1203,13 +1227,11 @@ static void IntegrateAIBlastPush(AIUnitState& au, PlacedInstance& pi, float delt
                             return;
                         }
                         au.pushVelX = au.pushVelY = au.pushVelZ = 0.0f;
-
                         if (au.thrown && au.life == AI_LIFE_ALIVE && au.thrownPhase == 1) { au.thrownPhase = 2; au.thrownTimer = 0.0f; au.thrownSliding = false; }
                         else if (au.thrown && au.life != AI_LIFE_ALIVE) { au.thrown = false; au.thrownPhase = 0; }
                     }
                     else
                     {
-
                         float ty; Vector3 tn;
                         if (GetTerrainHeightAt(terrainData, pi.position.m_X, pi.position.m_Z, ty, tn, au.terrainHint) && pi.position.m_Y < ty - 8.0f)
                         {
@@ -1229,20 +1251,16 @@ static void IntegrateAIBlastPush(AIUnitState& au, PlacedInstance& pi, float delt
 static uint32_t g_aiBigRiseDiagCount = 0;
 static uint32_t g_aiCurbSteps = 0;
 static uint32_t g_aiSpreadInBarrier = 0;
-
 static std::set<size_t> g_aiTraceSet;
 static bool AITraceUnit(size_t n) { return g_aiTraceSet.count(n) > 0; }
-
 static int g_bbTraceUnit = -1;
 static float g_bbTraceLeft = 0.0f;
 static uint32_t g_bbDumps = 0;
 static float g_bbMatchSec = 0.0f;
 static bool g_bbSamples = false;
 static bool g_ptrackDbg = false;
-
 static bool g_pinPlayer = false; static float g_pinDmgAcc = 0.0f;
 static std::vector<float> g_bbAtSec; static int g_bbFixedUnit = -1;
-
 struct PadSelPress { uint32_t frame; uint32_t buttons; };
 static std::vector<PadSelPress> g_padSelFrames;
 static bool g_freeCamBoot = false;
@@ -1252,7 +1270,6 @@ static void BlackBoxDump(const std::vector<PlacedInstance>& placed, const Vector
     sceIoMkdir("ux0:data/swbf2/blackbox", 0777);
     char path[96]; snprintf(path, sizeof(path), "ux0:data/swbf2/blackbox/bb_%03u.txt", g_bbDumps);
     FILE* f = fopen(path, "w");
-
     int pick = g_bbFixedUnit; float bestD = 40.0f;
     const float fx = -sinf(eyeYaw), fz = -cosf(eyeYaw);
     if (pick < 0)
@@ -1296,19 +1313,16 @@ static void BlackBoxDump(const std::vector<PlacedInstance>& placed, const Vector
     checkpointf("M532 BLACKBOX %u (%s): %u AI alive, state of every unit -> %s; tracing u%d every frame for 10 s", g_bbDumps, why, alive, path, pick);
 }
 static uint32_t g_aiSpotUnreachable = 0;
-
 static uint32_t g_aiResolverLiftCount = 0;
 static float g_aiResolverLiftMax = 0.0f;
 static uint32_t g_aiTunnelRedo = 0;
 static uint32_t g_aiUpperLift = 0;
 static uint32_t g_aiRefusedStepCount = 0;
-
 static float ClassCollisionRootScale(const std::string& cls)
 {
     auto lit = g_unitClassLoadout.find(cls);
     return (lit != g_unitClassLoadout.end()) ? lit->second.collisionRootScale : 1.0f;
 }
-
 static bool g_vehAvoidDbg = false;
 static bool g_vaPlayerVehPush = false;
 static bool VehicleBarrierAt(float x, float z, float r);
@@ -1329,7 +1343,6 @@ struct VehAvoidTally
     float dtSum = 0.0f;
 };
 static VehAvoidTally g_va;
-
 static float DeepestWallOverlap(const rsc::World& w, const rsc::V3& s, float r)
 {
     float worst = 0.0f;
@@ -1394,7 +1407,6 @@ static void HullProbe(const PlacedInstance& pi, const ModelData* md, const Vecto
     insideBox = false; surfDist = 1e30f; sphereClear = 0.0f;
     if (md == nullptr) return;
     const Vector3 d(p.m_X - pi.position.m_X, p.m_Y - pi.position.m_Y, p.m_Z - pi.position.m_Z);
-
     const Vector4 qInv(-pi.rotation.m_X, -pi.rotation.m_Y, -pi.rotation.m_Z, pi.rotation.m_W);
     const Vector3 l = QuatRotateVector(qInv, d);
     Vector3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
@@ -1409,7 +1421,6 @@ static void HullProbe(const PlacedInstance& pi, const ModelData* md, const Vecto
         insideBox = (l.m_X > lo.m_X && l.m_X < hi.m_X && l.m_Y > lo.m_Y && l.m_Y < hi.m_Y && l.m_Z > lo.m_Z && l.m_Z < hi.m_Z);
     for (const CollisionFloorTri& t : md->solidTris)
     {
-
         auto W = [&](const Vector3& v) { const Vector3 r = QuatRotateVector(pi.rotation, v);
                                          return rsc::V3(pi.position.m_X + r.m_X, pi.position.m_Y + r.m_Y, pi.position.m_Z + r.m_Z); };
         const rsc::V3 cp = rsc::ClosestOnTri(rsc::V3(p.m_X, p.m_Y, p.m_Z), W(t.localA), W(t.localB), W(t.localC));
@@ -1424,7 +1435,6 @@ static void HullProbe(const PlacedInstance& pi, const ModelData* md, const Vecto
         sphereClear = sqrtf(dx * dx + dy * dy + dz * dz) - md->boundRadius;
     }
 }
-
 static const ModelData* VehiclePosedModel(const VehicleState& v, const PlacedInstance& pi, const std::vector<ModelData>& models)
 {
     if (v.poseModel < models.size() && !models[v.poseModel].solidTris.empty()) return &models[v.poseModel];
@@ -1433,14 +1443,10 @@ static const ModelData* VehiclePosedModel(const VehicleState& v, const PlacedIns
     return nullptr;
 }
 struct ExitSpot { Vector3 pos; int cand; bool ground; };
-
 static bool g_exitOldDbg = getenv("SWBF2_EXITOLD") != nullptr;
 static bool g_exitGeoDbg = false;
-
 static bool g_exitHullDbg = getenv("SWBF2_EXITHULL") != nullptr;
-
 static bool g_exitAnywhereDbg = getenv("SWBF2_EXITANYWHERE") != nullptr;
-
 static bool g_chairExitOldDbg = getenv("SWBF2_CHAIREXITOLD") != nullptr;
 
 static void VehicleExitSphere(const VehicleState& v, const std::vector<PlacedInstance>& placedRef,
@@ -1500,21 +1506,18 @@ static ExitSpot RetailExitSpot(const Vector3& vp, float yaw, const Vector3& coll
                         vp.m_Z + rgt.m_Z * cand[i][0] * rho + fwd.m_Z * cand[i][1] * rho);
         if (i != 8)
         {
-
             const Vector3 a(collCentre.m_X, vp.m_Y + 1.0f, collCentre.m_Z);
             const Vector3 d(c.m_X - a.m_X, 0.0f, c.m_Z - a.m_Z);
             const float len = sqrtf(d.m_X * d.m_X + d.m_Z * d.m_Z);
             float hd = 0.0f; Vector3 hp;
             if (len > 0.01f && FireRayHitTest(a, d, len, uniqueModels, placed, hd, hp, selfPlaced, true) && hd < len - 0.02f) continue;
         }
-
         float upT = 1.0f;
         {
             float hd = 0.0f; Vector3 hp;
             if (FireRayHitTest(c, Vector3(0.0f, 1.0f, 0.0f), 5.0f, uniqueModels, placed, hd, hp, selfPlaced, true)) upT = hd / 5.0f;
         }
         const Vector3 top(c.m_X, c.m_Y + 5.0f * upT - 0.1f, c.m_Z);
-
         const float downMax = 15.5f;
         float best = downMax;
         {
@@ -1529,13 +1532,11 @@ static ExitSpot RetailExitSpot(const Vector3& vp, float yaw, const Vector3& coll
         {
             r.pos = Vector3(c.m_X, top.m_Y - best, c.m_Z);
             r.cand = i; r.ground = true;
-
             if (StaticOverlapAt(r.pos, scale, false) <= rsc::kRadius + 0.03f) return r;
         }
     }
     return r;
 }
-
 static float ExitWallDist(const Vector3& p, float reach, const std::vector<ModelData>& uniqueModels,
                           const std::vector<PlacedInstance>& placed, size_t selfPlaced)
 {
@@ -1550,7 +1551,6 @@ static float ExitWallDist(const Vector3& p, float reach, const std::vector<Model
     }
     return best;
 }
-
 static bool ExitPathBlocked(const Vector3& vp, const Vector3& spot, const std::vector<ModelData>& uniqueModels,
                             const std::vector<PlacedInstance>& placed, size_t selfPlaced, float& hitAt)
 {
@@ -1577,7 +1577,6 @@ struct ExitGeoTally
     bool done = false;
 };
 static ExitGeoTally g_exitGeo;
-
 static void ExitGeoSweep(float scale, const TerrainData& terrainData, const std::vector<ModelData>& uniqueModels,
                          const std::vector<PlacedInstance>& placed)
 {
@@ -1615,12 +1614,10 @@ static void ExitGeoSweep(float scale, const TerrainData& terrainData, const std:
             {
                 const float yaw = yi * 0.785398f;
                 const Vector3 oldS = ExitSpotOld(p, yaw, side, terrainData, uniqueModels, placed, v.cls.c_str());
-
                 Vector3 sc = p; float sr = hullR;
                 if (dit->second.IsFlyer() && !g_exitHullDbg)
                 { VehicleExitSphere(v, placed, uniqueModels, sc, sr); if (sr <= 0.0f) { sc = p; sr = hullR; } }
                 const ExitSpot ns = RetailExitSpot(p, yaw, sc, sr, scale, terrainData, uniqueModels, placed, v.placedIndex);
-
                 Vector3 oldP = oldS, newP = ns.pos;
                 { float oy = oldP.m_Y; Vector3 on(0.0f, 1.0f, 0.0f); uint32_t oh = 0;
                   if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, oldP.m_X, p.m_Y + 2.0f, oldP.m_Z, oh, oy, on)) oldP.m_Y = oy; }
@@ -1667,7 +1664,6 @@ static void ExitGeoSweep(float scale, const TerrainData& terrainData, const std:
     checkpointf("EXITGEO worst old: %s", g_exitGeo.oldWorst.c_str());
     checkpointf("EXITGEO worst new: %s", g_exitGeo.newWorst.c_str());
 }
-
 static bool NearestVehicleGap(const Vector3& p, const std::vector<PlacedInstance>& placed, float& gap, bool& moving,
                               std::string& cls, size_t* outVeh = nullptr)
 {
@@ -1689,7 +1685,6 @@ static bool NearestVehicleGap(const Vector3& p, const std::vector<PlacedInstance
     if (outVeh) *outVeh = bestV;
     return true;
 }
-
 static void VehAvoidTick(float dt, const std::vector<PlacedInstance>& placed)
 {
     g_va.dtSum += dt;
@@ -1722,14 +1717,12 @@ static void VehAvoidAiSample(AIUnitState& au, const PlacedInstance& pi, float in
     if (intended > 0.0001f && achieved < 0.35f * intended)
     {
         ++g_va.aiStuck;
-
         if (VehicleBarrierAt(pi.position.m_X, pi.position.m_Z, rsc::kRadius)) ++g_va.aiStuckInBarrier;
         if (near)
         {
             ++g_va.aiStuckNear;
             if (moving) ++g_va.aiStuckNearMoving;
             if (gap < 0.0f) ++g_va.aiStuckInHull;
-
             if (au.stuckNearRun == 0) ++g_va.aiStuckNearRuns;
             au.stuckNearRun = (au.stuckNearRun < 60000) ? au.stuckNearRun + 1 : au.stuckNearRun;
             if (au.stuckNearRun > g_va.aiStuckNearRunMax) g_va.aiStuckNearRunMax = au.stuckNearRun;
@@ -1788,7 +1781,6 @@ static void VehAvoidPlayerSample(const Vector3& p, const std::string& cls, bool 
         g_va.dtSum = 0.0f;
     }
 }
-
 static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& startPos, float dt,
                          const std::vector<ModelData>& uniqueModels, std::vector<PlacedInstance>& placedRef, const TerrainData& td)
 {
@@ -1805,18 +1797,15 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
     }
     const bool crouch = (au.currentPose == AIPOSE_CROUCH);
     const int boxH0 = rsc::BoxInsideHits(), boxD0 = rsc::BoxInsideDown();
-
     rsc::V3 preResolve = b.pos;
     b.wallPush = rsc::V3(0, 0, 0);
     int redo = 0;
-    bool upperOnly = rsc::StepMove(g_rscWorld, b, rsc::V3(startPos.m_X, startPos.m_Y, startPos.m_Z), dx, dz, dt, fx, fz, au.rscScale, crouch, &preResolve, &redo);
+    bool upperOnly = rsc::StepMove(g_rscWorld, b, rsc::V3(startPos.m_X, startPos.m_Y, startPos.m_Z), dx, dz, dt, fx, fz, au.rscScale, crouch, &preResolve, &redo, nullptr, nullptr, au.vehicleClaim >= 0 ? au.vehicleClaim : -1);
     g_aiTunnelRedo += (uint32_t)redo;
-
     if (upperOnly && b.grounded)
     {
-        if (rsc::LiftOutOfFloor(g_rscWorld, b, fx, fz, au.rscScale, crouch)) { upperOnly = false; ++g_aiUpperLift; }
+        if (rsc::LiftOutOfFloor(g_rscWorld, b, fx, fz, au.rscScale, crouch, nullptr, nullptr, au.vehicleClaim >= 0 ? au.vehicleClaim : -1)) { upperOnly = false; ++g_aiUpperLift; }
     }
-
     if (upperOnly && !au.upperGroundLogged)
     {
         au.upperGroundLogged = true;
@@ -1836,7 +1825,6 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
     }
     else if (b.grounded && !upperOnly) au.upperGroundLogged = false;
     au.upperGroundNow = upperOnly;
-
     if (rsc::BoxInsideHits() != boxH0) { au.fallBoxHits += rsc::BoxInsideHits() - boxH0; au.fallBoxDown += rsc::BoxInsideDown() - boxD0; }
     au.fallTrackSec -= dt;
     if (au.fallTrackSec <= 0.0f && b.grounded)
@@ -1861,11 +1849,9 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
         }
     }
     if (b.grounded) au.fallBoxHits = au.fallBoxDown = 0;
-
     if (!b.grounded && b.airTime > 2.0f)
     {
         float ty; Vector3 tn;
-
         static int s_fnOld = -1;
         if (s_fnOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_fnOld = strstr(ab, "fallnetold") ? 1 : 0; }
         const bool belowLastFloor = s_fnOld || au.fallTrackN == 0 || b.pos.y < au.fallTrack[(au.fallTrackN - 1) % 8].m_Y - 8.0f;
@@ -1879,14 +1865,12 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
     }
     if (b.grounded) { b.vel.y = 0.0f; b.airTime = 0.0f; } else b.airTime += dt;
     pi.position = Vector3(b.pos.x, b.pos.y, b.pos.z);
-
     const float keepY = pi.position.m_Y;
     const Vector3 preVehPush = pi.position;
     g_zeroResolveVehiclesOnly = true;
     ResolveSoldierCollisionZero(pi.position, Vector3(startPos.m_X, keepY, startPos.m_Z), uniqueModels, placedRef, au.placedIndex);
     g_zeroResolveVehiclesOnly = false;
     pi.position.m_Y = keepY;
-
     {
         const size_t ui = (size_t)(&au - g_aiUnits.data());
         if (ui < g_aiUnits.size())
@@ -1895,7 +1879,6 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
             if (g_resolveHits > 0) { g_ivNormalX[ui] += g_resolveSumN.m_X; g_ivNormalZ[ui] += g_resolveSumN.m_Z; }
             if (g_infVehDbg)
             {
-
                 const float pushX = pi.position.m_X - preVehPush.m_X, pushZ = pi.position.m_Z - preVehPush.m_Z;
                 const float pushD = sqrtf(pushX * pushX + pushZ * pushZ);
                 const float movedX = pi.position.m_X - startPos.m_X, movedZ = pi.position.m_Z - startPos.m_Z;
@@ -1906,7 +1889,6 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
                     if (!g_ivContactUnits) ++g_ivContactUnits;
                     if (pushD > 0.02f) ++g_ivOverlapFrames;
                 }
-
                 if (ui >= g_ivPushRun.size())
                 {
                     g_ivPushRun.resize(ui + 1, 0); g_ivPushGap.resize(ui + 1, 0); g_ivPushTold.resize(ui + 1, 0);
@@ -1924,7 +1906,6 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
                     if (g_ivPushRun[ui] == 30 && !g_ivPushTold[ui])
                     {
                         g_ivPushTold[ui] = 1;
-
                         checkpointf("INFVEH push >= 1 s: u%u \"%s\" team %d at (%.2f,%.2f,%.2f) goal offset (%+.2f,%+.2f) %.1f m move (%+.2f,%+.2f) moved %.2f of %.2f | hit \"%s\" n(%.2f,%.2f,%.2f) sum n(%.2f,%.2f) hits %u | claim %d plan-pending %d path %d %u/%u nav %u/%u stuck %.1f s steers %u",
                             (unsigned)ui, pi.unitClass.c_str(), pi.team, pi.position.m_X, pi.position.m_Y, pi.position.m_Z,
                             au.goalX, au.goalZ, au.goalD, (travel > 1e-3f ? dx : 0.0f), (travel > 1e-3f ? dz : 0.0f), movedD, travel,
@@ -1952,7 +1933,6 @@ static void RetailAIStep(AIUnitState& au, PlacedInstance& pi, const Vector3& sta
                         if (ui < g_ivPushSteer.size()) g_ivPushSteer[ui] = 0;
                     }
                 }
-
                 if (!pi.inVehicle)
                     for (size_t h = 0; h + 7 < g_ivHull.size(); h += 8)
                     {
@@ -1981,24 +1961,20 @@ static void ApplyAIGroundContact(AIUnitState& au, PlacedInstance& pi, float delt
                                  bool collisionDeferred, size_t unitIndex,
                                  float preMoveX, float preMoveZ)
 {
-
     if (au.pushVelX != 0.0f || au.pushVelY != 0.0f || au.pushVelZ != 0.0f) return;
     if (g_retailSoldierCollision)
     {
         if (au.rscDone) { au.rscDone = false; return; }
         if (collisionDeferred && au.rscBody.grounded) return;
-
         RetailAIStep(au, pi, Vector3(preMoveX, pi.position.m_Y, preMoveZ), (au.movedThisFrame || !au.rscBody.grounded) ? deltaSec : deltaSec * 8.0f,
                      uniqueModels, placedRef, terrainData);
         return;
     }
 
     float groundY; Vector3 groundN;
-
             bool refusedStep = false;
             const bool groundFound = GetGroundUnderFootprint(terrainData, uniqueModels, placedRef, pi.position.m_X, pi.position.m_Y, pi.position.m_Z,
                                                              au.terrainHint, groundY, groundN, au.placedIndex, false,  true, &refusedStep);
-
             if (refusedStep)
             {
                 float hereY; Vector3 hereN; bool refusedHere = false;
@@ -2014,14 +1990,12 @@ static void ApplyAIGroundContact(AIUnitState& au, PlacedInstance& pi, float delt
                 ++g_aiRefusedStepCount;
                 au.lastRefuseAge = 0.0f; au.lastRefuseY = g_lastRefusedY; au.lastRefuseFeetY = pi.position.m_Y;
                 au.lastRefusePlaced = g_lastRefusedPlaced; ++au.refuseCount;
-
                 if (au.localPathValid) au.localPlanCooldown = 0.0f;
                 au.localPathValid = false;
                 return;
             }
             if (groundFound)
             {
-
                 if (groundY > pi.position.m_Y)
                 {
                     const float SOLDIER_HEAD = 1.8f;
@@ -2033,7 +2007,6 @@ static void ApplyAIGroundContact(AIUnitState& au, PlacedInstance& pi, float delt
                         if (groundY < pi.position.m_Y) groundY = pi.position.m_Y;
                     }
                 }
-
                 const float rise = groundY - pi.position.m_Y;
                 if (rise > 0.6f && g_aiBigRiseDiagCount < 40)
                 {
@@ -2046,7 +2019,6 @@ static void ApplyAIGroundContact(AIUnitState& au, PlacedInstance& pi, float delt
             }
             else
             {
-
                 pi.position.m_Y -= 9.8f * deltaSec;
             }
 
@@ -2065,17 +2037,13 @@ static const int   LOCALNAV_N = 96;
 static const float LOCALNAV_CELL = 0.5f;
 static const float LOCALNAV_INFLATE = 0.6f;
 static const float LOCALNAV_BAND_LO = AI_STEP_UP_REACH;
-
 static const float LOCALNAV_LEDGE_DROP = 2.0f;
 static const float LOCALNAV_BAND_HI = 1.7f;
 static const float LOCALNAV_CLIFF = 1.0f;
 static uint32_t g_localPlansThisFrame = 0;
-
 static const uint32_t LOCALNAV_PLANS_PER_FRAME = 2;
-
 static const uint64_t LOCALNAV_PLAN_BUDGET_US = 6000;
 static uint64_t g_localPlanUsThisFrame = 0;
-
 static int64_t g_planDebtUs = 0;
 static uint32_t g_localPlanRetriesWon = 0;
 static std::deque<uint32_t> g_planQueue;
@@ -2083,9 +2051,7 @@ static std::vector<uint32_t> g_planAskFrame;
 static std::vector<uint8_t> g_planQueuedFlag;
 static uint32_t g_planFrame = 1;
 static uint32_t g_localNavDiagCount = 0;
-
 static uint64_t g_localNavPlanUs = 0, g_localNavCheckUs = 0;
-
 static uint64_t g_lnPhaseUs[5] = { 0, 0, 0, 0, 0 };
 static uint32_t g_lnExpanded = 0;
 static uint32_t g_localNavPlans = 0, g_localNavChecks = 0;
@@ -2150,7 +2116,6 @@ static void BuildNavWalls(const std::vector<ModelData>& uniqueModels, const std:
             reg(g_navWallGrid, fminf(w.x[0], fminf(w.x[1], w.x[2])), fminf(w.z[0], fminf(w.z[1], w.z[2])),
                                fmaxf(w.x[0], fmaxf(w.x[1], w.x[2])), fmaxf(w.z[0], fmaxf(w.z[1], w.z[2])), idx);
         }
-
         for (const CollisionFloorTri& ft : md.floorTris)
         {
             const Vector3 ra = QuatRotateVector(pl.rotation, ft.localA);
@@ -2160,7 +2125,6 @@ static void BuildNavWalls(const std::vector<ModelData>& uniqueModels, const std:
             const float e2x = rcv.m_X - ra.m_X, e2y = rcv.m_Y - ra.m_Y, e2z = rcv.m_Z - ra.m_Z;
             const float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
             const float nl = sqrtf(nx * nx + ny * ny + nz * nz);
-
             if (nl < 1e-6f || (fabsf(ny) / nl >= AI_WALKABLE_NY_MIN && !pl.isVehicle)) continue;
             NavWall w;
             w.x[0] = pl.position.m_X + ra.m_X;  w.y[0] = pl.position.m_Y + ra.m_Y;  w.z[0] = pl.position.m_Z + ra.m_Z;
@@ -2174,7 +2138,6 @@ static void BuildNavWalls(const std::vector<ModelData>& uniqueModels, const std:
             reg(g_navWallGrid, fminf(w.x[0], fminf(w.x[1], w.x[2])), fminf(w.z[0], fminf(w.z[1], w.z[2])),
                                fmaxf(w.x[0], fmaxf(w.x[1], w.x[2])), fmaxf(w.z[0], fmaxf(w.z[1], w.z[2])), idx);
         }
-
         for (const CollisionCircle& cc : md.collisionCircles)
         {
             const Vector3 wc = QuatRotateVector(pl.rotation, cc.localCenter);
@@ -2186,7 +2149,6 @@ static void BuildNavWalls(const std::vector<ModelData>& uniqueModels, const std:
             reg(g_navCircleGrid, c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r, idx);
         }
     }
-
     {
         auto floorNear = [&](float x, float z, float y) {
             for (size_t pI = 0; pI < placedRef.size(); ++pI)
@@ -2213,14 +2175,12 @@ static void BuildNavWalls(const std::vector<ModelData>& uniqueModels, const std:
             const float nl = sqrtf(nx * nx + ny * ny + nz * nz), hl = sqrtf(nx * nx + nz * nz);
             if (nl < 1e-6f || hl < 0.9f * nl) continue;
             const float hx = nx / hl * 0.3f, hz = nz / hl * 0.3f;
-
             float sx[3], sz[3]; int ns = 0;
             for (int k = 0; k < 3 && ns < 2; ++k) if (w.y[k] >= w.yhi - 0.05f) { sx[ns] = w.x[k]; sz[ns] = w.z[k]; ++ns; }
             if (ns == 2) { sx[2] = 0.5f * (sx[0] + sx[1]); sz[2] = 0.5f * (sz[0] + sz[1]); ns = 3; }
             bool inside = true;
             for (int k = 0; k < ns && inside; ++k)
             {
-
                 float qx = sx[k], qz = sz[k];
                 if (ns == 3 && k < 2) { qx += (sx[2] - sx[k]) * 0.1f; qz += (sz[2] - sz[k]) * 0.1f; }
                 inside = floorNear(qx + hx, qz + hz, w.yhi) && floorNear(qx - hx, qz - hz, w.yhi);
@@ -2286,7 +2246,6 @@ static bool AIStraightWalkClear(const Vector3& from, const Vector3& to,
     if (d < 0.5f) return true;
     const float len = fminf(d, 20.0f);
     const Vector3 dir(dx / d, 0.0f, dz / d);
-
     const float heights[3] = { LOCALNAV_BAND_LO + 0.05f, 1.15f, LOCALNAV_BAND_HI + 0.09f };
     const Vector3 side(-dir.m_Z * PLAYER_COLLISION_RADIUS, 0.0f, dir.m_X * PLAYER_COLLISION_RADIUS);
     const float rays[6][2] = { { heights[0], 0.0f }, { heights[1], 0.0f }, { heights[2], 0.0f },
@@ -2304,12 +2263,10 @@ static bool AIStraightWalkClear(const Vector3& from, const Vector3& to,
         }
     }
     if (nearest < 1e29f) { *outBlockDist = nearest; return false; }
-
     if (!PointBlockedByBarrier(from.m_X, from.m_Z, PLAYER_COLLISION_RADIUS))
         for (float t = 1.0f; t <= len; t += 1.0f)
             if (PointBlockedByBarrier(from.m_X + dir.m_X * t, from.m_Z + dir.m_Z * t, PLAYER_COLLISION_RADIUS))
                 return false;
-
     if (vehBoxes != nullptr && !g_ivPlanOldDbg)
         for (float t = 1.0f; t <= len; t += 1.0f)
             if (PlanVehBoxesBlock(*vehBoxes, from.m_X + dir.m_X * t, from.m_Z + dir.m_Z * t, PLAYER_COLLISION_RADIUS, ignoreVeh))
@@ -2345,7 +2302,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
         const float reach = fminf(d, HALF * 0.8f);
         if (d > 0.01f && !centerOnStart) { cx += dx / d * reach * 0.5f; cz += dz / d * reach * 0.5f; }
     }
-
     const float ox = cx - HALF, oz = cz - HALF;
     const float feetY = start.m_Y;
     const float bandLo = feetY + LOCALNAV_BAND_LO, bandHi = feetY + LOCALNAV_BAND_HI;
@@ -2372,16 +2328,11 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
 
     uint64_t phT = sceKernelGetProcessTimeWide();
     auto phase = [&](int k) { const uint64_t t = sceKernelGetProcessTimeWide(); g_lnPhaseUs[k] += t - phT; phT = t; };
-
     if (!g_navWallsBuilt) BuildNavWalls(uniqueModels, placedRef);
     (void)selfIndex;
-
     const float topSlice = bandHi + 0.09f;
-
     const float sliceY[3] = { bandLo + 0.1f, (bandLo + bandHi) * 0.5f, topSlice };
-
     const float steepSliceY = feetY + 0.2f;
-
     float ledgeSliceY = -1e30f;
     {
         float ty = 0.0f; Vector3 tn; uint32_t th = 0;
@@ -2446,7 +2397,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
     }
 
     phase(0);
-
     if (!PointBlockedByBarrier(start.m_X, start.m_Z, PLAYER_COLLISION_RADIUS))
     {
         for (const NavBarrier& b : g_navBarriers)
@@ -2457,7 +2407,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
             int i0, j0, i1, j1;
             cellOf(b.position.m_X - r, b.position.m_Z - r, i0, j0);
             cellOf(b.position.m_X + r, b.position.m_Z + r, i1, j1);
-
             const Vector3 axX = QuatRotateVector(b.rotation, Vector3(1.0f, 0.0f, 0.0f));
             const Vector3 axZ = QuatRotateVector(b.rotation, Vector3(0.0f, 0.0f, 1.0f));
             const float limX = b.halfX + INF, limZ = b.halfZ + INF;
@@ -2473,7 +2422,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
     }
 
     phase(1);
-
     if (vehBoxes != nullptr && !g_ivPlanOldDbg && !PointBlockedByBarrier(start.m_X, start.m_Z, PLAYER_COLLISION_RADIUS)
         && !PlanVehBoxesBlock(*vehBoxes, start.m_X, start.m_Z, PLAYER_COLLISION_RADIUS, ignoreVeh))
     {
@@ -2502,7 +2450,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
     s_terrHcm.assign((size_t)(N * N), TERR_H_NONE);
     {
         const int16_t cliffCm = (int16_t)lrintf(fmaxf(-32000.0f, fminf(32000.0f, (feetY + LOCALNAV_CLIFF) * 100.0f)));
-
         int32_t colTx[N]; int colIn[N];
         for (int ii = 0; ii < N; ++ii)
         {
@@ -2523,7 +2470,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
                 s_terrHcm[(size_t)(jj * N + ii)] = tile->h[rowOff + colIn[ii]];
             }
         }
-
         const size_t sIdx = (size_t)((int)((start.m_Z - oz) / CELL) * N + (int)((start.m_X - ox) / CELL));
         const int16_t startTerr = (sIdx < s_terrHcm.size()) ? s_terrHcm[sIdx] : TERR_H_NONE;
         const bool onRaisedFloor = startTerr == TERR_H_NONE || (float)startTerr * 0.01f < feetY - 1.0f;
@@ -2551,11 +2497,9 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
     }
 
     phase(2);
-
     int si, sj, gi, gj;
     cellOf(start.m_X, start.m_Z, si, sj);
     if (si < 0 || sj < 0 || si >= N || sj >= N) return false;
-
     for (int dj = -1; dj <= 1; ++dj)
     for (int di = -1; di <= 1; ++di)
     {
@@ -2582,13 +2526,11 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
         const float gz = fmaxf(oz + CELL, fminf(oz + 2.0f * HALF - CELL, target.m_Z));
         cellOf(gx, gz, gi, gj);
     }
-
     const float HEUR_W = 1.5f;
     auto heur = [&](int i, int j) {
         const float ax = fabsf((float)(i - gi)), az = fabsf((float)(j - gj));
         return HEUR_W * ((ax + az) + (1.41421f - 2.0f) * fminf(ax, az)); };
     typedef std::pair<float, int> QE;
-
     struct ReusableHeap : std::priority_queue<QE, std::vector<QE>, std::greater<QE>> { void reset() { c.clear(); } };
     static ReusableHeap open;
     open.reset();
@@ -2605,7 +2547,6 @@ static bool PlanLocalPath(const Vector3& start, const Vector3& target,
         const float hc = heur(ci, cj);
         if (hc < bestH) { bestH = hc; best = c; }
         if (c == goalC) { best = c; break; }
-
         if (expanded >= LOCALNAV_N * LOCALNAV_N) break;
         for (int dj = -1; dj <= 1; ++dj)
         for (int di = -1; di <= 1; ++di)
@@ -2674,12 +2615,10 @@ struct LocalPlanJob
     std::vector<Vector3> path; bool planned = false, reached = false; int expanded = 0;
     bool floorWon = false, retryWon = false, retryFailed = false; uint64_t us = 0;
     bool snap = false;
-
     std::vector<PlanVehBox> vehBoxes; int ignoreVeh = -1;
 };
 static LocalPlanJob g_planJob;
 static volatile int g_planJobState = 0;
-
 static SceUID g_planJobSema = -1;
 static const std::vector<ModelData>* g_planJobModels = nullptr;
 static const std::vector<PlacedInstance>* g_planJobPlaced = nullptr;
@@ -2693,7 +2632,6 @@ static void RunLocalPlanJob(LocalPlanJob& j)
                               j.placedIndex, j.path, &j.expanded, &j.reached,  false,  0.0f,
                               &j.vehBoxes, j.ignoreVeh);
     g_planSnapWanted = false;
-
     if ((!j.planned || !j.reached) && j.allowRetry && j.onRaisedFloor)
     {
         static std::vector<Vector3> s_floorPath;
@@ -2706,7 +2644,6 @@ static void RunLocalPlanJob(LocalPlanJob& j)
             j.path.swap(s_floorPath); j.planned = true; j.reached = true; j.expanded += e3; j.floorWon = true;
         }
     }
-
     if (j.planned && !j.reached && j.allowRetry)
     {
         static std::vector<Vector3> s_retryPath;
@@ -2740,7 +2677,6 @@ static bool StartLocalPlanWorker()
 {
     if (g_planJobSema >= 0) return true;
     g_planJobSema = sceKernelCreateSema("localplan_sema", 0, 0, 1, nullptr);
-
     const SceUID t = sceKernelCreateThread("localplan_worker", LocalPlanThreadMain, 0x10000100 + 20, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_2, nullptr);
     if (g_planJobSema < 0 || t < 0)
     {
@@ -2752,3 +2688,4 @@ static bool StartLocalPlanWorker()
     checkpoint("M456 local plan worker started");
     return true;
 }
+

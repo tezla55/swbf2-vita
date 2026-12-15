@@ -1,7 +1,12 @@
 
 struct SquadOrderVoice { float at; int ui; const char* event; };
-
+static bool g_vhRigNoAi = false;
 static bool g_huntFlyOld = false;
+static void NavApplyTokens()
+{
+    NavTokens();
+    if (g_navGraphOldDbg) g_retailNav = false;
+}
 static bool DmHoldOldToken()
 {
     static int r = -1;
@@ -13,12 +18,10 @@ static bool BoardFarOldToken()
     if (r < 0) { r = 1; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "boardfaron")) r = 0; } }
     return r == 1;
 }
-
 static bool CtfAiUnitCarriesFlag(int unitIndex);
 static bool CtfCarrierBoostOldToken();
 static std::vector<SquadOrderVoice> g_squadOrderVoices;
 static bool g_squadNoVoDbg = getenv("SWBF2_SQNOVO") != nullptr;
-
 static uint32_t s_squadVoiceRng = 0x9e3779b9u;
 static float SquadVoiceRand01()
 {
@@ -85,9 +88,8 @@ static void SquadReleaseUnit(int ui, const char* why, bool ordered = false)
     AIUnitState& u = g_aiUnits[(size_t)ui];
     if (!u.follower) return;
     u.follower = false; u.followState = 3; u.followAwaySec = 0.0f; u.followRepick = 0.0f;
-    u.navPath.clear(); u.navRepathTimer = 0.0f; u.routeDoneGoal = -1;
+    u.navPath.clear(); u.navRepathTimer = 0.0f; u.routeDoneGoal = -1; u.navDirectGoal = -1;
     checkpointf("M10 FOLLOWME: unit %d released (%s) - followers now %d", ui, why, SquadFollowerCount());
-
     if (ordered) SquadOrderVoiceSchedule(ui, "SC_StopFollowResponse");
 }
 
@@ -123,12 +125,11 @@ static void SquadCommandPress(const Vector3& eye, const Vector3& dir, float rang
         SquadReleaseUnit(pick, "the order was given on him again", true);
         return;
     }
-
     if (SquadFollowerCount() >= g_squadCap)
         for (size_t i = 0; i < g_aiUnits.size(); ++i)
             if (g_aiUnits[i].follower) { SquadReleaseUnit((int)i, "a full follower slot", true); break; }
     t.follower = true; t.followState = 3; t.followAwaySec = 0.0f; t.followRepick = 0.0f;
-    t.navPath.clear(); t.navRepathTimer = 0.0f; t.routeDoneGoal = -1;
+    t.navPath.clear(); t.navRepathTimer = 0.0f; t.routeDoneGoal = -1; t.navDirectGoal = -1;
     if (t.hintNodeIdx >= 0 && t.hintNodeIdx < (int)g_hintNodes.size() && g_hintNodes[(size_t)t.hintNodeIdx].reservedBy == pick)
         g_hintNodes[(size_t)t.hintNodeIdx].reservedBy = -1;
     t.hintNodeIdx = -1; t.hintKind = 0; t.hintAt = false; t.hintHoldTime = 0.0f;
@@ -150,7 +151,6 @@ static std::vector<VehPathObstacle> g_vehPathObs;
 static std::vector<PlanVehBox> g_ivPlanBoxes;
 static bool g_vehPathOldDbg = false;
 static bool g_vehPathDbg = false;
-
 static uint32_t g_vpBlockedFrames = 0, g_vpSlideFrames = 0, g_vpBlockedUnits = 0, g_vpInsideFrames = 0, g_vpNoCorner = 0;
 static std::vector<uint8_t> g_vpUnitFlag;
 
@@ -188,7 +188,6 @@ static void BuildVehicleObstacles(const std::vector<PlacedInstance>& placedRef, 
         VehPathObstacle o;
         o.fx = fwx; o.fz = fwz;
         o.lx = fwz; o.lz = -fwx;
-
         o.x = p.m_X + o.lx * c.barrierOX + o.fx * c.barrierOZ;
         o.z = p.m_Z + o.lz * c.barrierOX + o.fz * c.barrierOZ;
         o.sx = c.barrierX * 0.5f; o.sz = c.barrierZ * 0.5f;
@@ -196,7 +195,6 @@ static void BuildVehicleObstacles(const std::vector<PlacedInstance>& placedRef, 
         o.veh = (int)i;
         g_vehPathObs.push_back(o);
     }
-
     g_ivPlanBoxes.clear();
     for (const VehPathObstacle& o : g_vehPathObs)
     {
@@ -272,6 +270,63 @@ static bool VehicleBarrierAt(float x, float z, float r)
     return false;
 }
 
+static uint32_t g_aidiffMode[8] = {}, g_aidiffRad[4] = {}, g_aidiffBail[2] = {}, g_aidiffPicks = 0;
+static float g_aidiffNextPrint = 30.0f;
+static void AiDiffReport(float now)
+{
+    if (!g_aidiffDbg) return;
+    if (now < g_aidiffNextPrint) return;
+    g_aidiffNextPrint = now + 30.0f;
+    checkpointf("AIDIFF t %.1f: picks %u | 2 stand %u, 3 circle %u, 4 serpentine %u, 5 flank %u, 7 melee %u | open radius 2.5 m %u, 7.5 m %u, 12.5 m %u, 17.5 m %u | bail seed ok %u, seed refused %u",
+                now, g_aidiffPicks, g_aidiffMode[2], g_aidiffMode[3], g_aidiffMode[4], g_aidiffMode[5], g_aidiffMode[7],
+                g_aidiffRad[0], g_aidiffRad[1], g_aidiffRad[2], g_aidiffRad[3], g_aidiffBail[1], g_aidiffBail[0]);
+}
+
+static void AiUpdateFreeSpace(AIUnitState& au, const PlacedInstance& pi, float now)
+{
+    if (au.openRadiusT + 2.0f > now) return;
+    au.openRadiusT = now;
+    float step = 5.0f, radius = 10.0f;
+    for (int i = 2; i != 0; --i)
+    {
+        const float probe = radius + rsc::kRadius;
+        const bool valid = !PointBlockedByBarrier(pi.position.m_X, pi.position.m_Z, probe)
+                        && VehPathPointValid(pi.position.m_X, pi.position.m_Z, probe, -1);
+        if (valid) radius += step; else radius -= step;
+        step *= 0.5f;
+    }
+    au.openRadius = radius;
+    ++g_aidiffRad[radius > 10.0f ? 3 : radius > 5.0f ? 2 : radius > 2.5f ? 1 : 0];
+}
+
+static bool AiPatGetInRange(AIUnitState& au, const Vector3& me, float nearR, float farR)
+{
+    const float dx = me.m_X - au.cachedTargetPos.m_X, dz = me.m_Z - au.cachedTargetPos.m_Z;
+    const float d2 = dx * dx + dz * dz, l = sqrtf(d2);
+    if (l < 1e-4f) { au.cmHave = false; return true; }
+    const float ux = dx / l, uz = dz / l;
+    if (nearR * nearR > d2) { au.cmTX = me.m_X + ux * 15.0f; au.cmTZ = me.m_Z + uz * 15.0f; }
+    else if (d2 > farR * farR) { au.cmTX = me.m_X - ux * 15.0f; au.cmTZ = me.m_Z - uz * 15.0f; }
+    else { au.cmHave = false; return true; }
+    au.cmHave = true;
+    return false;
+}
+
+static bool AiInEnemySights(const Vector3& mePos, const Vector3& enemyPos, float enemyYaw, float fAngle)
+{
+    const float dx = mePos.m_X - enemyPos.m_X, dz = mePos.m_Z - enemyPos.m_Z;
+    const float l = sqrtf(dx * dx + dz * dz);
+    if (l < 1e-4f) return true;
+    const Vector3 eye = GetForward(enemyYaw, 0.0f);
+    return (eye.m_X * dx + eye.m_Z * dz) / l > cosf(fAngle);
+}
+static float AiUnitEyeYaw(const AIUnitState& t, const std::vector<PlacedInstance>& placedRef)
+{
+    if (t.aimYawValid) return t.aimYaw;
+    if (t.placedIndex < placedRef.size()) return 2.0f * atan2f(placedRef[t.placedIndex].rotation.m_Y, placedRef[t.placedIndex].rotation.m_W) - 3.14159265f;
+    return 0.0f;
+}
+
 static bool VehPathClosestValid(const VehPathObstacle& o, float px, float pz, float r, int ignoreVeh,
                                 float& ox, float& oz)
 {
@@ -310,7 +365,6 @@ static bool RetailVehPathSlide(AIUnitState& au, const Vector3& pos, float& steer
     }
     if (hit >= 0)
     {
-
         if (VehPathClosestValid(g_vehPathObs[(size_t)hit], gx, gz, r, ignoreVeh, nx, nz)) blocked = true;
         else
         {
@@ -320,7 +374,6 @@ static bool RetailVehPathSlide(AIUnitState& au, const Vector3& pos, float& steer
     }
     else if (!VehPathPointValid(gx, gz, r, ignoreVeh))
     {
-
         for (const VehPathObstacle& o : g_vehPathObs)
         {
             if (o.veh == ignoreVeh || !VehPathInside(o, gx, gz, r)) continue;
@@ -364,7 +417,6 @@ static inline bool VehSlideInside(const VehSlideObs& o, float px, float pz, floa
     const float dx = px - o.x, dz = pz - o.z;
     return fabsf(o.ax * dx + o.az * dz) < o.hx + r && fabsf(o.bx * dx + o.bz * dz) < o.hz + r;
 }
-
 static inline void VehSlideVertex(const VehSlideObs& o, int i, float r, float push, float& vx, float& vz)
 {
     const float ex = o.hx + r + push, ez = o.hz + r + push;
@@ -375,7 +427,6 @@ static inline void VehSlideVertex(const VehSlideObs& o, int i, float r, float pu
     else if (i == 2) { vx = o.x - px - qx; vz = o.z - pz - qz; }
     else             { vx = o.x - px + qx; vz = o.z - pz + qz; }
 }
-
 static bool VehSlideSegmentHit(const VehSlideObs& o, float px, float pz, float qx, float qz, float r, float& tOut)
 {
     const float mx = (px + qx) * 0.5f, mz = (pz + qz) * 0.5f;
@@ -415,7 +466,6 @@ static int VehSlideFirstHit(const std::vector<VehSlideObs>& obs, float px, float
     }
     return hit;
 }
-
 static float VehSlideDistFromSide(const VehSlideObs& o, float px, float pz, float r, int side, float& cx, float& cz)
 {
     const int next = (side < 3) ? side + 1 : 0;
@@ -427,13 +477,11 @@ static float VehSlideDistFromSide(const VehSlideObs& o, float px, float pz, floa
     float t = (ll > 1e-6f) ? ((px - ax) * ex + (pz - az) * ez) / ll : 0.0f;
     t = fmaxf(0.0f, fminf(1.0f, t));
     const float qx = ax + ex * t, qz = az + ez * t;
-
     const float nl = sqrtf(ll);
     const float nx = (nl > 1e-6f) ? ez / nl : 0.0f, nz = (nl > 1e-6f) ? -ex / nl : 0.0f;
     cx = qx + nx * 0.1f; cz = qz + nz * 0.1f;
     return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
 }
-
 static bool VehSlideClosestValid(const std::vector<VehSlideObs>& obs, float& x, float& z, float r)
 {
     int hit = -1;
@@ -453,7 +501,6 @@ static bool VehSlideClosestValid(const std::vector<VehSlideObs>& obs, float& x, 
     }
     return false;
 }
-
 static void VehSlideFindCorners(const VehSlideObs& o, float sx, float sz, float dx, float dz, float r,
                                 float& lx, float& lz, float& rx, float& rz)
 {
@@ -476,7 +523,6 @@ static void VehSlideFindCorners(const VehSlideObs& o, float sx, float sz, float 
         else if (cross > 0.0f && dot > bestR) { bestR = dot; rx = vx; rz = vz; }
     }
 }
-
 static void PushNavBarrierObs(const NavBarrier& b, std::vector<VehSlideObs>& out)
 {
     const Vector3 ax = QuatRotateVector(b.rotation, Vector3(1.0f, 0.0f, 0.0f));
@@ -505,8 +551,10 @@ static void BuildVehicleSlideObstacles(uint32_t sizeFlag, int ignoreVeh, std::ve
         out.push_back(o);
     }
 }
-
 static bool g_vehLegOldDbg = false;
+static bool g_vehHoldOldDbg = false;
+static bool g_vehPostOldDbg = false;
+static bool g_vehPostDbg = false;
 static bool g_hoverLegDbg = false;
 static bool g_hoverRetailRadDbg = false;
 static bool g_vlLastFail = false;
@@ -538,14 +586,12 @@ static void ForEachVehicleLegBox(uint32_t sizeFlag, int ignoreVeh, float x0, flo
         fn(rbl::Box{ p.x, p.z, p.lx, p.lz, p.fx, p.fz, p.sx, p.sz });
     }
 }
-
 static float VehAiCollisionRadius(const VehicleClassDef& d)
 {
     if (g_hoverRetailRadDbg && (d.label == "hover" || d.label == "treaded" || d.label == "commandhover") && d.aiCollisionRadius > 0.05f)
         return d.aiCollisionRadius;
     return fmaxf(0.25f, d.hullRadius);
 }
-
 static bool PlanVehicleLeg(uint32_t sizeFlag, int ownVeh, float r, const Vector3& from, const Vector3& to, std::vector<float>& corners)
 {
     ++g_vlPlans;
@@ -558,6 +604,70 @@ static bool PlanVehicleLeg(uint32_t sizeFlag, int ownVeh, float r, const Vector3
     return true;
 }
 
+static uint32_t g_nfLegsSmoothed = 0, g_nfCornersAdded = 0, g_nfLegsTested = 0, g_nfChordsRejected = 0;
+static bool LegChordClear(bool vehicle, uint32_t sizeFlag, int ignoreVeh, float r,
+                          float ax, float az, float bx, float bz)
+{
+    const float dx = bx - ax, dz = bz - az;
+    const float len = sqrtf(dx * dx + dz * dz);
+    const int n = (int)ceilf(len / 0.25f);
+    const int steps = (n < 1) ? 1 : n;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const float t = (float)i / (float)steps;
+        const float x = ax + dx * t, z = az + dz * t;
+        bool blocked = vehicle ? PointBlockedByBarrierForSize(x, z, r, sizeFlag)
+                               : PointBlockedByBarrier(x, z, r);
+        if (!blocked && vehicle) blocked = !VehPathPointValid(x, z, r, ignoreVeh);
+        if (!blocked && !vehicle && !g_iv3OldDbg) blocked = PlanVehBoxesBlock(g_ivPlanBoxes, x, z, r, ignoreVeh);
+        if (blocked) return false;
+    }
+    return true;
+}
+static bool SmoothLegCorners(std::vector<float>& corners, float sx, float sz, float gx, float gz, float r,
+                             bool vehicle, uint32_t sizeFlag, int ignoreVeh)
+{
+    if (g_navFollowOldDbg || corners.size() < 2) return false;
+    ++g_nfLegsTested;
+    std::vector<float> pts;
+    pts.reserve(corners.size() + 6);
+    pts.push_back(sx); pts.push_back(sz);
+    pts.insert(pts.end(), corners.begin(), corners.end());
+    pts.push_back(gx); pts.push_back(gz);
+    bool any = false;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        const float d = r * (pass == 0 ? 10.0f : 3.0f);
+        const float minD2 = d * d * 4.0f;
+        for (size_t i = 1; i + 1 < pts.size() / 2 && pts.size() / 2 < 30; ++i)
+        {
+            const float cx = pts[i * 2], cz = pts[i * 2 + 1];
+            const float px = pts[(i - 1) * 2], pz = pts[(i - 1) * 2 + 1];
+            const float nx = pts[(i + 1) * 2], nz = pts[(i + 1) * 2 + 1];
+            const float dpx = cx - px, dpz = cz - pz, dnx = nx - cx, dnz = nz - cz;
+            if (minD2 > dpx * dpx + dpz * dpz) continue;
+            if (minD2 > dnx * dnx + dnz * dnz) { ++i; continue; }
+            const float il = 1.0f / fmaxf(1.0e-6f, sqrtf(dpx * dpx + dpz * dpz));
+            const float ol = 1.0f / fmaxf(1.0e-6f, sqrtf(dnx * dnx + dnz * dnz));
+            const float ix = dpx * il, iz = dpz * il, ox = dnx * ol, oz = dnz * ol;
+            if (ix * ox + iz * oz > 0.984f) continue;
+            const float stx = cx - ix * d, stz = cz - iz * d;
+            const float enx = cx + ox * d, enz = cz + oz * d;
+            const float mx = (cx + stx + enx) / 3.0f, mz = (cz + stz + enz) / 3.0f;
+            if (!LegChordClear(vehicle, sizeFlag, ignoreVeh, r, stx, stz, mx, mz)
+                || !LegChordClear(vehicle, sizeFlag, ignoreVeh, r, mx, mz, enx, enz)) { ++g_nfChordsRejected; continue; }
+            pts[i * 2] = stx; pts[i * 2 + 1] = stz;
+            pts.insert(pts.begin() + (long)(i + 1) * 2, mx); pts.insert(pts.begin() + (long)(i + 1) * 2 + 1, mz);
+            pts.insert(pts.begin() + (long)(i + 2) * 2, enx); pts.insert(pts.begin() + (long)(i + 2) * 2 + 1, enz);
+            i += 2;
+            any = true; ++g_nfCornersAdded;
+        }
+    }
+    if (!any) return false;
+    corners.assign(pts.begin() + 2, pts.end() - 2);
+    ++g_nfLegsSmoothed;
+    return true;
+}
 static bool VehicleBarrierAhead(uint32_t sizeFlag, int ownVeh, float r, const Vector3& from, const Vector3& gotoPt)
 {
     float ax = gotoPt.m_X - from.m_X, az = gotoPt.m_Z - from.m_Z;
@@ -577,9 +687,7 @@ static Vector3 VehSlideDestination(AIUnitState& au, const VehicleClassDef& d, in
     static std::vector<VehSlideObs> s_obs;
     BuildVehicleSlideObstacles(d.aiSizeFlag, ownVeh, s_obs);
     if (s_obs.empty()) return want;
-
     const float r = 2.0f * VehAiCollisionRadius(d);
-
     float sx = vp.m_X, sz = vp.m_Z;
     if (!VehSlideClosestValid(s_obs, sx, sz, r))
     {
@@ -623,7 +731,6 @@ static Vector3 VehSlideDestination(AIUnitState& au, const VehicleClassDef& d, in
 
 static bool g_flySlideOldDbg = false;
 static uint32_t g_fsSlides = 0, g_fsInside = 0, g_fsClear = 0;
-
 static uint32_t g_fsGeomChecks = 0, g_fsGeomBlocks = 0;
 static void BuildFlyerSlideObstacles(std::vector<VehSlideObs>& out)
 {
@@ -640,7 +747,6 @@ static Vector3 FlyerSlideDestination(VehicleState& v, const Vector3& vp, const V
 {
     if (g_flySlideOldDbg) { v.flySlide = false; return wantIn; }
     if (hasPath) { v.flySlide = false; return wantIn; }
-
     const Vector3 want = wantIn;
     Vector3 fwd = fwdIn;
     {
@@ -668,7 +774,6 @@ static Vector3 FlyerSlideDestination(VehicleState& v, const Vector3& vp, const V
         const int hit = VehSlideFirstHit(s_obs, vp.m_X, vp.m_Z, vp.m_X + fwd.m_X * ahead, vp.m_Z + fwd.m_Z * ahead, r);
         if (hit >= 0) blocked = true;
     }
-
     if (!blocked && !g_flyHullOldDbg)
     {
         const float fAhead = fmaxf(1.0f, maxSpeed);
@@ -697,7 +802,6 @@ static Vector3 FlyerSlideDestination(VehicleState& v, const Vector3& vp, const V
     ++g_fsSlides;
     return v.flySlideTo;
 }
-
 static void FlySlideReport(float dt)
 {
     static float s_t = 0.0f;
@@ -723,7 +827,6 @@ static void FlySlideReport(float dt)
 struct VehSlideKind { std::set<size_t> veh; float driveSec = 0.0f, stuckSec = 0.0f, clips = 0.0f, worldClips = 0.0f, jumps = 0.0f; };
 static std::map<std::string, VehSlideKind> g_vsKinds;
 static float g_vsReportT = 0.0f;
-
 static uint32_t g_hvLegs = 0, g_hvFails = 0, g_hvCornered = 0, g_hvBlocked = 0;
 static uint32_t g_vsVehHits = 0;
 static void VehSlideSample(size_t n, AIUnitState& au, const VehicleState& v, const VehicleClassDef& d,
@@ -752,13 +855,11 @@ static void VehSlideSample(size_t n, AIUnitState& au, const VehicleState& v, con
         if (FireRayHitTest(prev, Vector3(dx / moved, 0.0f, dz / moved), moved, uniqueModels, placedRef, hd, hp,
                            v.placedIndex, true, &clipPlaced))
         {
-
             const bool isVeh = (clipPlaced < placedRef.size()) && placedRef[clipPlaced].isVehicle;
             if (moved > 30.0f) k.jumps += 1.0f;
             else if (!isVeh) { k.worldClips += 1.0f; k.clips += 1.0f; }
             else ++g_vsVehHits;
             if (moved > au.vehSlideClipsMax && moved <= 30.0f) au.vehSlideClipsMax = moved;
-
             if (g_vehSlideDbg && (d.label == "hover" || d.label == "treaded" || d.label == "commandhover"))
                 checkpointf("VEHCLIP %s #%u moved %.2f m (%.1f,%.1f)->(%.1f,%.1f) through \"%s\"%s at %.2f m | leg %u corner %u of %u, held (%.1f,%.1f)",
                             d.label.c_str(), (unsigned)n, moved, prev.m_X, prev.m_Z, vp.m_X, vp.m_Z,
@@ -780,7 +881,6 @@ static void VehSlideSample(size_t n, AIUnitState& au, const VehicleState& v, con
                         r.worldClips, g_vsVehHits, (unsigned)r.jumps, g_vsSlides, g_vsIters, g_vsClear, g_vsPushedStart, g_vsNoCorner,
                         g_vsSlides > 0 ? g_vsSlideM / (float)g_vsSlides : 0.0f);
         }
-
         checkpointf("HOVERPATH legs planned %u, failed %u, with corners %u, blocked ahead %u (T1d NavigatorGraphFollower)",
                     g_hvLegs, g_hvFails, g_hvCornered, g_hvBlocked);
     }
@@ -806,18 +906,80 @@ static bool BoardPosInEnemyShip(int team, const Vector3& pos)
     return false;
 }
 
-static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels,
-    const TerrainData& terrainData, float deltaSec, const Vector3& playerPos)
-{
-    TickSpawnClocks(deltaSec);
+#include "unit_agent.h"
 
+static void TeamLodReport(float deltaSec, const std::vector<PlacedInstance>& placedRef, const Vector3& playerPos)
+{
+    if (!TeamLodReportToken()) return;
+    static float s_t = 10.0f;
+    static float s_holdSec = 0.0f;
+    static unsigned s_deathSeen = 0, s_holdDeath0 = 0, s_cpSeen = 0, s_cpSeenPrev = 0, s_holdCp0 = 0;
+    static std::vector<int> s_cpTeam;
+    static int s_prevInWorld = -1;
+    const bool inWorld = g_playerAliveForAI;
+    if (s_cpTeam.size() != g_commandPosts.size()) s_cpTeam.assign(g_commandPosts.size(), 0);
+    for (size_t c = 0; c < g_commandPosts.size(); ++c)
+        if (g_commandPosts[c].team != s_cpTeam[c]) { s_cpTeam[c] = g_commandPosts[c].team; ++s_cpSeen; }
+    if (s_prevInWorld < 0) s_prevInWorld = (int)inWorld;
+    const bool edge = (int)inWorld != s_prevInWorld;
+    if (!inWorld) s_holdSec += deltaSec;
+    if (edge)
+    {
+        if (!inWorld) { s_holdSec = 0.0f; s_holdDeath0 = g_teamLodDeaths; s_holdCp0 = s_cpSeen; }
+        else
+        {
+            checkpointf("TEAMLOD HOLD END: %.1f s with no player unit - AI deaths %u, command-post changes %u, tickets %d/%d (t=%.1f)",
+                        s_holdSec, g_teamLodDeaths - s_holdDeath0, s_cpSeen - s_holdCp0,
+                        g_teams.size() > 2 ? g_teams[1].reinforcementCount : -1,
+                        g_teams.size() > 2 ? g_teams[2].reinforcementCount : -1, g_aiClock);
+            s_holdSec = 0.0f;
+        }
+    }
+    s_t += deltaSec;
+    if (s_t < (inWorld ? 10.0f : 5.0f) && !edge) return;
+    s_t = 0.0f;
+    int alive[3] = {0, 0, 0}, tierCnt[3][5] = {};
+    for (const AIUnitState& u : g_aiUnits)
+    {
+        if (u.placedIndex >= placedRef.size() || u.life != AI_LIFE_ALIVE) continue;
+        const PlacedInstance& up = placedRef[u.placedIndex];
+        if (up.team < 1 || up.team > 2) continue;
+        ++alive[up.team];
+        int tierNow = AiLodTier(up.position, playerPos, AiLodPlayerInWorld());
+        if (tierNow < 0) tierNow = 0;
+        if (tierNow > 4) tierNow = 4;
+        ++tierCnt[up.team][tierNow];
+    }
+    std::string posts;
+    for (const CommandPostState& cp : g_commandPosts) { posts += ' '; posts += cp.name; posts += '='; posts += std::to_string(cp.team); }
+    checkpointf("TEAMLOD t=%.1f inWorld=%d spawnScreen=%d | alive t1=%d t2=%d | tiers t1=%d/%d/%d/%d/%d t2=%d/%d/%d/%d/%d | AI deaths +%u (total %u) | CP changes +%u | tickets %d/%d |%s",
+                g_aiClock, (int)inWorld, (int)UiSpawnFlowActive(), alive[1], alive[2],
+                tierCnt[1][0], tierCnt[1][1], tierCnt[1][2], tierCnt[1][3], tierCnt[1][4],
+                tierCnt[2][0], tierCnt[2][1], tierCnt[2][2], tierCnt[2][3], tierCnt[2][4],
+                g_teamLodDeaths - s_deathSeen, g_teamLodDeaths, s_cpSeen - s_cpSeenPrev,
+                g_teams.size() > 2 ? g_teams[1].reinforcementCount : -1,
+                g_teams.size() > 2 ? g_teams[2].reinforcementCount : -1,
+                posts.c_str());
+    s_deathSeen = g_teamLodDeaths;
+    s_cpSeenPrev = s_cpSeen;
+    s_prevInWorld = (int)inWorld;
+}
+
+static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels,
+    const TerrainData& terrainData, float deltaSec, const Vector3& playerPos, float playerYaw)
+{
+    TeamLodReport(deltaSec, placedRef, playerPos);
+    TickSpawnClocks(deltaSec);
+    AiDiffReport(g_aiClock);
+    AiGoalManagerTick(deltaSec, placedRef);
+    AiGoalCensusTick(deltaSec, placedRef);
+    AgentCensusTick(deltaSec, placedRef);
     if (!g_spaceTickOldDbg) TickSpaceAssault(deltaSec);
     BuildVehicleObstacles(placedRef, uniqueModels);
     if (g_vpUnitFlag.size() != g_aiUnits.size()) g_vpUnitFlag.assign(g_aiUnits.size(), 0);
     ++g_aiFrameNo;
     if (!(g_fightOff & 2) && (g_aiFrameNo % 15) == 0 && g_playerAliveForAI && g_playerVehicle < 0 && g_playerTeamForScripts >= 1)
     {
-
         AiHearNoise(playerPos, g_playerTeamForScripts, g_playerFiredSince ? 30.0f : 8.0f, SIZE_MAX, placedRef);
         g_playerFiredSince = false;
     }
@@ -825,7 +987,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     for (const AIUnitState& o : g_aiUnits) if (o.life == AI_LIFE_ALIVE && o.homeTeam >= 0 && o.homeTeam < 8) ++g_aiAliveNow[o.homeTeam];
     if (g_spaceAiDbg)
     {
-
         static float s_censusT = -1e9f;
         static double s_airSum[3] = { 0, 0, 0 }, s_censusN[3] = { 0, 0, 0 };
         static std::vector<float> s_ix, s_iz, s_idle;
@@ -834,7 +995,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             s_ix.assign(g_aiUnits.size(), 1e30f); s_iz.assign(g_aiUnits.size(), 1e30f);
             s_idle.assign(g_aiUnits.size(), 0.0f);
         }
-
         static Vector3 s_cpPos[3] = { Vector3(0, 0, 0), Vector3(0, 0, 0), Vector3(0, 0, 0) };
         static bool s_cpHave[3] = { false, false, false };
         if (!s_cpHave[1] || !s_cpHave[2])
@@ -863,14 +1023,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 isFlyer = (dit != g_vehicleClassDefs.end()) && dit->second.IsFlyer();
                 airborne = isFlyer && vv.alive && vv.flyState == 2;
             }
-
             bool inHangar = false;
             if (!isFlyer && o.vehicle < 0 && t != 0 && haveCp[t])
             {
                 const float dx = op.position.m_X - ownCp[t].m_X, dz = op.position.m_Z - ownCp[t].m_Z;
                 inHangar = (dx * dx + dz * dz < 100.0f * 100.0f) && fabsf(op.position.m_Y - ownCp[t].m_Y) < 30.0f;
             }
-
             if (!inHangar) { s_ix[i] = 1e30f; s_idle[i] = 0.0f; }
             else
             {
@@ -883,7 +1041,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (t == 0) continue;
             if (g_spaceBoardDbg && o.vehicle < 0)
             {
-
                 for (const LandingRegionInfo& lr : g_landingRegions)
                 {
                     if (RegionIntersectionFactor(lr, op.position, 0.57f) <= 0.0f) continue;
@@ -903,7 +1060,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     if (dx * dx + dz * dz < 100.0f * 100.0f && fabsf(op.position.m_Y - ownCp[e].m_Y) < 30.0f) ++sbFootShip[t];
                 }
             }
-
             {
                 const int e = (t == 1) ? 2 : 1;
                 for (const LandingRegionInfo& lr : g_landingRegions)
@@ -923,7 +1079,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             else if (o.vehicle >= 0)
             {
                 ++otherVeh[t];
-
                 const VehicleState& seatV = g_vehicles[(size_t)o.vehicle];
                 if (seatV.isRemoteTerminal) ++chairs[t]; else if (seatV.isTurret) ++turretSeats[t];
             }
@@ -958,7 +1113,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     }
     if (g_boardDbg)
     {
-
         static float s_bdT = -1e9f;
         int hold[3] = { 0, 0, 0 };
         for (const AIUnitState& o : g_aiUnits)
@@ -981,12 +1135,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     }
     if (g_flyPopDbg)
     {
-
         static float s_fpT = -1e9f;
         static double s_fpSum[3][4] = { { 0 } };
         static double s_fpN[3] = { 0, 0, 0 };
         {
-
             static bool s_fpGeo = false;
             if (!s_fpGeo)
             {
@@ -1019,7 +1171,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 int dying = 0, respawning = 0;
                 float nearEmpty = 0.0f; int nearN = 0;
                 int shipAlive = 0, shipEmpty = 0, shipManned = 0, shipTransport = 0, shipClaimed = 0, shipStale = 0;
-
                 std::vector<Vector3> ownPads;
                 for (size_t si = 0; si < g_vehicleSpawns.size(); ++si)
                 {
@@ -1039,7 +1190,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     {
                         ++shipEmpty;
                         if (LowerStr(dit->second.vehicleType) == "transport") ++shipTransport;
-
                         if (v.claimedBy >= 0)
                         {
                             ++shipClaimed;
@@ -1075,7 +1225,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         if (pd < 1e8f) { padNear += pd; ++padNearN; if (pd <= (g_aiVehicleNotifyRadius > 0.0f ? g_aiVehicleNotifyRadius : 50.0f)) ++padIn100; }
                     }
                     if (o.vehicleClaim >= 0) { ++claim; continue; }
-
                     float best = 1e9f;
                     for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                     {
@@ -1098,9 +1247,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 checkpointf("FLYPOP gates t=%.0f team%d support=%u noenter=%u thinking=%u claimed=%u dropped=%u",
                             g_aiClock, t, g_fpReason[t][0], g_fpReason[t][1], g_fpReason[t][2], g_fpReason[t][5], g_fpReason[t][6]);
             }
-
             {
-
                 static float s_ctT = -1e9f;
                 if (g_aiClock - s_ctT >= 30.0f)
                 {
@@ -1157,7 +1304,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     }
     if (g_dogfightDbg)
     {
-
         static std::vector<double> s_tailSec;
         static double s_tailAll = 0.0;
         static double s_plBackSec = 0.0; static uint32_t s_plEpisodes = 0; static float s_plGap = 99.0f;
@@ -1189,7 +1335,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
               s_prevP[vi] = cp;
               if ((s_fwdOk + s_fwdBad) % 20000 == 19999 && s_fwdLog++ < 10) checkpointf("FLYFOV fwd check: flyF along motion %u, against %u (team %d)", s_fwdOk, s_fwdBad, vv.team); }
         }
-
         for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
         {
             const AIUnitState& o = g_aiUnits[ui];
@@ -1214,7 +1359,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 break;
             }
         }
-
         if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
         {
             const VehicleState& pv = g_vehicles[(size_t)g_playerVehicle];
@@ -1246,7 +1390,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 else s_plGap += deltaSec;
             }
         }
-
         {
             if (s_engGap.size() != g_aiUnits.size()) s_engGap.assign(g_aiUnits.size(), 99.0);
             for (const DFlyer& pair_a : flyers) if (pair_a.team >= 1 && pair_a.team <= 2)
@@ -1289,7 +1432,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     if (Vec3Dot(to, to) <= 200.0f * 200.0f) g_dogPairSec += (double)deltaSec;
                 }
         }
-
         if (g_aiClock - s_censusT2 >= 1.0f)
         {
             s_censusT2 = g_aiClock;
@@ -1297,7 +1439,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             for (const DFlyer& e : flyers) if (e.team >= 1 && e.team <= 2) ++air[e.team];
             for (int t = 1; t <= 2; ++t) { s_airSum[t] += air[t]; ++s_airN[t]; }
         }
-
         if (g_aiClock - s_printT >= 30.0f)
         {
             s_printT = g_aiClock;
@@ -1313,7 +1454,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         s_airN[1] ? s_airSum[1] / (double)s_airN[1] : 0.0,
                         s_airN[2] ? s_airSum[2] / (double)s_airN[2] : 0.0,
                         s_tailAll, tailers, worst, (double)s_aiFlyerSec, s_plBackSec, s_plEpisodes);
-
             { int airNow[3] = { 0, 0, 0 }; for (const DFlyer& e : flyers) if (e.team >= 1 && e.team <= 2) ++airNow[e.team];
               checkpointf("DOGFIGHT3 t=%.0f airborne now: team1 %d team2 %d (fov-culled candidates %u)", g_aiClock, airNow[1], airNow[2], g_flyFovCulled); }
             { std::string cl; for (auto& kv : g_dogAirByCls) { char b[96]; const double sh = g_dogShotsByCls.count(kv.first) ? g_dogShotsByCls[kv.first] : 0.0;
@@ -1334,9 +1474,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     }
     if (g_flyAiDbg)
     {
-
         static double s_nearSec = 0.0, s_tgtFootSec = 0.0, s_inHangarSec[3] = { 0, 0, 0 }, s_footSec = 0.0;
-
         static double s_hangSt[3][4] = {};        static uint32_t s_nearPass = 0, s_enterLand = 0, s_enterChase = 0, s_enterOther = 0, s_enterChasePlayer = 0;
         static float s_minDist = 1e9f;
         static std::vector<float> s_nearGap; static std::vector<int> s_inRgn;
@@ -1379,7 +1517,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             }
             const int rg = regionOf(myPos, dit->second.hullRadius);
             if (rg >= 0 && me.team >= 1 && me.team <= 2) s_inHangarSec[me.team] += (double)deltaSec;
-
             if (rg >= 0 && me.team >= 1 && me.team <= 2)
             {
                 if (me.flyState <= 1) s_hangSt[me.team][0] += (double)deltaSec;
@@ -1410,7 +1547,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         s_enterLand, s_enterChase, s_enterChasePlayer, s_enterOther, s_inHangarSec[1], s_inHangarSec[2],
                         s_airN ? s_airSum[1] / (double)s_airN : 0.0, s_airN ? s_airSum[2] / (double)s_airN : 0.0,
                         g_flyAiFootSteerSkips, g_flyAiHangarSteerSkips, g_flyAiFootNoWeapon);
-
             checkpointf("FLYAI hangar t=%.0f by state: t1 pad %.1f run %.1f cruise %.1f land %.1f | t2 pad %.1f run %.1f cruise %.1f land %.1f | state-4 arrivals so far %u",
                         g_aiClock, s_hangSt[1][0], s_hangSt[1][1], s_hangSt[1][2], s_hangSt[1][3],
                         s_hangSt[2][0], s_hangSt[2][1], s_hangSt[2][2], s_hangSt[2][3], g_flyTourArrivals);
@@ -1418,7 +1554,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     }
     if (g_reinfTrace)
     {
-
         static float s_lastT = -1e9f;
         static int s_lastTickets[8] = { -999, -999, -999, -999, -999, -999, -999, -999 };
         bool tailChange = false;
@@ -1442,13 +1577,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     }
     g_aiDiagActive = 0; g_aiDiagWithPath = 0; g_aiDiagStuck = 0; g_aiDiagNoGoal = 0; g_aiDiagBarrierBlocked = 0; g_aiDiagBarrierStop = 0; g_aiDiagUsingHint = 0; g_aiDiagEngaging = 0; g_aiDiagBodyAvoid = 0;
     static uint32_t s_aiCollFrame = 0;
-
     g_localPlansThisFrame = 0;
-
     g_planDebtUs += (int64_t)g_localPlanUsThisFrame - (int64_t)LOCALNAV_PLAN_BUDGET_US;
     if (g_planDebtUs < 0) g_planDebtUs = 0;
     g_localPlanUsThisFrame = 0;
-
     ++g_planFrame;
     for (size_t qi = 0; qi < g_planQueue.size() && qi < LOCALNAV_PLANS_PER_FRAME; )
     {
@@ -1460,7 +1592,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
         else ++qi;
     }
-
     if (g_planJobState == 2)
     {
         __sync_synchronize();
@@ -1478,7 +1609,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     (unsigned)n, j.start.m_X, j.start.m_Y, j.start.m_Z, j.floorY);
             if (j.retryFailed) au.planRetryBlockSec = 5.0f;
             g_localNavPlanUs += j.us; ++g_localNavPlans;
-
             if (au.cpSpotFor >= 0 && (size_t)au.cpSpotFor < g_commandPosts.size()
                 && fabsf(j.target.m_X - au.cpSpotX) < 0.5f && fabsf(j.target.m_Z - au.cpSpotZ) < 0.5f)
             {
@@ -1497,7 +1627,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     ++g_aiSpotUnreachable;
                 }
             }
-
             if (au.navPathIndex == 0 && au.navPathIndex < au.navPath.size() && au.navPath[0] < g_navHubs.size())
             {
                 const NavHub& th = g_navHubs[au.navPath[0]];
@@ -1530,7 +1659,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.localPathValid = true;
                 au.localPathIndex = 0;
                 au.localPathTarget = j.target;
-
                 const Vector3& last = au.localPath.back();
                 const float ldx = last.m_X - pi.position.m_X, ldz = last.m_Z - pi.position.m_Z;
                 if (!j.reached && ldx * ldx + ldz * ldz < 3.0f * 3.0f) au.localPlanCooldown = 3.0f;
@@ -1544,7 +1672,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 checkpointf("M344 plan u%u from=(%.2f,%.2f,%.2f) to=(%.1f,%.1f) ok=%d reached=%d expanded=%d wps=%s",
                     (unsigned)n, j.start.m_X, j.start.m_Y, j.start.m_Z, j.target.m_X, j.target.m_Z,
                     (int)j.planned, (int)j.reached, j.expanded, wbuf);
-
                 static float s_lastGrid[64] = {};
                 if (!j.reached && j.snap && g_planSnap.size() == (size_t)(LOCALNAV_N * LOCALNAV_N) && n < 64 && g_aiClock - s_lastGrid[n] > 60.0f)
                 {
@@ -1580,7 +1707,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         g_planJobState = 0;
     }
     {
-
         static float s_navCostClock = 0.0f;
         static uint32_t s_navCostFrames = 0;
         s_navCostClock += deltaSec; ++s_navCostFrames;
@@ -1612,11 +1738,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
     }
     ++s_aiCollFrame;
-
     const size_t cpN = g_commandPosts.size();
             if (g_vehPathDbg)
             {
-
                 static float s_vpReportT = -1e9f;
                 if (g_aiClock - s_vpReportT >= 5.0f)
                 {
@@ -1630,7 +1754,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             }
             if (g_infVehDbg)
             {
-
                 static float s_ivReportT = -1e9f;
                 if (g_aiClock - s_ivReportT >= 5.0f)
                 {
@@ -1645,11 +1768,61 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     g_ivInsideFrames = g_ivTouchFrames = 0;
                 }
             }
+            if (g_navGraphDbg) { g_ngLegs += g_rnArrivals; g_ngStalls += g_rnStuckEvents; g_ngBlocked += g_rnBlockedEvents; }
             checkpointf("M501 retail nav: arrivals=%u stuckFrames=%u blockedEvents=%u (on=%d) M502 start: node=%u corridor=%u nearestArc=%u", g_rnArrivals, g_rnStuckEvents, g_rnBlockedEvents, (int)g_retailNav, g_rnLocHub, g_rnLocCorridor, g_rnLocNearest); g_rnArrivals = g_rnStuckEvents = g_rnBlockedEvents = 0; g_rnLocHub = g_rnLocCorridor = g_rnLocNearest = 0;
             { std::string fp; for (int a = 0; a < 16; ++a) for (int b = 0; b < 16; ++b) if (g_faceFlipPair[a][b]) fp += " " + std::to_string(a) + "->" + std::to_string(b) + ":" + std::to_string(g_faceFlipPair[a][b]); checkpointf("FACING flips by writer:%s", fp.c_str()); }
             checkpointf("FACING 6->6 flips by activity: route %u rw %u side %u circle %u wander %u cover %u lastleg %u snipe %u", g_flip66By[0], g_flip66By[1], g_flip66By[2], g_flip66By[3], g_flip66By[4], g_flip66By[5], g_flip66By[6], g_flip66By[7]);
             checkpointf("M531 route table: walks=%u A*fallbacks=%u | random walks: started=%u done=%u timedOut=%u | M532 legs: planned=%u round-barriers=%u failed=%u side-step frames=%u | DEADTGT bodies skipped=%u dead targets dropped=%u | FACING per 1000 unit-frames: snaps %.1f flips %.1f | foreign turns %u aim resets %u snaps with aim step %u", g_routeWalks, g_routeFallbacks, g_rwStarts, g_rwDone, g_rwTimeouts, g_legPlans, g_legCornerPlans, g_legFails, g_sideSteps, g_deadTgtSkipped, g_deadTgtDropped, g_faceFrames ? 1000.0 * g_faceSnaps / g_faceFrames : 0.0, g_faceFrames ? 1000.0 * g_faceFlips / g_faceFrames : 0.0, g_faceForeign, g_faceAimReset, g_faceSnapAim);
             g_routeWalks = g_routeFallbacks = g_rwStarts = g_rwDone = g_rwTimeouts = 0;
+            if (g_navFollowDbg)
+            {
+                static float s_nfT = -1.0e9f;
+                if (g_aiClock - s_nfT >= 5.0f)
+                {
+                    s_nfT = g_aiClock;
+                    checkpointf("NAVFOLLOW legs tested %u, smoothed %u, corners added %u, chords rejected %u | old=%d",
+                                g_nfLegsTested, g_nfLegsSmoothed, g_nfCornersAdded, g_nfChordsRejected, (int)g_navFollowOldDbg);
+                    g_nfLegsTested = g_nfLegsSmoothed = g_nfCornersAdded = g_nfChordsRejected = 0;
+                }
+            }
+            if (g_navGraphDbg)
+            {
+                static float s_ngT = -1.0e9f;
+                static int s_ngComp = -1, s_ngIsolated = -1;
+                static unsigned s_ngArcs = 0;
+                if (s_ngComp < 0)
+                {
+                    std::vector<int> comp(g_navHubs.size(), -1);
+                    s_ngIsolated = 0; s_ngArcs = 0;
+                    for (size_t i = 0; i < g_navHubs.size(); ++i)
+                    {
+                        if (i < g_navAdj.size()) s_ngArcs += (unsigned)g_navAdj[i].size();
+                        if (i >= g_navAdj.size() || g_navAdj[i].empty()) ++s_ngIsolated;
+                    }
+                    int nc = 0;
+                    for (size_t s = 0; s < g_navHubs.size(); ++s)
+                    {
+                        if (comp[s] >= 0 || s >= g_navAdj.size() || g_navAdj[s].empty()) continue;
+                        std::vector<size_t> st{ s }; comp[s] = nc;
+                        while (!st.empty()) { size_t h = st.back(); st.pop_back(); for (uint16_t nb : g_navAdj[h]) if (nb < comp.size() && comp[nb] < 0 && !g_navAdj[nb].empty()) { comp[nb] = nc; st.push_back(nb); } }
+                        ++nc;
+                    }
+                    s_ngComp = nc;
+                }
+                if (g_aiClock - s_ngT >= 5.0f)
+                {
+                    s_ngT = g_aiClock;
+                    checkpointf("NAVGRAPH t=%.1f plans=%u ok=%u direct=%u route=%u astar=%u fail=%u detour=%.3f (n=%u) | legs=%u stalls=%u blocked=%u | graph nodes %u soldierArcs %u comps %d isolated %d rule=%s",
+                                g_aiClock, g_ngPlans, g_ngOk, g_ngDirect, g_ngRoute, g_ngAstar, g_ngFail,
+                                g_ngDetourN ? g_ngDetourSum / (double)g_ngDetourN : 0.0, g_ngDetourN,
+                                g_ngLegs, g_ngStalls, g_ngBlocked,
+                                (unsigned)g_navHubs.size(), s_ngArcs, s_ngComp, s_ngIsolated,
+                                g_retailNav ? "retail" : "old");
+                    g_ngPlans = g_ngOk = g_ngDirect = g_ngRoute = g_ngAstar = g_ngFail = 0;
+                    g_ngDetourSum = 0.0; g_ngDetourN = 0;
+                    g_ngLegs = g_ngStalls = g_ngBlocked = 0;
+                }
+            }
     for (int t = 0; t < 8; ++t)
     {
         s_cpAssigned[t].assign(cpN, 0);
@@ -1670,10 +1843,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             for (int t = 1; t < 8; ++t) if (t != up.team) ++s_cpEnemiesNear[t][c];
         }
     }
-
     g_cpLostEvents.clear();
     {
-
         static float s_spreadClock = 0.0f;
         s_spreadClock += deltaSec;
         if (s_spreadClock >= 10.0f)
@@ -1682,7 +1853,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             for (int t = 1; t <= 2; ++t)
             {
                 std::string line;
-
                 std::vector<float> nearD(cpN, 1e9f), sumD(cpN, 0.0f);
                 for (const AIUnitState& u : g_aiUnits)
                 {
@@ -1722,7 +1892,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 g_killPairs.clear();
             }
             {
-
                 static float s_locCensusSec = 0.0f;
                 static std::map<size_t, Vector3> s_locLast;
                 if (g_aiClock >= s_locCensusSec)
@@ -1763,14 +1932,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     g_rayCalls = g_rayMarch = g_rayTris = g_rayWorstTris = 0; g_rayWorstPlaced = SIZE_MAX;
     for (size_t n = 0; n < g_aiUnits.size(); ++n)
     {
-
         struct UnitClock { size_t n; uint64_t t0 = PerfRealUs();
             ~UnitClock() { const uint64_t d = PerfRealUs() - t0; if (d > g_aiuWorstUs) { g_aiuWorstUs = d; g_aiuWorstUnit = n; } } } unitClock{ n };
         AIUnitState& au = g_aiUnits[n];
         if (n > 0) g_aiUnits[n - 1].exitSec = (int8_t)g_aiLapSec;
         AiLap(0);
         if (au.placedIndex >= placedRef.size()) continue;
-
         if (au.life == AI_LIFE_ALIVE)
         {
             const PlacedInstance& opi = placedRef[au.placedIndex];
@@ -1783,7 +1950,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             {
                 checkpointf("OUTBOX AI unit %u (team %d) %s at (%.1f, %.1f, %.1f) vy %.1f - destroyed (retail box)",
                     (unsigned)n, opi.team, oow, opi.position.m_X, opi.position.m_Y, opi.position.m_Z, ovy);
-
                 const char* const savedSrc = g_damageSource;
                 g_damageSource = "out of world";
                 ApplyDamageToAIUnit(n, 1.0e6f, placedRef);
@@ -1793,7 +1959,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         au.movedLastFrame = au.movedThisFrame;
         if (au.life == AI_LIFE_ALIVE && au.vehicle < 0 && au.why < 32) ++g_whyHist[au.movedLastFrame ? 1 : 0][au.why];
         if (au.life == AI_LIFE_ALIVE && au.vehicle < 0) { ++g_whyTgt[0]; if (au.haveCachedTarget) ++g_whyTgt[1]; if (au.hintNodeIdx >= 0) { ++g_whyTgt[2]; if (au.hintAt) ++g_hintAtFrames; } }
-
         if (au.life == AI_LIFE_ALIVE && !au.abilities.empty())
             for (AIUnitState::Ability& ab : au.abilities)
             {
@@ -1833,7 +1998,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             const int st = au.droidekaLocoState;
             if (st != au.rollDiagState)
             {
-
                 if (au.rollDiagState >= 1 && au.rollDiagState <= 3 && au.rollDiagSec >= 5.0f && g_rollEpisodeLines < 60)
                 {
                     ++g_rollEpisodeLines;
@@ -1855,7 +2019,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (st >= 1 && st <= 3)
             {
                 const float over = au.rollDiagSec - s_dekaClip[st];
-
                 {
                     const float sdx = rpi.position.m_X - au.rollStillX, sdz = rpi.position.m_Z - au.rollStillZ;
                     if (sdx * sdx + sdz * sdz > 0.0025f)
@@ -1902,7 +2065,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     }
                 }
             }
-
             if (st != 2 && au.animLastCRC == ANIM_DROIDEKA_ROLL)
             {
                 if (!au.rollLatchActive) { au.rollLatchActive = 1; au.rollLatchSec = 0.0f; au.rollLatchLogged = 0; }
@@ -1949,7 +2111,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
 
         AiLap(10);
-
         if (au.reloadTimer > 0.0f)
         {
             au.reloadTimer -= deltaSec;
@@ -1961,7 +2122,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.ammoInClip = -1;
             }
         }
-
         if (au.offenseBuffTimer > 0.0f && (au.offenseBuffTimer -= deltaSec) <= 0.0f) { au.offenseBuffTimer = 0.0f; au.offenseBuffMult = 1.0f; }
         if (au.defenseBuffTimer > 0.0f)
         {
@@ -1983,12 +2143,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             ApplyDamageToAIUnit(n, au.poisonRate * deltaSec, placedRef);
             if (au.poisonTimer <= 0.0f) { au.poisonTimer = 0.0f; au.poisonRate = 0.0f; }
         }
-
         if (au.placedIndex < placedRef.size() && placedRef[au.placedIndex].isDroideka
             && au.life == AI_LIFE_ALIVE)
         {
             const bool inCombat = DroidekaInCombat(au);
-
             if (inCombat && (au.droidekaLocoState == 1 || au.droidekaLocoState == 2))
             {
                 static uint32_t combatUnfoldDiag = 0;
@@ -2020,7 +2178,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 break;
             }
         }
-
         if (au.placedIndex < placedRef.size() && au.life == AI_LIFE_ALIVE)
         {
             const int swIdx = placedRef[au.placedIndex].shieldWeaponIdx;
@@ -2034,7 +2191,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 const bool upright  = (au.droidekaLocoState == 0);
                 const bool engaging = (au.shieldEngageHold > 0.0f);
                 const bool wasRaised = au.shieldRaised;
-
                 static int s_dekaShieldOld = -1;
                 if (s_dekaShieldOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_dekaShieldOld = strstr(ab, "dekashieldold") ? 1 : 0; }
                 if (!s_dekaShieldOld)
@@ -2055,7 +2211,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.shieldPool += (au.shieldRaised ? sw.shieldAddOn : sw.shieldAddOff) * deltaSec;
                 if (au.shieldPool > sw.shieldMax) au.shieldPool = sw.shieldMax;
                 if (au.shieldPool <= 0.0f) { au.shieldPool = 0.0f; au.shieldRaised = false; }
-
                 if (au.shieldRaised != wasRaised)
                 {
                     static uint32_t shieldDiag = 0;
@@ -2069,13 +2224,11 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 }
             }
         }
-
         if (au.pushVelX != 0.0f || au.pushVelY != 0.0f || au.pushVelZ != 0.0f)
         {
             IntegrateAIBlastPush(au, placedRef[au.placedIndex], deltaSec,
                                  terrainData, uniqueModels, placedRef);
         }
-
         if (au.thrown && au.thrownPhase == 1) au.thrownTimer += deltaSec;
         if (au.thrown && au.life == AI_LIFE_ALIVE && au.thrownPhase >= 2)
         {
@@ -2089,7 +2242,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         { au.thrown = false; au.thrownPhase = 0; }
         if (au.life == AI_LIFE_DYING && au.thrown)
         {
-
             au.currentPose = AIPOSE_THROWN;
             continue;
         }
@@ -2106,12 +2258,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             auto dvit = g_aiPoseVariants.find(au.baseModelIndex);
             if (dvit != g_aiPoseVariants.end())
             {
-
                 const size_t before = dpi.modelIndex;
                 if (au.ownModelIndex != (size_t)-1) dpi.modelIndex = au.ownModelIndex;
                 else                                dpi.modelIndex = dvit->second[AIPOSE_DEATH];
                 au.currentPose = AIPOSE_DEATH;
-
                 if (au.deathTraceFrames < 8)
                 {
                     au.deathTraceFrames++;
@@ -2131,14 +2281,15 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         (unsigned)dmd.animFrameCount, (int)dmd.animLoopsFlag);
                 }
             }
-            if (au.deathAnimTimer <= 0.0f && IsCapturingTeam(au.homeTeam) && !RetailSpawnGate(au)) continue;
             if (au.deathAnimTimer <= 0.0f)
             {
-
+                const bool bCapturing = IsCapturingTeam(au.homeTeam);
+                const bool bGate = !bCapturing || RetailSpawnGate(au);
+                if (g_reserveOldDbg && bCapturing && !bGate) continue;
                 au.life = AI_LIFE_RESPAWNING;
                 dpi.team = -1;
                 dpi.position.m_Y = -10000.0f;
-                if (CampAutoSpawnAllowed(au)) RespawnAIUnit(n, placedRef);
+                if (CampAutoSpawnAllowed(au) && bGate) RespawnAIUnit(n, placedRef);
                 else au.waveSpawn = true;
             }
             continue;
@@ -2152,10 +2303,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
 
         if (au.thrown && au.life == AI_LIFE_ALIVE)
         {
-
             continue;
         }
-
         static int s_chokeFallOld = -1;
         if (s_chokeFallOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_chokeFallOld = strstr(ab, "chokefallold") ? 1 : 0; }
         if (au.chokeTimer > 0.0f && au.life == AI_LIFE_ALIVE)
@@ -2175,10 +2324,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 jp.position.m_X = au.jumpFrom.m_X + (au.jumpTo.m_X - au.jumpFrom.m_X) * f;
                 jp.position.m_Z = au.jumpFrom.m_Z + (au.jumpTo.m_Z - au.jumpFrom.m_Z) * f;
                 jp.position.m_Y = au.jumpFrom.m_Y + au.jumpVy * au.jumpT - 0.5f * au.jumpG * au.jumpT * au.jumpT;
-
                 const bool falling = (au.jumpVy - au.jumpG * au.jumpT) < 0.0f;
                 float gy; Vector3 gn;
-
                 const float landRef = au.jumpTo.m_Y + 0.6f;
                 if (f >= 0.8f && falling && GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef, jp.position.m_X, landRef, jp.position.m_Z,
                                                                      au.terrainHint, gy, gn, au.placedIndex) && jp.position.m_Y <= gy)
@@ -2193,7 +2340,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (landed)
             {
                 au.jumpLeg = false; au.localPathValid = false; au.meleeJumpLeg = false;
-
                 const bool shortLanding = fabsf(jp.position.m_Y - au.jumpTo.m_Y) > 2.0f;
                 if (shortLanding)
                 {
@@ -2215,21 +2361,19 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         PlacedInstance& pi = placedRef[au.placedIndex];
         AiLap(11);
         if (pi.team < 0) continue;
-
         const WeaponStats* dmW = (pi.weaponIndex >= 0 && (size_t)pi.weaponIndex < g_weaponTable.size()) ? &g_weaponTable[(size_t)pi.weaponIndex] : nullptr;
         const bool dmMelee = !au.flyer && dmW != nullptr && dmW->isMelee && !IsCapturingTeam(pi.team) && !TeamHasConquestGoal(pi.team)
                              && au.life == AI_LIFE_ALIVE && au.haveCachedTarget;
-
         const bool ctfTeam = CtfAiTeamActive(pi.team) && au.life == AI_LIFE_ALIVE;
-
         const bool huntFly = au.flyer && g_map.mode == "hunt" && TeamDeathmatchOnly(pi.team) && !g_huntFlyOld;
-        if (!ctfTeam && (!IsCapturingTeam(pi.team) || huntFly) && (au.flyer || !TeamHasConquestGoal(pi.team)) && !dmMelee)
+        static const bool s_campGoalOld = AutotestHas("campgoalold");
+        const bool modeGoalNow = !s_campGoalOld && AiGoalModeOrderActive(au);
+        if (!ctfTeam && (!IsCapturingTeam(pi.team) || huntFly) && (au.flyer || !TeamHasConquestGoal(pi.team)) && !dmMelee && !modeGoalNow)
         {
             if (au.flyer && au.life == AI_LIFE_ALIVE) UpdateLocalFlyer(n, au, pi, placedRef, uniqueModels, terrainData, deltaSec, playerPos);
             continue;
         }
-
-        if (!ctfTeam && !TeamHasConquestGoal(pi.team) && !dmMelee) { g_aiDiagNoGoal++; continue; }
+        if (!ctfTeam && !TeamHasConquestGoal(pi.team) && !dmMelee && !modeGoalNow) { g_aiDiagNoGoal++; continue; }
 
         if (au.actionTimer > 0.0f)
         {
@@ -2237,7 +2381,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (fx * fx + fz * fz > 0.01f) { au.wantYaw = atan2f(-fx, -fz); au.haveWantYaw = true; au.wantSrc = 2;   }
             continue;
         }
-
         bool supportSteer = false;
         float supportGX = 0.0f, supportGZ = 0.0f;
         if (au.supportAlly != -2)
@@ -2263,7 +2406,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.supportAlly = -2;
                 if (wi >= 0)
                 {
-
                     const Vector3 toss(ax / fmaxf(ad, 0.01f) * 0.8f, 0.6f, az / fmaxf(ad, 0.01f) * 0.8f);
                     StartAIAction(au, ABIL_DISPENSER, wi,  false, toss, allyPos);
                     au.wantYaw = atan2f(-ax, -az); au.haveWantYaw = true; au.wantSrc = 3;
@@ -2275,12 +2417,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
 
         bool mayEnterVehicles = true;
         { auto lit = g_unitClassLoadout.find(pi.unitClass); if (lit != g_unitClassLoadout.end() && lit->second.noEnterVehicles) mayEnterVehicles = false; }
-
         if (mayEnterVehicles && CtfAiRefusesVehicles(au)) mayEnterVehicles = false;
-
         const float offerR = g_spaceNotifyOldDbg ? 1.0e9f : g_aiVehicleNotifyRadius;
         const bool useNotify = !g_spaceNotifyOldDbg && g_aiVehicleNotifyRadius > 0.0f;
-
         if (g_flyPopDbg && au.life == AI_LIFE_ALIVE && au.vehicleClaim < 0)
         {
             const int rt = (pi.team >= 1 && pi.team <= 2) ? pi.team : 0;
@@ -2295,10 +2434,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             {
                 au.vehicleThinkSec = 1.0f + (float)(rand() % 100) * 0.01f;
                 int best = -1; float bestD = useNotify ? offerR : 50.0f;
-                for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
+                for (size_t vi = 0; vi < g_vehicles.size() && !g_vhRigNoAi; ++vi)
                 {
                     const VehicleState& v = g_vehicles[vi];
-
                     if (v.isRemoteTerminal)
                     {
                         if (!v.alive || v.pilot != -1 || v.claimedBy != -1) continue;
@@ -2307,7 +2445,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         if (!gv.alive || (gv.team != 0 && gv.team != pi.team)) continue;
                         if (gv.pilot != -1 || gv.gunner[0] != -1) continue;
                         if (g_aiClock < v.aiNoClaimUntil) continue;
-
                         if (!g_chairOfferOldDbg)
                         {
                             if (!au.haveCachedTarget || gv.placedIndex >= placedRef.size()) { ++g_psChairRefused; continue; }
@@ -2333,7 +2470,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         if (g_aiClock < v.aiNoClaimUntil) continue;
                         auto tdit = g_vehicleClassDefs.find(v.cls);
                         if (tdit == g_vehicleClassDefs.end() || FirstFreeGunSeat(v, tdit->second) == 0) continue;
-
                         if (!au.haveCachedTarget || v.placedIndex >= placedRef.size()) continue;
                         {
                             const VehicleClassDef::GunSeat& ags = tdit->second.gunSeats[(size_t)(FirstFreeGunSeat(v, tdit->second) - 1)];
@@ -2350,7 +2486,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         if (tgap < (useNotify ? offerR : 50.0f) && tgap < bestD) { bestD = tgap; best = (int)vi; }
                         continue;
                     }
-
                     bool multiOk = false;
                     if (v.claimedBy != -1 && v.alive && v.team == pi.team && !g_multiCrewOldDbg && g_spaceAssaultOn && v.flyState == 0 && !v.flying)
                     {
@@ -2372,11 +2507,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     }
                     auto dit = g_vehicleClassDefs.find(v.cls);
                     if (dit == g_vehicleClassDefs.end()) continue;
-
                     const bool laatCrewCls = g_laatCrewDbg && dit->second.IsFlyer() && dit->second.gunSeats.size() >= 2;
-
                     const bool reserved = v.reservedForPlayer && v.team == g_playerTeam;
-
                     if (!g_aiBoardOldDbg && v.holdForPlayerUntil > g_aiClock && v.team == g_playerTeam)
                     {
                         if (laatCrewCls) ++g_laatCrewGate[1];
@@ -2389,7 +2521,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         continue;
                     }
                     const bool driverFree = v.pilot == -1 && !reserved;
-
                     const bool gunnerFree = FirstFreeGunSeat(v, dit->second) > 0 && (!g_laatCrewOldDbg || v.pilot != -1);
                     if (laatCrewCls && g_laatCrewProbe < 24)
                     {
@@ -2404,7 +2535,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         if (laatCrewCls) ++g_laatCrewGate[2];
                         continue;
                     }
-
                     if (!g_aiBoardOldDbg && au.haveCachedTarget && v.placedIndex < placedRef.size() &&
                         PointSegDistXZ(au.cachedTargetPos, pi.position, placedRef[v.placedIndex].position) < 8.0f)
                     {
@@ -2412,7 +2542,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         continue;
                     }
                     const float gap = VehicleBoardingGap(vi, pi.position, uniqueModels, placedRef);
-
                     if (useNotify && !g_offerNearOldDbg && v.placedIndex < placedRef.size())
                     {
                         const Vector3& vp0 = placedRef[v.placedIndex].position;
@@ -2453,20 +2582,15 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             const int freeGun = (cdit != g_vehicleClassDefs.end()) ? FirstFreeGunSeat(v, cdit->second) : 0;
             const bool gunnerFree = freeGun > 0;
             const bool teamOk = (v.isTurret || v.isRemoteTerminal) ? (v.team == 0 || v.team == pi.team) : (v.team == pi.team);
-
             if (gap < au.claimBestGap - 0.5f) { au.claimBestGap = gap; au.claimStallSec = 0.0f; }
             else au.claimStallSec += deltaSec;
-
             const bool routedWalk = !g_boardWalkOldDbg && useNotify && !g_navHubs.empty() && !v.isTurret;
             const bool stalled = au.claimStallSec > 6.0f && !routedWalk;
-
             const bool b3NoAlive = !v.alive, b3NoSeat = (!driverFree && !gunnerFree), b3Team = !teamOk;
             const bool b3Time = au.vehicleClaimSec > (useNotify ? 30.0f : 20.0f);
-
             const bool farDrops = !(routedWalk && !BoardFarOldToken());
             const bool b3Far = farDrops && gap > (useNotify ? offerR : (v.isTurret ? 50.0f : 40.0f));
             const bool b3Dead = au.life != AI_LIFE_ALIVE;
-
             bool liftedOff = false;
             if (!g_multiCrewOldDbg && g_spaceAssaultOn && (v.flyState != 0 || v.flying))
             { auto ldit = g_vehicleClassDefs.find(v.cls); liftedOff = ldit != g_vehicleClassDefs.end() && ldit->second.IsFlyer(); }
@@ -2499,7 +2623,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.vehicleClaim = -1; au.vehicleThinkSec = 10.0f;
                 ++g_boardContactN[1];
             }
-
             else if (gap <= 1.0f || (!g_chairBoardOldDbg && v.isRemoteTerminal &&
                                      RetailSeatContact((size_t)au.vehicleClaim, pi.position, uniqueModels, placedRef))
                      || (!g_boardContactOld && !v.isTurret && !v.isRemoteTerminal &&
@@ -2512,7 +2635,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     const float bdx = vp2.m_X - pi.position.m_X, bdz = vp2.m_Z - pi.position.m_Z;
                     checkpointf("BOARDCONTACT u%u boards \"%s\" by contact: origin %.1f m, gap %.1f m", (unsigned)n, v.cls.c_str(), sqrtf(bdx * bdx + bdz * bdz), gap);
                 }
-
                 if (g_spaceAiDbg && v.isRemoteTerminal)
                     checkpointf("SPACEINF AI unit %u boards terminal \"%s\" at %.2f m centre gap %.2f (T1d radii+1.5; chair r %.2f)",
                                 (unsigned)n, placedRef[v.placedIndex].instName.c_str(),
@@ -2523,7 +2645,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 if (v.isTurret) { v.team = pi.team; au.turretWaitSec = 0.0f; au.boardFromPos = pi.position; }
                 if (v.isRemoteTerminal && v.remoteGun >= 0 && (size_t)v.remoteGun < g_vehicles.size())
                 {
-
                     VehicleState& gv = g_vehicles[(size_t)v.remoteGun];
                     gv.team = pi.team; gv.autoTurret = true; gv.awake = true; gv.decaying = false; gv.enemyIdleSec = 0.0f;
                     au.turretWaitSec = 0.0f; au.boardFromPos = pi.position;
@@ -2565,29 +2686,40 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
 
         AiLap(12);
-
+        AiGoalModeAgentTick(n, placedRef);
+        if (!ctfTeam && !au.follower && !au.huntActive && au.vehicle < 0 && pi.team >= 1 && pi.team <= 2)
+            AgentTick(n, au, pi, placedRef, playerPos);
         Vector3 ctfPos(0.0f, 0.0f, 0.0f);
         float ctfStopRadius = 0.0f;
         bool ctfCarrying = false;
         const bool ctfGoal = ctfTeam && CtfAiUnitGoal(n, au, pi, deltaSec, ctfPos, ctfStopRadius, ctfCarrying);
-        if (!ctfGoal)
+        const bool modeGoal = !ctfGoal && AiGoalModeOrderActive(au);
+        if (!ctfGoal && !modeGoal)
         {
-
             const bool validCp = au.cachedTargetCpIndex >= 0 && au.cachedTargetCpIndex < (int)g_commandPosts.size();
             if (validCp && au.targetIsDefend && g_commandPosts[(size_t)au.cachedTargetCpIndex].team != pi.team)
                 au.targetIsDefend = false;
-
             const bool friendlyNoDef = validCp && g_commandPosts[(size_t)au.cachedTargetCpIndex].team == pi.team
                 && CpValue(g_commandPosts[(size_t)au.cachedTargetCpIndex].valueDef, FactionSuffixForTeam(pi.team)) <= 0.0f;
-            bool needsReeval = (!validCp || friendlyNoDef || au.forceRepick) && !dmMelee;
+            bool needsReeval;
+            if (AiGoalTeamConquest(pi.team))
+            {
+                needsReeval = (au.aiGoalPick || au.forceRepick) && !dmMelee;
+            }
+            else
+                needsReeval = (!validCp || friendlyNoDef || au.forceRepick) && !dmMelee;
+            if (!g_agentOldDbg)
+            {
+                if (au.agentKind == AGENT_COMBAT || au.agentKind == AGENT_BOARD) needsReeval = false;
+                else if (au.agentKind == AGENT_TROOPER && !au.agentOrderDue) needsReeval = false;
+            }
+            if (g_agentOldDbg || needsReeval || dmMelee) au.aiGoalPick = false;
             if (needsReeval)
             {
                 bool defend = false;
                 const int teamIdx = (pi.team >= 0 && pi.team < 8) ? pi.team : 0;
                 std::vector<int> assigned = s_cpAssigned[teamIdx];
-
                 au.huntActive = false; au.huntEnemy = -2;
-
                 const bool huntNavNew = !g_runEnemyOldDbg && g_spaceAssaultOn;
                 if (!g_dmHuntOldDbg && TeamDeathmatchOnly(pi.team) && (rand() & 1))
                 {
@@ -2614,7 +2746,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                                 if (op.team < 0 || !IsHostile(pi.team, op.team)) continue;
                                 if (want-- == 0) { ep = op.position; hit = (int)oi; got = true; break; }
                             }
-
                         if (got && !g_dmHuntGateOldDbg)
                         {
                             int ev = -1;
@@ -2625,7 +2756,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                                 auto edit = g_vehicleClassDefs.find(g_vehicles[(size_t)ev].cls);
                                 if (edit != g_vehicleClassDefs.end() && edit->second.IsFlyer()) { got = false; ++g_psHuntFlyer; }
                             }
-
                             const float ux = 2.0f * (float)rand() / (float)RAND_MAX - 1.0f;
                             const float uz = 2.0f * (float)rand() / (float)RAND_MAX - 1.0f;
                             const Vector3 epRaw = ep;
@@ -2637,10 +2767,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         {
                             au.huntActive = true; au.huntTX = ep.m_X; au.huntTZ = ep.m_Z; au.huntEnemy = hit;
                             au.huntT0 = g_aiClock;
-
                             au.huntKey = ++g_huntKeySerial;
                             if (huntNavNew)
-                            { au.navPath.clear(); au.navPathIndex = 0; au.navPathGoalCp = -1; au.routeDoneGoal = -1; }
+                            { au.navPath.clear(); au.navPathIndex = 0; au.navPathGoalCp = -1; au.routeDoneGoal = -1; au.navDirectGoal = -1; }
                             ++g_dmHuntOrders;
                             if (g_dmHuntTrace)
                             {
@@ -2652,7 +2781,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         }
                     }
                 }
-
                 const bool dmGround = !g_huntRoamOldDbg && !g_spaceAssaultOn && TeamDeathmatchOnly(1) && TeamDeathmatchOnly(2);
                 if (!au.huntActive && !g_dmRunPointOldDbg && !g_dmHuntOldDbg && (g_spaceAssaultOn || dmGround) && TeamDeathmatchOnly(pi.team) && g_navHubs.size() > 1)
                 {
@@ -2683,7 +2811,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 }
                 if (validCp && assigned[(size_t)au.cachedTargetCpIndex] > 0) --assigned[(size_t)au.cachedTargetCpIndex];
                 const int pick = ChooseConquestPost(pi.team, pi.position, validCp ? au.cachedTargetCpIndex : -1,
-                                                    assigned, s_cpEnemiesNear[teamIdx], s_teamAlive[teamIdx], defend);
+                                                    assigned, s_cpEnemiesNear[teamIdx], s_teamAlive[teamIdx], defend,
+                                                    AiGoalTeamConquest(pi.team));
                 au.forceRepick = false; au.apArrived = false;
                 if (pick >= 0)
                 {
@@ -2694,11 +2823,20 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 }
             }
         }
-        const CommandPostState* target = ctfGoal ? nullptr
+        const bool boardGoal = g_aiVehicleNotifyRadius > 0.0f && !g_spaceAgentOldDbg && supportSteer && au.vehicleClaim >= 0
+                               && au.supportAlly == -2 && !g_vehicles[(size_t)au.vehicleClaim].isTurret;
+        const bool boardRoute = boardGoal && !g_boardWalkOldDbg && g_aiVehicleNotifyRadius > 0.0f && !g_spaceNotifyOldDbg
+                                && !g_navHubs.empty();
+        const CommandPostState* target = modeGoal ? nullptr
+            : ctfGoal ? nullptr
             : dmMelee ? ChooseNearestFriendlyCP(pi.team, pi.position)
             : (au.cachedTargetCpIndex >= 0 && au.cachedTargetCpIndex < (int)g_commandPosts.size())
             ? &g_commandPosts[(size_t)au.cachedTargetCpIndex] : nullptr;
-        if (target == nullptr && !ctfGoal) continue;
+        if (g_agentTraceDbg && au.agentKind == AGENT_BOARD && au.vehicleClaim >= 0)
+            checkpointf("SPACEGATE u%u t=%.1f support %d claim %d turret %d notify %.0f hubs %u target %d boardGoal %d boardRoute %d",
+                        (unsigned)n, g_aiClock, (int)supportSteer, au.vehicleClaim, (int)g_vehicles[(size_t)au.vehicleClaim].isTurret,
+                        g_aiVehicleNotifyRadius, (unsigned)g_navHubs.size(), target != nullptr, (int)boardGoal, (int)boardRoute);
+        if (target == nullptr && !ctfGoal && !modeGoal && !boardGoal) continue;
 
         bool followGoal = false;
         Vector3 followPos(0.0f, 0.0f, 0.0f);
@@ -2710,7 +2848,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             else if (g_playerVehicle >= 0) SquadReleaseUnit((int)n, "the leader boarded a vehicle (boarding is not ported)");
             else
             {
-
                 if (ld > 20.0f) au.followAwaySec += deltaSec; else au.followAwaySec = 0.0f;
                 if (au.followAwaySec > 10.0f) SquadReleaseUnit((int)n, "the leader was farther than 20 m for 10 s");
             }
@@ -2735,18 +2872,27 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             followGoal = true;
             followPos = (au.followState == 4) ? Vector3(au.followTX, playerPos.m_Y, au.followTZ) : playerPos;
         }
-
         const bool huntGoal = au.huntActive && !au.haveCachedTarget;
 
-        const bool boardRoute = !g_boardWalkOldDbg && supportSteer && au.vehicleClaim >= 0 && au.supportAlly == -2
-                                && g_aiVehicleNotifyRadius > 0.0f && !g_spaceNotifyOldDbg && !g_navHubs.empty()
-                                && !g_vehicles[(size_t)au.vehicleClaim].isTurret;
-
-        Vector3 approachPos = ctfGoal ? ctfPos
+        Vector3 approachPos = modeGoal ? Vector3(au.mgX, pi.position.m_Y, au.mgZ)
+                            : ctfGoal ? ctfPos
                             : huntGoal ? Vector3(au.huntTX, pi.position.m_Y, au.huntTZ)
                             : followGoal ? followPos
+                            : boardGoal ? Vector3(supportGX, pi.position.m_Y, supportGZ)
                             : (target->hasCaptureRegion ? target->captureRegionPos : target->position);
-        if (!ctfGoal && !followGoal && !huntGoal && target->hasCaptureRegion)
+        if (!g_agentOldDbg && au.agentKind == AGENT_COMBAT && !au.haveCachedTarget
+            && (au.agentCombatMode == AGENT_COMBAT_TURN || au.agentCombatMode == AGENT_COMBAT_FLEE))
+        {
+            const float ax = au.agentTargetX - pi.position.m_X, az = au.agentTargetZ - pi.position.m_Z;
+            if (fabsf(ax) > 0.0001f || fabsf(az) > 0.0001f)
+            {
+                au.wantYaw = atan2f(-ax, -az);
+                au.haveWantYaw = true; au.wantSrc = 4;
+            }
+            if (au.agentCombatMode == AGENT_COMBAT_TURN) { au.why = 6; continue; }
+            approachPos = Vector3(au.agentTargetX, pi.position.m_Y, au.agentTargetZ);
+        }
+        if (!ctfGoal && !modeGoal && !followGoal && !huntGoal && !boardGoal && target->hasCaptureRegion)
         {
             const int tIdx = (int)(target - g_commandPosts.data());
             if (au.cpSpotFor != tIdx)
@@ -2754,7 +2900,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.cpSpotFor = tIdx;
                 au.cpSpotX = approachPos.m_X; au.cpSpotZ = approachPos.m_Z;
                 const float rad = 0.6f * fminf(fabsf(target->captureRegionSize.m_X), fabsf(target->captureRegionSize.m_Z));
-
                 const float floorY = target->position.m_Y;
                 for (int tries = 0; tries < 8; ++tries)
                 {
@@ -2769,7 +2914,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                                        uniqueModels, placedRef, hd, hp, au.placedIndex)) continue;
                     const float ldx = sx - approachPos.m_X, ldz = sz - approachPos.m_Z;
                     const float ll = sqrtf(ldx * ldx + ldz * ldz);
-
                     if (ll > 1.6f && FireRayHitTest(Vector3(approachPos.m_X + ldx / ll * 1.5f, floorY + 1.0f, approachPos.m_Z + ldz / ll * 1.5f),
                                                     Vector3(ldx / ll, 0.0f, ldz / ll), ll - 1.5f,
                                                     uniqueModels, placedRef, hd, hp, au.placedIndex)) continue;
@@ -2779,23 +2923,19 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             }
             approachPos.m_X = au.cpSpotX; approachPos.m_Z = au.cpSpotZ;
         }
-
-        const bool snipeRoute = !ctfGoal && !followGoal && !huntGoal && au.hintKind == 1 && !au.hintAt && au.hintNodeIdx >= 0 && (size_t)au.hintNodeIdx < g_hintNodes.size();
+        const bool snipeRoute = !ctfGoal && !modeGoal && !followGoal && !huntGoal && au.hintKind == 1 && !au.hintAt && au.hintNodeIdx >= 0 && (size_t)au.hintNodeIdx < g_hintNodes.size();
         if (snipeRoute) approachPos = g_hintNodes[(size_t)au.hintNodeIdx].position;
         if (boardRoute) approachPos = Vector3(supportGX, pi.position.m_Y, supportGZ);
-
-        const bool noiseRoute = !ctfGoal && !followGoal && !huntGoal && !snipeRoute && au.noiseSec > 0.0f && !au.haveCachedTarget && au.lookSec <= 0.0f;
+        const bool noiseRoute = !ctfGoal && !modeGoal && !followGoal && !huntGoal && !snipeRoute && au.noiseSec > 0.0f && !au.haveCachedTarget && au.lookSec <= 0.0f;
         if (noiseRoute) approachPos = Vector3(au.noiseX, pi.position.m_Y, au.noiseZ);
-
         const bool huntNavNewKey = !g_runEnemyOldDbg && g_spaceAssaultOn;
         const int huntKeyNow = huntNavNewKey ? 400000 + (int)(au.huntKey & 0x7fff) : 400000;
-        const int routeGoalKey = boardRoute ? 600000 + au.vehicleClaim : ctfGoal ? 500000 + au.ctfState
+        const int routeGoalKey = modeGoal ? 700000 + au.mgGoalHandle : boardRoute ? 600000 + au.vehicleClaim : ctfGoal ? 500000 + au.ctfState
                                : huntGoal ? huntKeyNow : followGoal ? 300000 : snipeRoute ? 100000 + au.hintNodeIdx : noiseRoute ? 200000 + (au.noiseSerial & 0xffff) : (int)(target - g_commandPosts.data());
 
         float dx = approachPos.m_X - pi.position.m_X;
         float dz = approachPos.m_Z - pi.position.m_Z;
         float dist = sqrtf(dx * dx + dz * dz);
-
         {
             static const bool s_noAutoFollow = getenv("SWBF2_NOAUTOFOLLOW") != nullptr;
             au.autoFollowSec -= deltaSec;
@@ -2808,7 +2948,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     && SquadFollowerCount() < g_squadCap)
                 {
                     au.follower = true; au.followState = 3; au.followAwaySec = 0.0f; au.followRepick = 0.0f;
-                    au.navPath.clear(); au.navRepathTimer = 0.0f; au.routeDoneGoal = -1;
+                    au.navPath.clear(); au.navRepathTimer = 0.0f; au.routeDoneGoal = -1; au.navDirectGoal = -1;
                     if (au.hintNodeIdx >= 0 && au.hintNodeIdx < (int)g_hintNodes.size() && g_hintNodes[(size_t)au.hintNodeIdx].reservedBy == (int)n)
                         g_hintNodes[(size_t)au.hintNodeIdx].reservedBy = -1;
                     au.hintNodeIdx = -1; au.hintKind = 0; au.hintAt = false; au.hintHoldTime = 0.0f;
@@ -2818,9 +2958,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 }
             }
         }
-
         const float STOP_RADIUS = 1.5f;
-
         auto releaseHint = [&]() {
             if (au.hintNodeIdx >= 0 && au.hintNodeIdx < (int)g_hintNodes.size() && g_hintNodes[au.hintNodeIdx].reservedBy == (int)n)
                 g_hintNodes[au.hintNodeIdx].reservedBy = -1;
@@ -2908,15 +3046,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
 
         AiLap(13);
-
         if (au.advanceSec > 0.0f) au.advanceSec -= deltaSec;
-
         const bool captureKeepsGoing = AiRulesMode() == AI_RULES_PC && CaptureAgentIgnoresCombat(au, placedRef, playerPos);
-
         bool cmCircling = false;
-
         const bool followClosing = followGoal && au.followState == 3;
-
         const bool ctfHolds = (au.ctfState == 8);
         if (au.hintNodeIdx < 0 && au.haveCachedTarget && !supportSteer && !captureKeepsGoing && !followClosing && (!ctfGoal || ctfHolds))
         {
@@ -2928,12 +3061,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             const float wMin = cw ? cw->minRange : 0.0f;
             const float fx = au.cachedTargetPos.m_X - pi.position.m_X, fz = au.cachedTargetPos.m_Z - pi.position.m_Z;
             const float fd = sqrtf(fx * fx + fz * fz);
-
-            const int mode = (cw != nullptr && cw->isMelee) ? 7 : isScout ? (fd <= wRange ? 2 : 0) : AiEngageMode(au.styleN, fd, wRange);
-            if (mode != au.cmMode) { au.cmMode = mode; au.cmHave = false; au.cmPause = 0.0f; }
+            AiUpdateFreeSpace(au, pi, g_aiClock);
+            const int mode = (cw != nullptr && cw->isMelee) ? 7 : isScout ? (fd <= wRange ? 2 : 0) : AiEngageMode(au.styleN, fd, wRange, au.openRadius);
+            if (mode != au.cmMode) { au.cmMode = mode; au.cmHave = false; au.cmPause = 0.0f; au.cmPatThink = 0.0f;
+                if (mode >= 0 && mode < 8) { ++g_aidiffMode[mode]; ++g_aidiffPicks; } }
             if (au.cmMode == 7)
             {
-
                 const float meleeStop = MeleeSlideOldToken() ? wOpt : 1.0f;
                 if (fd <= meleeStop)
                 {
@@ -2950,14 +3083,13 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.cmThink -= deltaSec;
                 if (au.cmThink <= 0.0f)
                 {
-                    au.cmThink = (AiRulesMode() == AI_RULES_PS2 ? 0.4f : 1.0f) * kAiTierInterval[AiLodTier(pi.position, playerPos, true)];
+                    au.cmThink = (AiRulesMode() == AI_RULES_PS2 ? 0.4f : 1.0f) * kAiTierInterval[AiLodTier(pi.position, playerPos, AiLodPlayerInWorld())];
                     if (au.cmHave && au.cmPause <= 0.0f && rand() % 12 == 0) au.cmPause = 1.9f;
                 }
                 const float ax = au.cmTX - pi.position.m_X, az = au.cmTZ - pi.position.m_Z;
                 if (au.cmHave && au.cmPause <= 0.0f && ax * ax + az * az < 1.0f) au.cmPause = 1.9f;
                 if (au.cmHave && au.cmPause <= 0.0f)
                 {
-
                     const float ad = sqrtf(ax * ax + az * az);
                     if (ad < au.cmBestD - 0.25f) { au.cmBestD = ad; au.cmStall = 0.0f; }
                     else if ((au.cmStall += deltaSec) > 1.5f) au.cmPause = 1.9f;
@@ -2988,11 +3120,75 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 continue;
             }
             if (au.cmMode == 3) { g_aiDiagEngaging++; cmCircling = true; }
+            if (au.cmMode == 4 || au.cmMode == 5)
+            {
+                const float nearR = fmaxf(wMin + 3.0f, wOpt);
+                const float farR = fmaxf(wRange - 10.0f, wOpt);
+                const float enemyYaw = au.cachedTargetIsPlayer ? playerYaw
+                    : ((au.cachedTargetAiIdx < g_aiUnits.size()) ? AiUnitEyeYaw(g_aiUnits[au.cachedTargetAiIdx], placedRef) : 0.0f);
+                au.cmPatThink -= deltaSec;
+                const bool runPat = au.cmPatThink <= 0.0f;
+                if (runPat) au.cmPatThink = (AiRulesMode() == AI_RULES_PS2 ? 0.4f : 1.0f) * kAiTierInterval[AiLodTier(pi.position, playerPos, AiLodPlayerInWorld())];
+                if (au.cmMode == 5)
+                {
+                    if (runPat && g_aiClock > au.cmFlankTimer)
+                    {
+                        const float dxT = pi.position.m_X - au.cachedTargetPos.m_X, dzT = pi.position.m_Z - au.cachedTargetPos.m_Z;
+                        const float dl = sqrtf(dxT * dxT + dzT * dzT);
+                        bool reset = true;
+                        if (dl > 0.01f && AiInEnemySights(pi.position, au.cachedTargetPos, enemyYaw, 1.0471976f))
+                        {
+                            const float ax = dxT / dl, az = dzT / dl;
+                            const float eyeX = -sinf(enemyYaw), eyeZ = -cosf(enemyYaw);
+                            const float fSide = (eyeZ * ax - eyeX * az > 0.0f) ? -1.0f : 1.0f;
+                            au.cmTX = au.cachedTargetPos.m_X + (-az) * (wOpt * fSide);
+                            au.cmTZ = au.cachedTargetPos.m_Z + (ax) * (wOpt * fSide);
+                            au.cmHave = true;
+                            reset = true;
+                        }
+                        else reset = !AiPatGetInRange(au, pi.position, nearR, farR);
+                        if (reset) au.cmFlankTimer = g_aiClock + 4.0f;
+                    }
+                    cmCircling = au.cmHave;
+                }
+                else
+                {
+                    if (runPat)
+                    {
+                        const bool wasSeen = au.cmSerpSeen;
+                        au.cmSerpSeen = AiInEnemySights(pi.position, au.cachedTargetPos, enemyYaw, 0.31415927f);
+                        if (au.cmSerpSeen)
+                        {
+                            bool justSeen = false;
+                            if (!wasSeen) { au.cmSerpTimer = 0.0f; justSeen = true; }
+                            bool changeAhead = false;
+                            if (g_aiClock > au.cmSerpTimer)
+                            {
+                                if (nearR * nearR > fd * fd) { au.cmSerpAhead = false; changeAhead = true; }
+                                else if (fd * fd > farR * farR) { au.cmSerpAhead = true; changeAhead = true; }
+                            }
+                            bool cycle;
+                            if (changeAhead) { au.cmSerpTimer = g_aiClock + 3.0f; cycle = true; }
+                            else cycle = justSeen || ((rand() % 4) == 0);
+                            if (cycle && fd > 0.01f)
+                            {
+                                au.cmSerpDir = au.cmSerpDir ? 0 : 1;
+                                const float ax = fx / fd, az = fz / fd;
+                                const float sideA = (au.cmSerpDir ? 30.0f : -30.0f);
+                                const float aheadA = (au.cmSerpAhead ? 30.0f : -30.0f);
+                                au.cmTX = pi.position.m_X + ax * aheadA + (-az) * sideA;
+                                au.cmTZ = pi.position.m_Z + az * aheadA + (ax) * sideA;
+                                au.cmHave = true;
+                            }
+                        }
+                    }
+                    cmCircling = au.cmHave;
+                }
+            }
         }
         else { au.cmMode = 0; au.cmHave = false; if (au.hintNodeIdx < 0) au.hintHoldTime = 0.0f; }
 
         bool hintSteer = false;
-
         if (!followGoal && au.hintNodeIdx >= 0 && au.hintNodeIdx < (int)g_hintNodes.size())
         {
             const HintNodeData& hn = g_hintNodes[au.hintNodeIdx];
@@ -3000,15 +3196,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             const float hdz = hn.position.m_Z - pi.position.m_Z;
             const float hdist = sqrtf(hdx * hdx + hdz * hdz);
             g_aiDiagUsingHint++;
-
             if (hdist <= ((g_fightOff & 8) ? 1.2f : 2.0f))
             {
-
                 if (!au.hintAt) { au.coverPhase = 1; au.coverTimer = 0.0f; }
                 au.hintAt = true;
                 if (au.hintKind == 2 && (au.coverTimer -= deltaSec) <= 0.0f)
                 {
-
                     au.coverPhase ^= 1;
                     au.coverTimer = au.coverPhase == 0 ? (float)(2 + rand() % 3) : (float)(2 + rand() % 5);
                     const int bits = (au.coverPhase == 0 ? hn.primaryStance : hn.secondaryStance) & 3;
@@ -3024,14 +3217,11 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.why = 7;
                 continue;
             }
-
             dx = hdx; dz = hdz; dist = hdist;
-
             if (hdist < au.hintBestD - 0.25f) { au.hintBestD = hdist; au.hintStall = 0.0f; }
             else if ((au.hintStall += deltaSec) > (au.hintKind == 1 ? 15.0f : 3.0f))
             {
                 if (g_hintNodes[au.hintNodeIdx].reservedBy == (int)n) g_hintNodes[au.hintNodeIdx].reservedBy = -1;
-
                 au.hintFailIdx = au.hintNodeIdx; au.hintFailUntil = g_aiClock + 120.0f; ++g_hintGiveUps;
                 checkpointf("HINTFAIL u%u at (%.1f,%.1f,%.1f) hint %d (%.1f,%.1f,%.1f) best %.1f nav %u/%u", (unsigned)n, pi.position.m_X, pi.position.m_Y, pi.position.m_Z, au.hintNodeIdx, g_hintNodes[au.hintNodeIdx].position.m_X, g_hintNodes[au.hintNodeIdx].position.m_Y, g_hintNodes[au.hintNodeIdx].position.m_Z, au.hintBestD, (unsigned)au.navPathIndex, (unsigned)au.navPath.size());
                 au.hintReevalTimer = 8.0f + 4.0f * (float)rand() / (float)RAND_MAX;
@@ -3045,22 +3235,19 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             dx = supportGX - pi.position.m_X; dz = supportGZ - pi.position.m_Z;
             dist = sqrtf(dx * dx + dz * dz);
         }
-        const bool insideCaptureRegion = !ctfGoal && !supportSteer && target->hasCaptureRegion &&
+        const bool insideCaptureRegion = !ctfGoal && !supportSteer && target != nullptr && target->hasCaptureRegion &&
             PointInRegion(target->captureRegionPos, target->captureRegionRot,
                           target->captureRegionSize, target->captureRegionType, pi.position);
 
         AiLap(14);
-
         if (pi.isDroideka)
         {
             const float ROLL_ENTER_DIST = 15.0f;
             const float ROLL_EXIT_DIST = 6.0f;
-
             const bool inCombat = DroidekaInCombat(au);
             switch (au.droidekaLocoState)
             {
             case 2:
-
                 if (au.unstickTimer > 0.0f)
                 {
                     au.droidekaLocoState = 3;
@@ -3075,15 +3262,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     }
                     break;
                 }
-
                 if (insideCaptureRegion || dist <= ROLL_EXIT_DIST || au.barrierStopTime > 0.5f)
                 { au.droidekaLocoState = 3; au.droidekaLocoTimer = REAL_DROIDEKA_UNFOLD_TIME; }
-
                 if (au.rollStillSec > 0.5f)
                 {
                     au.droidekaLocoState = 3;
                     au.droidekaLocoTimer = REAL_DROIDEKA_UNFOLD_TIME;
-
                     au.droidekaRollCooldown = 6.0f;
                     if (g_rollNoStickLines < 60)
                     {
@@ -3154,7 +3338,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             }
         }
         bool apWandering = false;
-        if (!ctfGoal && !supportSteer && !cmCircling && !noiseSteer && !followGoal && !huntGoal && au.hintNodeIdx < 0)
+        if (!ctfGoal && !modeGoal && !supportSteer && !cmCircling && !noiseSteer && !followGoal && !huntGoal && au.hintNodeIdx < 0 && target != nullptr)
         {
             const float pdx = target->position.m_X - pi.position.m_X, pdz = target->position.m_Z - pi.position.m_Z;
             const bool atPost = target->hasCaptureRegion ? insideCaptureRegion : (pdx * pdx + pdz * pdz < 100.0f);
@@ -3165,7 +3349,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 if (!au.apTested && au.apSec >= 5.0f)
                 {
                     au.apTested = true;
-
                     bool ownsPost = false;
                     for (const CommandPostState& cpo : g_commandPosts) if (cpo.team == pi.team) { ownsPost = true; break; }
                     const bool roamDone = !IsCapturingTeam(pi.team) && (TeamDeathmatchOnly(pi.team) || (!g_ewokParkDbg && !ownsPost));
@@ -3189,7 +3372,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     const float wx = au.apTX - pi.position.m_X, wz = au.apTZ - pi.position.m_Z;
                     if (wx * wx + wz * wz < 1.0f) au.apAt = true;
                     {
-
                         const float wd = sqrtf(wx * wx + wz * wz);
                         if (wd < au.apBestD - 0.25f) { au.apBestD = wd; au.apStall = 0.0f; }
                         else if ((au.apStall += deltaSec) > 1.5f) au.apAt = true;
@@ -3201,7 +3383,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
 
         if (au.crowdTimer > 0.0f) au.crowdTimer -= deltaSec;
-
         const int huntOwnKey = huntNavNewKey ? huntKeyNow : routeGoalKey;
         if (huntGoal && (dist <= 3.0f || (au.routeDoneGoal == huntOwnKey && au.navPathGoalCp == huntOwnKey && au.navPathIndex >= au.navPath.size())))
         {
@@ -3212,12 +3393,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                             (unsigned)au.navPathIndex, (unsigned)au.navPath.size());
             au.huntActive = false; au.forceRepick = true; ++g_dmHuntEnds;
         }
-
         const float stopR = (ctfGoal && ctfStopRadius > 0.0f) ? ctfStopRadius : STOP_RADIUS;
         if (!cmCircling && !apWandering && !hintSteer && !noiseSteer && ((insideCaptureRegion && dist <= 2.5f) || dist <= stopR || (au.crowdTimer > 0.0f && dist < 15.0f)))
         {
             au.why = (insideCaptureRegion && dist <= 2.5f) ? 8 : (dist <= stopR ? 9 : 10);
-
             if (g_spaceAssaultOn && !g_dmRunPointOldDbg && !huntGoal && !ctfGoal && !followGoal && TeamDeathmatchOnly(pi.team) && !DmHoldOldToken())
                 au.forceRepick = true;
             continue;
@@ -3234,21 +3413,19 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         au.navRepathTimer -= deltaSec;
         if (au.badHubSec > 0.0f && (au.badHubSec -= deltaSec) <= 0.0f) { au.badHub[0] = au.badHub[1] = au.badHub[2] = -1; }
         const int targetCpIdx = target ? (int)(target - g_commandPosts.data()) : -1;
-
         {
             const int goalKey = routeGoalKey;
             if (!au.navPath.empty() && au.navPathIndex >= au.navPath.size() && au.navPathGoalCp == goalKey) au.routeDoneGoal = goalKey;
         }
+        const bool directCurrent = !g_navDirectOldDbg && au.navDirectGoal >= 0 && au.navDirectGoal == routeGoalKey;
         const bool needRepath = (g_navHubs.empty() || au.rwActive || followGoal) ? false
-            : ((au.navPath.empty() && au.navRepathTimer <= 0.0f)
+            : ((au.navPath.empty() && au.navRepathTimer <= 0.0f && !directCurrent)
                || au.navPathGoalCp != routeGoalKey
-               || (au.navPathIndex >= au.navPath.size() && au.routeDoneGoal != au.navPathGoalCp));
-
+               || (au.navPathIndex >= au.navPath.size() && au.routeDoneGoal != au.navPathGoalCp && !directCurrent));
         if (g_navHubs.empty() || au.rwActive || followGoal) au.navFail = false;
         AiLap(6);
         if (needRepath)
         {
-
             int startHub = -1;
             if (!g_retailNav)
             {
@@ -3267,7 +3444,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     if (fabsf(hp.m_Y - pi.position.m_Y) > 2.5f) continue;
                     const float d = sqrtf(cand[ci].first);
                     if (d < 0.5f) { startHub = cand[ci].second; break; }
-
                     if (AIStraightWalkClear(pi.position, Vector3(hp.m_X, pi.position.m_Y, hp.m_Z), uniqueModels, placedRef, au.placedIndex))
                         startHub = cand[ci].second;
                 }
@@ -3281,6 +3457,25 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                                            : NavFindPath(startHub, goalHub, au.navPath);
             g_aiuNavUs += sceKernelGetProcessTimeWide() - tnav; ++g_aiuNavCalls;
             ++au.pcReplans;
+            if (!g_retailNav && g_navGraphDbg)
+            {
+                ++g_ngPlans;
+                if (!navOk || au.navPath.empty()) ++g_ngFail;
+                else
+                {
+                    ++g_ngOk;
+                    const float straight = sqrtf((approachPos.m_X - pi.position.m_X) * (approachPos.m_X - pi.position.m_X)
+                                               + (approachPos.m_Z - pi.position.m_Z) * (approachPos.m_Z - pi.position.m_Z));
+                    if (straight >= 1.0f)
+                    {
+                        const Vector3& a = g_navHubs[au.navPath.front()].position; const Vector3& b = g_navHubs[au.navPath.back()].position;
+                        const float walked = sqrtf((a.m_X - pi.position.m_X) * (a.m_X - pi.position.m_X) + (a.m_Z - pi.position.m_Z) * (a.m_Z - pi.position.m_Z))
+                                           + RnRouteLen(au.navPath)
+                                           + sqrtf((approachPos.m_X - b.m_X) * (approachPos.m_X - b.m_X) + (approachPos.m_Z - b.m_Z) * (approachPos.m_Z - b.m_Z));
+                        g_ngDetourSum += (double)(walked / straight); ++g_ngDetourN;
+                    }
+                }
+            }
             if (au.pcTrace)
             {
                 std::string r;
@@ -3295,8 +3490,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.navPathIndex = 0;
                 au.navPathGoalCp = routeGoalKey;
                 au.navFail = false;
+                if (!g_navDirectOldDbg)
                 {
-
+                    if (au.navPath.empty()) { if (routeGoalKey >= 0) au.navDirectGoal = routeGoalKey; }
+                    else au.navDirectGoal = -1;
+                }
+                {
                     static int s_routeLog[16] = {};
                     if (targetCpIdx >= 0 && targetCpIdx < 16 && s_routeLog[targetCpIdx] < 12)
                     {
@@ -3315,7 +3514,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             else
             {
                 au.navPath.clear();
-
+                au.navDirectGoal = -1;
                 ++g_fsFailPlans;
                 if (g_failSteerOn)
                 {
@@ -3325,7 +3524,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                                     (unsigned)n, g_aiClock, approachPos.m_X, approachPos.m_Z, dist, (int)au.forceRepick);
                 }
             }
-
             au.navRepathTimer = 3.0f + 0.05f * (float)(n % 20);
         }
 
@@ -3340,13 +3538,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
         else if (g_retailNav && au.rwActive)
         {
-
             au.rwSec += deltaSec; au.rwRepick -= deltaSec;
             const float ox = pi.position.m_X - au.rwOX, oz = pi.position.m_Z - au.rwOZ;
             if (ox * ox + oz * oz > 36.0f || au.rwSec > 15.0f)
             {
                 if (au.rwSec > 15.0f) ++g_rwTimeouts; else ++g_rwDone;
-                au.rwActive = false; au.navRepathTimer = 0.0f; au.routeDoneGoal = -1; au.navPath.clear();
+                au.rwActive = false; au.navRepathTimer = 0.0f; au.routeDoneGoal = -1; au.navDirectGoal = -1; au.navPath.clear();
             }
             else
             {
@@ -3364,31 +3561,40 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 const NavHub& hub = g_navHubs[hubIdx];
                 if (au.rnHub != (int)hubIdx)
                 {
-
                     au.rnX = hub.position.m_X; au.rnZ = hub.position.m_Z;
-
                     const float sx = hub.position.m_X - pi.position.m_X, sz = hub.position.m_Z - pi.position.m_Z;
                     if (au.navPathIndex == 0 && au.navPath.size() > 1 && sx * sx + sz * sz < hub.radius * hub.radius) { au.rnX = pi.position.m_X; au.rnZ = pi.position.m_Z; }
                     else
                     for (int k = 0; k < 100; ++k)
                     {
-                        const float rr = hub.radius * sqrtf((float)rand() / (float)RAND_MAX);
-                        const float aa = 6.2831853f * (float)rand() / (float)RAND_MAX;
-                        const float px = hub.position.m_X + cosf(aa) * rr, pz = hub.position.m_Z + sinf(aa) * rr;
+                        float px = hub.position.m_X, pz = hub.position.m_Z;
+                        if (g_nodePointOldDbg)
+                        {
+                            const float rr = hub.radius * sqrtf((float)rand() / (float)RAND_MAX);
+                            const float aa = 6.2831853f * (float)rand() / (float)RAND_MAX;
+                            px += cosf(aa) * rr; pz += sinf(aa) * rr;
+                        }
+                        else
+                        {
+                            const float rx = 2.0f * (float)rand() / (float)RAND_MAX - 1.0f;
+                            const float ry = 2.0f * (float)rand() / (float)RAND_MAX - 1.0f;
+                            const float rz = 2.0f * (float)rand() / (float)RAND_MAX - 1.0f;
+                            const float l = sqrtf(rx * rx + ry * ry + rz * rz);
+                            if (l > 1.0e-6f) { px += hub.radius * rx / l; pz += hub.radius * rz / l; }
+                        }
                         if (!PointBlockedByBarrier(px, pz, rsc::kRadius)) { au.rnX = px; au.rnZ = pz; break; }
                     }
                     au.rnHub = (int)hubIdx; au.rnBestD2 = 1e30f; au.rnBestSec = 0.0f;
-
                     au.rnLegIdx = 0;
-
                     if (!PlanBarrierLeg(pi.position.m_X, pi.position.m_Z, au.rnX, au.rnZ, rsc::kRadius, au.rnLeg,
                                         &g_ivPlanBoxes, au.vehicleClaim >= 0 ? au.vehicleClaim : -1))
                         au.rnLeg.clear();
+                    else SmoothLegCorners(au.rnLeg, pi.position.m_X, pi.position.m_Z, au.rnX, au.rnZ, rsc::kRadius,
+                                          false, 0, au.vehicleClaim >= 0 ? au.vehicleClaim : -1);
                     if (au.pcTrace && !au.rnLeg.empty())
                         checkpointf("M532 trace u%u: leg to (%.1f,%.1f) round barriers via %u corner(s), first (%.1f,%.1f)", (unsigned)n,
                             au.rnX, au.rnZ, (unsigned)(au.rnLeg.size() / 2), au.rnLeg[0], au.rnLeg[1]);
                 }
-
                 while (au.rnLegIdx * 2 + 1 < au.rnLeg.size())
                 {
                     const float cx = au.rnLeg[au.rnLegIdx * 2], cz = au.rnLeg[au.rnLegIdx * 2 + 1];
@@ -3421,7 +3627,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 {
                     steerX = wx; steerZ = wz; steerDist = sqrtf(wd2);
                     {
-
                         const float ux0 = tgX - au.rnPrevX, uz0 = tgZ - au.rnPrevZ, ul = sqrtf(ux0 * ux0 + uz0 * uz0);
                         if (ul >= 0.01f)
                         {
@@ -3434,7 +3639,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                             }
                         }
                     }
-
                     if (wd2 >= 0.04f)
                     {
                         const float ax = pi.position.m_X - au.rnAnchor.m_X, az = pi.position.m_Z - au.rnAnchor.m_Z;
@@ -3444,9 +3648,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         const float notMoving = pi.isDroideka ? 6.0f : 3.0f, noProgress = pi.isDroideka ? 6.0f : 5.0f;
                         if (au.rnAnchorSec > notMoving || au.rnBestSec > noProgress)
                         {
-
                             ++au.rnStuck; ++g_rnStuckEvents;
-
                             RetailNavFail(au, (int)hubIdx, "stuck");
                             au.rwActive = true; au.rwOX = pi.position.m_X; au.rwOZ = pi.position.m_Z; au.rwSec = 0.0f;
                             RandomWalkPick(au); ++g_rwStarts;
@@ -3454,16 +3656,13 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                             steerDist = sqrtf(steerX * steerX + steerZ * steerZ);
                         }
                     }
-
                     au.rnSweepSec -= deltaSec;
                     if (!au.navPath.empty() && au.rnSweepSec <= 0.0f && steerDist > 0.5f)
                     {
                         au.rnSweepSec = 0.5f + 0.01f * (float)(n % 25);
                         const float ahead = fminf(5.0f, steerDist);
                         const Vector3 to(pi.position.m_X + steerX / steerDist * ahead, pi.position.m_Y, pi.position.m_Z + steerZ / steerDist * ahead);
-
                         bool barrierAhead = false;
-
                         const int ignoreVeh = au.vehicleClaim >= 0 ? au.vehicleClaim : -1;
                         if (!PointBlockedByBarrier(pi.position.m_X, pi.position.m_Z, rsc::kRadius))
                             for (float s = 0.5f; s <= ahead + 1e-3f && !barrierAhead; s += 0.5f)
@@ -3481,7 +3680,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                             steerX = dx; steerZ = dz; steerDist = dist;
                         }
                     }
-
                     if (!au.navPath.empty())
                     {
                         const rsc::V3 pv = au.rscBody.wallPush;
@@ -3534,6 +3732,7 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 if (hd <= arrive || (spreadBlocked && insideHub))
                 {
                     au.navPathIndex++;
+                    if (g_navGraphDbg) ++g_ngLegs;
                 }
                 else
                 {
@@ -3549,14 +3748,15 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                  && !apWandering && !hintSteer && !noiseSteer && !followGoal && !huntGoal
                  && dist > 1.5f && (au.navPath.empty() || au.navPathIndex >= au.navPath.size()))
         {
-
             {
                 const int gk = routeGoalKey;
                 if (au.goalLegKey != gk)
                 {
                     au.goalLeg.clear(); au.goalLegIdx = 0; au.goalLegKey = gk;
-                    PlanBarrierLeg(pi.position.m_X, pi.position.m_Z, approachPos.m_X, approachPos.m_Z, rsc::kRadius,
-                                   au.goalLeg, &g_ivPlanBoxes, au.vehicleClaim >= 0 ? au.vehicleClaim : -1);
+                    if (PlanBarrierLeg(pi.position.m_X, pi.position.m_Z, approachPos.m_X, approachPos.m_Z, rsc::kRadius,
+                                   au.goalLeg, &g_ivPlanBoxes, au.vehicleClaim >= 0 ? au.vehicleClaim : -1))
+                        SmoothLegCorners(au.goalLeg, pi.position.m_X, pi.position.m_Z, approachPos.m_X, approachPos.m_Z,
+                                         rsc::kRadius, false, 0, au.vehicleClaim >= 0 ? au.vehicleClaim : -1);
                     if (au.pcTrace)
                         checkpointf("CTFSTALL goal leg u%u: (%.1f,%.1f) -> (%.1f,%.1f) %.1f m, %u corner(s)", (unsigned)n,
                                     pi.position.m_X, pi.position.m_Z, approachPos.m_X, approachPos.m_Z, dist,
@@ -3575,7 +3775,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     steerZ = au.goalLeg[au.goalLegIdx * 2 + 1] - pi.position.m_Z;
                     steerDist = sqrtf(steerX * steerX + steerZ * steerZ);
                 }
-
             }
         }
 
@@ -3610,10 +3809,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 const float reach = sqrtf(abx * abx + abz * abz) + ha.radius + 3.0f;
                 const float jx = hb.position.m_X - pi.position.m_X, jz = hb.position.m_Z - pi.position.m_Z;
                 const float jd = sqrtf(jx * jx + jz * jz);
-
                 if (jd <= reach && jd > fmaxf(hb.radius * 0.5f, 1.0f))
                 {
-
                     const float rise = hb.position.m_Y - pi.position.m_Y;
                     const float arcLen = fmaxf(jd, 0.6f);
                     const float dur = fmaxf(0.7f, fminf(1.8f, arcLen / 4.0f));
@@ -3632,19 +3829,15 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         }
 
         AiLap(8);
-
         bool followingLocalPath = false;
         bool holdForPlan = false;
-
         if (g_failSteerOn && au.navFail) { holdForPlan = true; ++g_fsHalts; }
-
         if (g_failSteerOn && !au.navFail && !au.rwActive && steerX == dx && steerZ == dz && dist > 0.5f)
         {
             au.navDirChk -= deltaSec;
             if (au.navDirChk <= 0.0f)
             {
                 au.navDirChk = 0.5f + 0.01f * (float)(n % 25);
-
                 const float il = 1.0f / dist, len = fminf(dist, 5.0f);
                 const float ux = dx * il, uz = dz * il;
                 const int ignoreVeh = au.vehicleClaim >= 0 ? au.vehicleClaim : -1;
@@ -3653,7 +3846,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     for (float s = 0.5f; s <= len + 1e-3f && !blocked; s += 0.5f)
                     {
                         const float px = pi.position.m_X + ux * s, pz = pi.position.m_Z + uz * s;
-
                         blocked = PlanVehBoxesBlock(g_ivPlanBoxes, px, pz, rsc::kRadius, ignoreVeh)
                                   || (!g_fsVehOnly && PointBlockedByBarrier(px, pz, rsc::kRadius));
                     }
@@ -3663,9 +3855,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (au.navDirBlocked)
             {
                 holdForPlan = true; ++g_fsDirHalts;
-
                 if (au.navRepathTimer > 0.0f) au.navRepathTimer = 0.0f;
-                if (!au.navPath.empty()) { au.navPath.clear(); au.navPathIndex = 0; au.routeDoneGoal = -1; au.navPathGoalCp = -1; }
+                if (!au.navPath.empty()) { au.navPath.clear(); au.navPathIndex = 0; au.routeDoneGoal = -1; au.navPathGoalCp = -1; au.navDirectGoal = -1; }
                 if (g_failSteerDbg)
                 {
                     static float s_dirLogT = -1e9f;
@@ -3684,7 +3875,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             au.localPlanCooldown -= deltaSec;
             if (au.localPathValid)
             {
-
                 const float tdx = coarseTarget.m_X - au.localPathTarget.m_X;
                 const float tdz = coarseTarget.m_Z - au.localPathTarget.m_Z;
                 if (tdx * tdx + tdz * tdz > 3.0f * 3.0f) { au.localPathValid = false; au.localPlanPending = false; }
@@ -3708,7 +3898,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (!au.localPathValid && au.localPlanCooldown <= 0.0f && !au.planInFlight)
             {
                 au.localPlanCooldown = 0.5f + 0.02f * (float)(n % 25);
-
                 bool straightClear = false;
                 if (!au.localPlanPending)
                 {
@@ -3725,20 +3914,16 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         au.blockPtZ = pi.position.m_Z + (bd > 0.01f ? bdz / bd : 0.0f) * useD;
                     }
                     g_localNavCheckUs += sceKernelGetProcessTimeWide() - chkT0; ++g_localNavChecks;
-
                     if (straightClear) au.localPlanCooldown += 0.5f;
                 }
                 if (!straightClear)
                 {
-
                     if (n >= g_planAskFrame.size()) { g_planAskFrame.resize(n + 1, 0); g_planQueuedFlag.resize(n + 1, 0); }
                     g_planAskFrame[n] = g_planFrame;
-
                     if (!g_planQueuedFlag[n]) { g_planQueue.push_back((uint32_t)n); g_planQueuedFlag[n] = 1; }
                     size_t queuePos = SIZE_MAX;
                     for (size_t qi = 0; qi < g_planQueue.size() && qi < LOCALNAV_PLANS_PER_FRAME; ++qi)
                         if (g_planQueue[qi] == (uint32_t)n) { queuePos = qi; break; }
-
                     if (queuePos == 0 && g_planJobState == 0)
                     {
                         g_planQueue.erase(g_planQueue.begin());
@@ -3747,7 +3932,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                         LocalPlanJob& j = g_planJob;
                         j.unit = (uint32_t)n; j.placedIndex = au.placedIndex; j.start = pi.position; j.target = coarseTarget;
                         j.snap = AITraceUnit(n);
-
                         j.vehBoxes.clear(); j.ignoreVeh = au.vehicleClaim;
                         if (!g_ivPlanOldDbg) j.vehBoxes = g_ivPlanBoxes;
                         j.path.clear(); j.planned = j.reached = false; j.expanded = 0; j.floorWon = j.retryWon = j.retryFailed = false; j.us = 0;
@@ -3774,10 +3958,8 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 followingLocalPath = true;
                 au.avoidActive = false;
             }
-
             else if (au.localPlanPending)
             {
-
                 const float bx = au.blockPtX - pi.position.m_X, bz = au.blockPtZ - pi.position.m_Z;
                 if (!au.movedLastFrame || bx * bx + bz * bz < 3.0f * 3.0f)
                 {
@@ -3789,7 +3971,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
 
         au.goalX = steerX; au.goalZ = steerZ; au.goalD = steerDist;
         AiLap(9);
-
         if (!g_retailNav && au.unstickTimer > 0.0f)
         {
             au.unstickTimer -= deltaSec;
@@ -3813,7 +3994,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             float probeHitDist; Vector3 probeHitPoint;
             if (!probeNow)
             {
-
                 if (au.avoidActive)
                 {
                     steerX = au.avoidX;
@@ -3825,7 +4005,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                                probeHitDist, probeHitPoint, au.placedIndex,
                                 false))
             {
-
                 const Vector3 leftDir(-fwd.m_Z, 0.0f, fwd.m_X);
                 const Vector3 rightDir(fwd.m_Z, 0.0f, -fwd.m_X);
                 float lDist = PROBE_DIST, rDist = PROBE_DIST;
@@ -3835,7 +4014,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 if (FireRayHitTest(probeOrigin, rightDir, PROBE_DIST, uniqueModels, placedRef, d, tmpPt, au.placedIndex,  false)) rDist = d;
 
                 const Vector3& around = (lDist >= rDist) ? leftDir : rightDir;
-
                 steerX = fwd.m_X * 0.4f + around.m_X * 1.0f;
                 steerZ = fwd.m_Z * 0.4f + around.m_Z * 1.0f;
                 steerDist = sqrtf(steerX * steerX + steerZ * steerZ);
@@ -3876,7 +4054,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (g_playerVehicle < 0) consider(playerPos);
             if (found)
             {
-
                 const float side = (bestLat > 0.02f) ? -1.0f : 1.0f;
                 const float k = 1.4f * (1.0f - bestT / LOOK) + 0.4f;
                 float nx = fx + px * side * k, nz = fz + pz * side * k;
@@ -3893,7 +4070,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             const float ivNl2 = ivNx * ivNx + ivNz * ivNz;
             if (ivNl2 > 1e-6f)
             {
-
                 if (!g_infVehOldDbg && au.vehicleClaim < 0 && !holdForPlan && steerDist > 0.3f)
                 {
                     const float ivNl = sqrtf(ivNl2);
@@ -3901,7 +4077,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     int8_t ivDir = (n < g_ivDir.size()) ? g_ivDir[n] : (int8_t)0;
                     if (ivDir == 0)
                     {
-
                         const float gx = au.goalX, gz = au.goalZ, gl = sqrtf(gx * gx + gz * gz);
                         const float awayX = (gl > 1e-4f) ? -gx / gl : 0.0f, awayZ = (gl > 1e-4f) ? -gz / gl : 0.0f;
                         ivDir = ((awayX * ivAx + awayZ * ivAz) > 0.0f) ? (int8_t)-1 : (int8_t)1;
@@ -3921,11 +4096,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             RetailVehPathSlide(au, pi.position, steerX, steerZ, steerDist, n);
 
         if (steerDist < 0.0001f) steerDist = 0.0001f;
-
         float wantSpeed = unitSpeed;
         {
             const float steerYaw = atan2f(-steerX, -steerZ);
-
             const float curAim = au.aimYawValid ? au.aimYaw : (2.0f * atan2f(pi.rotation.m_Y, pi.rotation.m_W) - 3.14159265f);
             if (!pi.isDroideka)
             {
@@ -3941,7 +4114,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             }
             if (holdForPlan) wantSpeed = 0.0f;
             if (au.yieldSec > 0.0f) { au.yieldSec -= deltaSec; wantSpeed = 0.0f; }
-
             (void)steerYaw;
             uint8_t src6 = 6;
             if (au.goalD > 0.5f) au.wantYaw = atan2f(-au.goalX, -au.goalZ);
@@ -3980,7 +4152,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (!alreadyInsideBarrier &&
                 PointBlockedByBarrier(preMoveX + intendedX, preMoveZ + intendedZ, unitRadius))
             {
-
                 const float AXIS_EPS = 1e-4f;
                 const bool xOk = fabsf(intendedX) > AXIS_EPS && !PointBlockedByBarrier(preMoveX + intendedX, preMoveZ, unitRadius);
                 const bool zOk = fabsf(intendedZ) > AXIS_EPS && !PointBlockedByBarrier(preMoveX, preMoveZ + intendedZ, unitRadius);
@@ -3989,7 +4160,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 else if (xOk && zOk)  { intendedZ = 0.0f; au.dbgBarBranch = 3; }
                 else
                 {
-
                     const float perpX = -intendedZ, perpZ = intendedX;
                     const bool leftOk  = !PointBlockedByBarrier(preMoveX + perpX, preMoveZ + perpZ, unitRadius);
                     const bool rightOk = !PointBlockedByBarrier(preMoveX - perpX, preMoveZ - perpZ, unitRadius);
@@ -4019,7 +4189,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     g_aiDiagBarrierStop++;
                 }
                 g_aiDiagBarrierBlocked++;
-
                 au.localPlanCooldown = 0.0f;
             }
         }
@@ -4030,7 +4199,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         {
             const float aiTravel = sqrtf(intendedX * intendedX + intendedZ * intendedZ);
             const bool aiActive = (au.life == AI_LIFE_ALIVE) && aiTravel > 0.0001f;
-
             const bool aiRunning = deltaSec > 0.0001f && (aiTravel / deltaSec) > (g_soldierMaxSpeed * 0.5f);
             const int archetype = ResolveFootstepArchetype(pi.team == 1 ? "rep_inf_default" : "cis_inf_default");
             const float adx = pi.position.m_X - playerPos.m_X, adz = pi.position.m_Z - playerPos.m_Z;
@@ -4049,11 +4217,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         AiLap(2);
         {
             uint64_t aiCollT0 = sceKernelGetProcessTimeWide();
-
             Vector3 aiStartPos(preMoveX, pi.position.m_Y, preMoveZ);
             if (intendedX * intendedX + intendedZ * intendedZ < 1e-8f)
                 au.why = (uint8_t)(20 + (au.localPlanPending ? 1 : 0) + (au.localPathValid ? 2 : 0) + (au.avoidActive ? 4 : 0));
-
             bool aiSkipColl = false;
             {
                 const float cdx = pi.position.m_X - playerPos.m_X, cdz = pi.position.m_Z - playerPos.m_Z;
@@ -4065,7 +4231,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 }
                 else au.collPending = false;
             }
-
             if (!aiSkipColl && g_retailSoldierCollision)
             {
                 RetailAIStep(au, pi, aiStartPos, deltaSec, uniqueModels, placedRef, terrainData);
@@ -4073,7 +4238,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             }
             else if (!aiSkipColl)
             {
-
                 const float aiPreResolveY = pi.position.m_Y;
                 const Vector3 aiWantEnd = pi.position;
                 ResolveSoldierCollisionZero(pi.position, aiStartPos, uniqueModels, placedRef, au.placedIndex);
@@ -4115,7 +4279,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                     ApplyDamageToAIUnit(n, 1.0e6f, placedRef);
                     break;
                 }
-
         if (au.life == AI_LIFE_ALIVE)
         {
             if (au.dmgRegionLog > 0) --au.dmgRegionLog;
@@ -4141,7 +4304,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 if (dv >= 0) ApplyDamageToVehicle((size_t)dv, dmg, placedRef, "damage region");
                 else
                 {
-
                     const char* const savedSrc = g_damageSource;
                     g_damageSource = "damage region";
                     ApplyDamageToAIUnit(n, dmg, placedRef);
@@ -4149,7 +4311,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 }
             }
         }
-
         if (au.life == AI_LIFE_ALIVE)
         {
             const PlacedInstance* ep = &pi;
@@ -4169,7 +4330,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 if (ev >= 0) ApplyDamageToVehicle((size_t)ev, 1.0e6f, placedRef, "out of bounds");
                 else
                 {
-
                     const char* const savedSrc = g_damageSource;
                     g_damageSource = "out of bounds";
                     ApplyDamageToAIUnit(n, 1.0e6f, placedRef);
@@ -4187,7 +4347,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (lostCp != nullptr)
             {
                 pi.position = lostCp->position;
-
                 au.rscBody = rsc::Body();
                 au.rscBody.pos = rsc::V3(pi.position.m_X, pi.position.m_Y, pi.position.m_Z);
                 au.rscDone = false;
@@ -4255,7 +4414,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
 
             au.lastRefuseAge += deltaSec;
             if (au.planRetryBlockSec > 0.0f) au.planRetryBlockSec -= deltaSec;
-
             if ((int)n == g_bbTraceUnit && g_bbTraceLeft > 0.0f)
                 checkpointf("BB trace u%u t-%.2f pos (%.2f,%.2f,%.2f) steer (%.2f,%.2f) %.2f int %.3f ach %.3f | route %u/%u hub %d wp (%.2f,%.2f) leg %u/%u | push (%.2f,%.2f) side %d | blk %u stk %u anchor %.1f best %.1f rw %d | why %d sec %d tgt %d hint %d crowd %.1f gnd %d",
                     (unsigned)n, g_bbTraceLeft, pi.position.m_X, pi.position.m_Y, pi.position.m_Z, steerX, steerZ, steerDist, intended, achieved,
@@ -4295,11 +4453,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 au.stuckTimer += deltaSec;
                 if (au.stuckTimer > 0.35f && au.unstickTimer <= 0.0f)
                 {
-
                     au.unstickSign = ((n & 1) == 0) ? 1.0f : -1.0f;
                     au.unstickTimer = 1.2f;
                     au.stuckTimer = 0.0f;
-
                     {
                         const float sl = sqrtf(au.dbgSteerX * au.dbgSteerX + au.dbgSteerZ * au.dbgSteerZ);
                         if (sl > 0.001f)
@@ -4318,14 +4474,12 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                             }
                             if (found)
                             {
-
                                 if (fabsf(bLat) > 0.12f) au.unstickSign = (bLat > 0.0f) ? -1.0f : 1.0f;
                                 if (bAhead > 0.3f && bMoving) { au.yieldSec = 0.5f + 0.1f * (float)(n % 5); au.unstickTimer = 0.0f; }
                                 ++g_aiDiagYield;
                             }
                         }
                     }
-
                     if (au.localPathValid) { au.localPathValid = false; au.localPlanCooldown = 1.3f; }
 
                     if (g_aiStuckDiagCount < 200 && au.stuckDiagLines < 4)
@@ -4356,7 +4510,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                             (int)au.localPlanPending, au.localPlanCooldown,
                             au.lastRefuseAge, (unsigned)au.refuseCount, au.lastRefuseY, au.lastRefuseFeetY,
                             au.lastRefuseY - au.lastRefuseFeetY, refModel);
-
                         {
                             size_t nb = SIZE_MAX; float nd = 1e9f;
                             for (size_t oi = 0; oi < g_aiUnits.size(); ++oi)
@@ -4401,7 +4554,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 const float mvz = pi.position.m_Z - au.lastPos.m_Z;
                 if (mvx * mvx + mvz * mvz > 0.0004f) { faceX = mvx; faceZ = mvz; }
             }
-
             (void)faceX; (void)faceZ;
         }
     }
@@ -4444,7 +4596,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
     {
         AIUnitState& au = g_aiUnits[n];
         if (au.movedThisFrame || au.life != AI_LIFE_ALIVE || au.placedIndex >= placedRef.size() || au.jumpLeg) continue;
-
         const bool airborne = g_retailSoldierCollision && !au.rscBody.grounded;
         if (!airborne && ((s_aiCollFrame + (uint32_t)n) & 7u) != 0u) continue;
         PlacedInstance& pi = placedRef[au.placedIndex];
@@ -4459,7 +4610,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         if (au.placedIndex >= placedRef.size()) continue;
         PlacedInstance& pi = placedRef[au.placedIndex];
         if (pi.team < 0) continue;
-
         if (au.life != AI_LIFE_ALIVE) continue;
         if (au.pcPrevValid)
         {
@@ -4468,11 +4618,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             if (wd < 2.0f) au.pcWalk += wd;
         }
         au.pcPrev = pi.position; au.pcPrevValid = true;
-
         if (pi.inVehicle) au.facingDiagValid = false;
         else if (au.haveWantYaw && !pi.isDroideka)
         {
-
             if (au.facingDiagValid)
             { const float drawnNow = 2.0f * atan2f(pi.rotation.m_Y, pi.rotation.m_W) - 3.14159265f; if (fabsf(AngleDiff(au.lastBodyYaw, drawnNow)) > 0.349f) ++g_faceForeign; }
             if (!au.aimYawValid) { au.aimYaw = 2.0f * atan2f(pi.rotation.m_Y, pi.rotation.m_W) - 3.14159265f; au.aimYawValid = true; if (au.facingDiagValid) ++g_faceAimReset; }
@@ -4496,11 +4644,9 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
                 legTarget = leg;
             }
             else au.backpedal = false;
-
             { float dl = legTarget - au.legYaw; if (dl > maxStep) dl = maxStep; else if (dl < -maxStep) dl = -maxStep; au.legYaw += dl; }
             float body = WrapAngle(au.aimYaw + au.legYaw);
             au.torsoTwist = AngleDiff(body, au.aimYaw);
-
             if (au.facingDiagValid)
             {
                 if (fabsf(AngleDiff(au.lastBodyYaw, body)) > 0.349f) { ++g_faceSnaps; if (fabsf(AngleDiff(aimBefore, au.aimYaw)) > 0.349f) ++g_faceSnapAim;
@@ -4531,7 +4677,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             const float mz = pi.position.m_Z - au.lastPos.m_Z;
             inst = sqrtf(mx * mx + mz * mz) / deltaSec;
         }
-
         if (au.movedThisFrame) au.stillSec = 0.0f; else au.stillSec += deltaSec;
         const bool stoppedOnPurpose = au.stillSec >= 0.1f;
         if (!stoppedOnPurpose && (au.barrierStopTime > 0.0f || au.avoidActive)) inst = fmaxf(inst, g_soldierMaxSpeed * 0.5f);
@@ -4546,12 +4691,10 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         const bool wasRunning = (au.currentPose == AIPOSE_RUN);
         const float enterMove = wasMoving ? MOVE_SPEED * 0.6f : MOVE_SPEED;
         const float enterRun  = wasRunning ? RUN_SPEED * 0.8f : RUN_SPEED;
-
         if (au.hintKind == 2 && au.hintAt && au.poseSpeed < enterMove)
             pose = au.coverCrouch ? AIPOSE_CROUCH : AIPOSE_SHOOT;
         else if (au.haveCachedTarget && au.cmMode == 2 && au.styleN >= 0 && au.styleN % 3 == 1 && au.poseSpeed < enterMove)
             pose = AIPOSE_CROUCH;
-
         else if ((au.fireCooldown > 0.0f || au.haveCachedTarget) && au.poseSpeed < enterMove)
             pose = AIPOSE_SHOOT;
         else if (au.hintNodeIdx >= 0 && au.poseSpeed < enterMove)
@@ -4580,7 +4723,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
         {
             au.currentPose = au.candidatePose;
         }
-
         if (au.throwPoseTimer > 0.0f && au.life == AI_LIFE_ALIVE)
         {
             au.throwPoseTimer -= deltaSec;
@@ -4597,7 +4739,6 @@ static void UpdateAIUnits(std::vector<PlacedInstance>& placedRef, const std::vec
             au.currentPose = AIPOSE_THROWN;
             au.candidatePose = AIPOSE_THROWN;
         }
-
         pi.modelIndex = (au.ownModelIndex != (size_t)-1)
             ? au.ownModelIndex
             : vit->second[(size_t)au.currentPose];
@@ -4623,3 +4764,4 @@ static void Mat4Multiply(const float a[16], const float b[16], float out[16])
         }
     }
 }
+

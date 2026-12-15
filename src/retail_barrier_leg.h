@@ -1,4 +1,3 @@
-
 #pragma once
 #include <cmath>
 #include <functional>
@@ -7,7 +6,6 @@
 
 namespace rbl
 {
-
 struct Box { float cx, cz, ux, uz, vx, vz, hx, hz; };
 
 using ForEach = std::function<void(float, float, float, float, float, const std::function<void(const Box&)>&)>;

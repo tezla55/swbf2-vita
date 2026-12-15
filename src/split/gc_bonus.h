@@ -5,10 +5,11 @@ int g_gcTeamBonus[8] = {};
 int g_bonusDmgTeam = 0;
 static float g_gcBonusVoTimer = 5.0f;
 static bool  g_gcGarrisonUsed[8] = {};
+static bool  g_gcBactaLogged[8] = {};
+static bool  g_gcLeaderLogged[8] = {};
 static float g_gcLeaderTimer[8] = {};
 static bool  g_gcBonusLogged = false;
 static std::vector<char> g_gcSabotageSeen;
-
 struct GcCpTurret { int vi = -1; float respawn = 0.0f; };
 static std::vector<GcCpTurret> g_gcCpTurrets;
 
@@ -35,7 +36,7 @@ inline void GcBonusTintBolt(int team, float br, float bg, float bb, const char* 
 
 static void GcBonusReset()
 {
-    for (int t = 0; t < 8; ++t) { g_gcTeamBonus[t] = GCB_NONE; g_gcGarrisonUsed[t] = false; g_gcLeaderTimer[t] = 0.0f; }
+    for (int t = 0; t < 8; ++t) { g_gcTeamBonus[t] = GCB_NONE; g_gcGarrisonUsed[t] = false; g_gcLeaderTimer[t] = 0.0f; g_gcBactaLogged[t] = false; g_gcLeaderLogged[t] = false; }
     g_gcSabotageSeen.clear(); g_gcCpTurrets.clear();
     g_gcBonusVoTimer = 5.0f; g_gcBonusLogged = false; g_bonusDmgTeam = 0; g_gcHeroOverride = -1;
 }
@@ -84,12 +85,21 @@ static void GcBonusTick(float dt, std::vector<PlacedInstance>& placedRef)
         for (int t = 1; t <= 2; ++t) if (g_gcTeamBonus[t]) GcBonusVO(kGcBonusName[g_gcTeamBonus[t]], t);
     for (int t = 1; t <= 2 && (size_t)t < g_teams.size(); ++t)
     {
-
         if (g_gcTeamBonus[t] == GCB_BACTA)
+        {
+            int healed = 0; float worst = 0.0f;
             for (AIUnitState& au : g_aiUnits)
                 if (au.life == AI_LIFE_ALIVE && au.placedIndex < placedRef.size() && placedRef[au.placedIndex].team == t && au.health > 0.0f && au.health < au.maxHealth)
+                {
                     au.health = fminf(au.maxHealth, au.health + au.maxHealth * 0.01f * dt);
-
+                    ++healed; worst = fmaxf(worst, au.maxHealth - au.health);
+                }
+            if (healed > 0 && !g_gcBactaLogged[t])
+            {
+                g_gcBactaLogged[t] = true;
+                checkpointf("GALCON5 bacta_tanks: team %d heals %d AI member(s) at +1%% MaxHealth/s (worst missing %.0f)", t, healed, worst);
+            }
+        }
         if (g_gcTeamBonus[t] == GCB_GARRISON && !g_gcGarrisonUsed[t])
         {
             TeamInfo& ti = g_teams[(size_t)t];
@@ -102,7 +112,6 @@ static void GcBonusTick(float dt, std::vector<PlacedInstance>& placedRef)
                 GcBonusVO("garrison_used_by", t);
             }
         }
-
         {
             const bool on = GcTeamBonus(t, GCB_AUTOTURRETS);
             if (g_gcCpTurrets.size() != g_commandPosts.size()) g_gcCpTurrets.resize(g_commandPosts.size());
@@ -136,10 +145,10 @@ static void GcBonusTick(float dt, std::vector<PlacedInstance>& placedRef)
                 }
             }
         }
-
         if (g_gcTeamBonus[t] == GCB_LEADER)
         {
             g_campHeroRules.enabled = true; g_campHeroRules.unlockRule = 7; g_campHeroRules.respawnRule = 2; g_campHeroRules.respawnVal = 120;
+            if (!g_gcLeaderLogged[t]) { g_gcLeaderLogged[t] = true; checkpointf("GALCON5 leader: team %d heroes on (unlock 7, respawn 2/120 s), firstUnlocked %d", t, (int)g_campHeroRules.firstUnlocked[t]); }
             if (!g_campHeroRules.firstUnlocked[t] && (g_gcLeaderTimer[t] -= dt) < 0.0f)
             {
                 g_gcLeaderTimer[t] = 120.0f;
@@ -156,21 +165,18 @@ float GcSpawnHealthScale(int team)
     static int s_n = 0; if (s_n++ < 3) checkpointf("GALCON5 combat_shielding: team %d spawns at 125 %% health", team);
     return 1.25f;
 }
-
 int GcSuppliesClipScale(int team)
 {
     if (!GcTeamBonus(team, GCB_SUPPLIES)) return 1;
     static int s_n = 0; if (s_n++ < 3) checkpointf("GALCON5 supplies: team %d weapon clips x 2", team);
     return 2;
 }
-
 float GcEnergyRestoreScale(int team)
 {
     if (!GcTeamBonus(team, GCB_ENERGY)) return 1.0f;
     static int s_n = 0; if (s_n++ < 1) checkpointf("GALCON5 energy_boost: team %d energy restore x 3", team);
     return 3.0f;
 }
-
 bool GcSabotageHits(int vehicleTeam) { for (int t = 1; t <= 2; ++t) if (t != vehicleTeam && GcTeamBonus(t, GCB_SABOTAGE)) return true; return false; }
 
 static void GcSabotageOnSpawn(size_t vi)
@@ -181,7 +187,6 @@ static void GcSabotageOnSpawn(size_t vi)
     auto dit = g_vehicleClassDefs.find(v.cls);
     if (dit == g_vehicleClassDefs.end()) return;
     const std::string& lb = dit->second.label;
-
     if (lb != "hover" && lb != "treaded" && lb != "commandhover" && lb != "walker" && lb != "commandwalker" && lb != "flyer" && lb != "commandflyer") return;
     v.hitPoints -= dit->second.maxHealth * 0.75f;
     if (g_placedForScripts && v.placedIndex < g_placedForScripts->size())
@@ -192,7 +197,6 @@ static void GcSabotageOnSpawn(size_t vi)
     }
     checkpointf("GALCON5 sabotage: vehicle #%u \"%s\" (team %d) spawned at %.0f / %.0f", (unsigned)vi, v.cls.c_str(), v.team, v.hitPoints, dit->second.maxHealth);
 }
-
 static void GcSabotageFirstSpawns()
 {
     bool any = false; for (int t = 1; t <= 2; ++t) if (GcTeamBonus(t, GCB_SABOTAGE)) any = true;

@@ -70,17 +70,12 @@ static void MotionBlurVehicleTrigger(bool isFlyer, bool isHover, float speed, fl
 }
 
 static bool g_mistPs2 = true;
-
 FogCloudFx g_fogCloud;
-
 PrecipFx g_precip;
 WindFx g_wind;
 std::vector<RainShadow> g_rainShadows;
-
 WaterFx g_water;
-
 GodrayFx g_godray;
-
 struct CanopyFx
 {
     bool on = false; std::string tex = "end_canopy", light = "sun";
@@ -122,7 +117,6 @@ static void PrepareGodrays(const std::vector<PlacedInstance>& placed, const std:
         occ.push_back({ pi.position.m_X + c.m_X, pi.position.m_Y + c.m_Y, pi.position.m_Z + c.m_Z,
                         sqrtf(md.boundHalfX * md.boundHalfX + md.boundHalfZ * md.boundHalfZ), hy });
     }
-
     float sd[3]; GodrayDir(sd);
     uint32_t covered = 0, groundClipped = 0, totalRays = 0;
     float lenSum = 0.0f;
@@ -131,7 +125,6 @@ static void PrepareGodrays(const std::vector<PlacedInstance>& placed, const std:
     for (GodrayInst& gi : g.insts)
     {
         totalRays += (uint32_t)std::max(1, gi.numRays);
-
         bool hit = false;
         const float yA = gi.pos.m_Y, yB = gi.pos.m_Y + sd[1] * g.maxLen;
         const float ylo = fminf(yA, yB), yhi = fmaxf(yA, yB);
@@ -142,7 +135,6 @@ static void PrepareGodrays(const std::vector<PlacedInstance>& placed, const std:
             if (dx * dx + dz * dz > o.rx * o.rx) continue;
             hit = true; break;
         }
-
         float len = g.maxLen, prevT = 0.0f;
         for (int k = 1; k <= 8; ++k)
         {
@@ -184,18 +176,15 @@ static const uint32_t Effect = 0x6e6e8d54, Enable = 0xaf8bb8ce, Mode = 0xec6ee01
 }
 static void LoadWorldPostFx(const Level* lvl)
 {
-
     g_dynResStep = 0; g_dynResApplied = -1; g_dynResEwmaMs = 33.3f;
     g_dynResBadT = g_dynResGoodT = 0.0f; g_dynResWarmup = 4.0f; g_dynResSettle = 0.0f;
     g_dynResUpHold = 0.0f; g_dynResProbeT = -1.0f; g_dynResBackoff = 0;
-
     g_canopy = CanopyFx();
     g_lvlTexRepeatName.clear();
     { GodrayFx& g = g_godray; g.on = false; g.maxOnScreen = 10; g.maxInWorld = 300; g.minRays = 3; g.maxRays = 6;
       g.maxView = 80.0f; g.fadeView = 70.0f; g.maxLen = 40.0f; g.radiusForMax = 2.0f; g.tex = "fx_godray";
       g.texId = 0; g.texScale[0] = g.texScale[1] = 1.5f; g.texVel[0] = 0.0f; g.texVel[1] = -0.1f; g.texVel[2] = 0.0f; }
     if (lvl == nullptr) return;
-
     if (!g_lvlTexPixels.count("blurmask"))
     {
         Level* ing = TimedLevelFromFile(String((std::string(GAME_DATA_ROOT) + "ingame.lvl").c_str()));
@@ -246,7 +235,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 g.radiusForMax = FxF1(FxF(s, H("RadiusForMaxRays")), g.radiusForMax);
                 if (const Field* f = FxF(s, H("Texture"))) g.tex = f->GetString(0).Buffer();
                 if (const Field* f = FxF(s, H("TextureScale")); f && f->GetNumValues() >= 2) { g.texScale[0] = f->GetFloat(0); g.texScale[1] = f->GetFloat(1); }
-
                 if (const Field* f = FxF(s, H("DustVelocity")); f && f->GetNumValues() >= 3) for (int i = 0; i < 3; ++i) g.texVel[i] = f->GetFloat((uint8_t)i);
                 else if (const Field* f = FxF(s, H("TextureVelocity")); f && f->GetNumValues() >= 3) for (int i = 0; i < 3; ++i) g.texVel[i] = f->GetFloat((uint8_t)i);
                 if (g.maxOnScreen > 12) g.maxOnScreen = 12;
@@ -283,7 +271,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 if (const Field* f = FxF(s, H("OceanEnable"))) w.ocean = f->GetFloat(0) != 0.0f;
                 if (const Field* f = FxF(s, H("SpecularMaskTile")); f && f->GetNumValues() >= 2) { w.specTile[0] = f->GetFloat(0); w.specTile[1] = f->GetFloat(1); }
                 if (const Field* f = FxF(s, H("SpecularMaskScrollSpeed")); f && f->GetNumValues() >= 2) { w.specScroll[0] = f->GetFloat(0); w.specScroll[1] = f->GetFloat(1); }
-
                 auto frames = [&](const char* key, std::vector<std::string>& names, float& fps)
                 {
                     const Field* f = FxF(s, H(key));
@@ -299,7 +286,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 frames("NormalMapTextures", w.nrmNames, w.nrmFps);
                 frames("SpecularMaskTextures", w.specNames, w.specFps);
                 if (!w.tex.empty()) GrabLvlTexture(lvl, w.tex.c_str());
-
                 auto ps2 = [](const char* k, float* out, int n) {
                     const std::vector<float>* v = ConsoleMapVals((std::string("Water.") + k).c_str());
                     if (v == nullptr || (int)v->size() < n) return false;
@@ -311,7 +297,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 ps2("Tile", w.tile, 2); ps2("Velocity", w.vel, 2); ps2("PatchDivisions", &w.patchDiv, 1);
                 { float v = 1.0f; if (ps2("OscillationEnable", &v, 1)) w.bob = v != 0.0f; }
                 { float v[2]; if (ps2("SpeckleTextures", v, 2) && v[1] > 0.0f) w.specFps = v[1]; }
-
                 static const struct { const char* map; float r, g, b, a; } kPs2SheetAlpha[] = {
                     { "fel1", 15.5f, 48.6f, 54.6f, 117.3f }, { "nab2", 61.0f, 101.2f, 102.3f, 107.5f }, { "dea1", 66.6f, 51.1f, 21.7f, 182.5f },
                     { "dag1", 22.3f, 26.3f, 25.2f, 172.1f }, { "kas2", 83.7f, 93.4f, 91.7f, 158.0f }, { "yav1", 48.7f, 68.0f, 69.7f, 96.0f } };
@@ -352,7 +337,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 if (const Field* f = FxF(s, H("AlphaMinMax"))) { pr.alphaMin = f->GetFloat(0); pr.alphaMax = f->GetNumValues() > 1 ? f->GetFloat(1) : pr.alphaMin; }
                 pr.rotRange = FxF1(FxF(s, H("RotationRange")), 2.0f);
                 pr.count = (int)FxF1(FxF(s, H("ParticleDensity")), 30.0f);
-
                 if (const Field* f = FxF(s, H("Color"))) pr.colA = f->GetNumValues() >= 4 ? f->GetFloat(3) / 255.0f : 1.0f;
                 pr.densityRange = FxF1(FxF(s, H("ParticleDensityRange")), 0.0f);
                 if (const Field* f = FxF(s, H("StreakLength"))) pr.streakTime = f->GetFloat(0) / 30.0f;
@@ -363,6 +347,23 @@ static void LoadWorldPostFx(const Level* lvl)
                 if (const Field* f = FxF(s, H("GroundEffect"))) pr.groundFx = f->GetString(0).Buffer();
                 pr.groundPerSec = FxF1(FxF(s, H("GroundEffectsPerSec")), 10.0f);
                 pr.groundSpread = FxF1(FxF(s, H("GroundEffectSpread")), 20.0f);
+                {
+                    static int s_old = -1;
+                    if (s_old < 0) { s_old = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "precipold")) s_old = 1; } }
+                    auto P = [&](const char* k) { return s_old ? nullptr : ConsoleMapVals(k); };
+                    if (const std::vector<float>* v = P("Precipitation.ParticleDensity")) pr.count = (int)v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.ParticleDensityRange")) pr.densityRange = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.ParticleSize")) pr.size = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.Range")) pr.range = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.Velocity")) pr.vel = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.VelocityRange")) pr.velRange = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.AlphaMinMax")) { pr.alphaMin = v->at(0); pr.alphaMax = v->size() > 1 ? v->at(1) : pr.alphaMin; }
+                    if (const std::vector<float>* v = P("Precipitation.StreakLength")) pr.streakTime = v->at(0) / 30.0f;
+                    if (const std::vector<float>* v = P("Precipitation.CameraCrossVelocityScale")) pr.camCross = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.CameraAxialVelocityScale")) pr.camAxial = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.GroundEffectsPerSec")) pr.groundPerSec = v->at(0);
+                    if (const std::vector<float>* v = P("Precipitation.GroundEffectSpread")) pr.groundSpread = v->at(0);
+                }
                 if (pr.count + (int)pr.densityRange > 512) pr.count = 512 - (int)pr.densityRange;
                 if (pr.on && !pr.tex.empty()) GrabLvlTexture(lvl, pr.tex.c_str());
                 if (pr.on && !pr.tex.empty() && !g_lvlTexPixels.count(pr.tex))
@@ -392,7 +393,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 fc.on = FxF1(FxF(s, PostH::Enable), 0.0f) != 0.0f;
                 if (const Field* f = FxF(s, FogH::Texture)) fc.tex = f->GetString(0).Buffer();
                 if (const Field* f = FxF(s, FogH::Range)) { fc.rMin = f->GetFloat(0); fc.rMax = f->GetNumValues() > 1 ? f->GetFloat(1) : fc.rMin; }
-
                 static int s_gs = -1, s_all = -1;
                 if (s_gs < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_gs = strstr(ab, "fogcloudpc") ? 0 : 1; s_all = strstr(ab, "fogcloudcap") ? 0 : 1; }
                 const int useGs = g_mistPs2 ? s_gs : 0, useAll = g_mistPs2 ? s_all : 0;
@@ -406,7 +406,6 @@ static void LoadWorldPostFx(const Level* lvl)
                 fc.count = (int)FxF1(FxF(s, FogH::ParticleDensity), 0.0f);
                 if (fc.count > 256) fc.count = 256;
                 {
-
                     const float ring = 6.2831853f * 0.5f * (fc.rMin + fc.rMax);
                     const int oneLayer = (int)ceilf(ring / fmaxf(fc.size, 1.0f));
                     if (fc.count > oneLayer && !useAll) fc.count = oneLayer;
@@ -424,7 +423,6 @@ static void LoadWorldPostFx(const Level* lvl)
         if (strstr(ab, "noblurfx")) g_postFx.blurOn = false;
     }
     const float lvlBlend = g_postFx.blurBlend;
-
     if (g_postFx.blurOn && g_postFx.blurMode == 1)
     {
         static const struct { const char* code; float pc, xbox; } kXboxBlend[] = { { "geo1", 0.3f, 0.4f }, { "yav1", 0.3f, 0.45f } };
@@ -432,7 +430,6 @@ static void LoadWorldPostFx(const Level* lvl)
             if (g_map.code == x.code && fabsf(g_postFx.blurBlend - x.pc) < 0.001f) g_postFx.blurBlend = x.xbox;
     }
     if (g_postFx.hdrPasses < 1) g_postFx.hdrPasses = 1;
-
     if (g_postFx.hdrPasses > 2) g_postFx.hdrPasses = 2;
     checkpointf("M471 world post fx: read %d | Blur on %d mode %d ConstantBlend %.2f (lvl %.2f) DownSize %.2f | hdr on %d DownSize %.2f passes %d MaxTotalWeight %.2f GlowThreshold %.2f GlowFactor %.2f",
         (int)g_postFx.read, (int)g_postFx.blurOn, g_postFx.blurMode, g_postFx.blurBlend, lvlBlend, g_postFx.blurDown,
@@ -446,7 +443,6 @@ void main(float2 aPos, float2 aUV, float2 out vUV : TEXCOORD0, float4 out gl_Pos
     vUV = aUV;
 }
 )";
-
 static const char* kPostBlurCg = R"(
 uniform sampler2D Utex;
 uniform float2 Ustep;
@@ -458,7 +454,6 @@ float4 main(float2 vUV : TEXCOORD0) : COLOR
     return float4(c.rgb * Ukw.y, 1.0f);
 }
 )";
-
 static const char* kPostCompCg = R"(
 uniform sampler2D Utex;
 uniform float4 Uparams;
@@ -468,7 +463,6 @@ float4 main(float2 vUV : TEXCOORD0) : COLOR
     return float4(s.rgb * Uparams.rgb, Uparams.a);
 }
 )";
-
 static const char* kPostDownCg = R"(
 uniform sampler2D Utex;
 uniform float2 Ustep;
@@ -500,7 +494,6 @@ float4 main(float2 vUV : TEXCOORD0) : COLOR
     return float4(tex2D(Utex, vUV).rgb, Ualpha);
 }
 )";
-
 static const char* kPostMotionBlurCg = R"(
 uniform sampler2D Uprev;
 uniform sampler2D Umask;
@@ -513,7 +506,6 @@ float4 main(float2 vUV : TEXCOORD0) : COLOR
     return float4(p.rgb, Uamount * p.a * m);
 }
 )";
-
 static const char* kPostFxaaCg = R"(
 uniform sampler2D Utex;
 uniform float2 Uinv;
@@ -540,21 +532,17 @@ float4 main(float2 vUV : TEXCOORD0) : COLOR
     return float4(outRgb, Ualpha);
 }
 )";
-
 static GLuint g_postBlurProg = 0, g_postCompProg = 0, g_postDownProg = 0, g_postCopyProg = 0, g_postQuadVbo = 0;
-
 static GLuint g_mbProg = 0, g_mbTex[2] = { 0, 0 }, g_mbFbo[2] = { 0, 0 };
 static GLint g_mbUPrev = -1, g_mbUMask = -1, g_mbUAmount = -1, g_mbUMaskOn = -1;
 static int g_mbCur = 0;
 static bool g_mbHavePrev = false, g_mbOk = false;
 static GLuint g_postFxaaProg = 0;
 static GLint g_uFxTex = -1, g_uFxInv = -1, g_uFxAlpha = -1;
-
 static bool g_fxaaOn = false;
 static GLint g_uPbKw = -1;
 static GLint g_uPbStep = -1, g_uPbTex = -1, g_uPcParams = -1, g_uPcTex = -1, g_uPdStep = -1, g_uPdTex = -1, g_uPyTex = -1, g_uPyAlpha = -1, g_uPdThr = -1;
 static GLuint g_postTex[4] = { 0, 0, 0, 0 }, g_postFbo[4] = { 0, 0, 0, 0 }, g_postDepthRb = 0;
-
 static GLuint g_postTexB = 0, g_postFboB = 0, g_postDepthRbB = 0;
 static int g_worldTarget = 0;
 static bool g_twoTargets = false;
@@ -610,7 +598,6 @@ static void InitWorldPostFx()
     glBindBuffer(GL_ARRAY_BUFFER, g_postQuadVbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-
     g_mbOk = (g_mbProg != 0);
     for (int i = 0; i < 2 && g_mbOk; ++i)
     {
@@ -655,7 +642,6 @@ static void InitWorldPostFx()
         }
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ok = false;
     }
-
     {
         glGenTextures(1, &g_postTexB);
         glBindTexture(GL_TEXTURE_2D, g_postTexB);
@@ -703,7 +689,6 @@ static void InitWorldPostFx()
     checkpointf("M471 post fx: %s (world target %dx%d + depth/stencil, blur %dx%d x2)", ok ? "READY" : "framebuffer INCOMPLETE - no glow/bloom",
         g_postW[0], g_postH[0], g_postW[1], g_postH[1]);
 }
-
 static bool ResizeWorldTarget(int w, int h)
 {
     if (w < 64 || h < 64 || g_postTex[0] == 0) return false;
@@ -721,7 +706,6 @@ static bool ResizeWorldTarget(int w, int h)
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
     }
     g_postW[0] = w; g_postH[0] = h;
-
     glBindFramebuffer(GL_FRAMEBUFFER, g_postFbo[0]);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_postTex[0], 0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g_postDepthRb);
@@ -733,7 +717,6 @@ static bool ResizeWorldTarget(int w, int h)
     }
     glBindFramebuffer(GL_FRAMEBUFFER, g_postFbo[0]);
     const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-
     bool okB = true;
     if (g_postFboB != 0)
     {
@@ -744,7 +727,6 @@ static bool ResizeWorldTarget(int w, int h)
     glBindTexture(GL_TEXTURE_2D, 0);
     return ok && okB;
 }
-
 static void UpdateDynamicResolution(float frameMs)
 {
     if (g_dynResPinned > 0.0f)
@@ -780,7 +762,6 @@ static void UpdateDynamicResolution(float frameMs)
         --g_dynResStep; g_dynResGoodT = 0.0f; g_dynResSettle = 1.5f; g_dynResProbeT = 0.0f;
     }
 }
-
 struct HeatQuad { float p[4][3]; float c[3]; float strength; GLuint tex; };
 static std::vector<HeatQuad> g_heatQuads;
 static bool g_heatDebug = false;
@@ -880,11 +861,9 @@ static void PostQuad()
     glDisableVertexAttribArray(0); glDisableVertexAttribArray(1);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
-
 static void DrawSkyFarBackground()
 {
     ApplyPass(PASS_SKY);
-
     const bool openAlpha = g_worldAlphaMask && g_opaqueAlphaWrite;
     if (openAlpha) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_BLEND); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
@@ -898,10 +877,8 @@ static void DrawSkyFarBackground()
     glUseProgram(0);
     ApplyPass(PASS_WORLD_BASELINE);
 }
-
 static void BeginWorldPostFxFrame(float deltaSec)
 {
-
     if (g_dynResWarmup > 0.0f) g_dynResWarmup -= deltaSec;
     else if (!UiPausesGame()) UpdateDynamicResolution(deltaSec * 1000.0f);
     if (g_dynResApplied != g_dynResStep)
@@ -922,12 +899,10 @@ static void BeginWorldPostFxFrame(float deltaSec)
     g_postActive = g_postOk && ((g_postFxEnabled && (glow || g_postFx.hdrOn)) || scaled || g_postDbg == 1 || g_heatWanted);
     g_worldAlphaMask = g_postActive && g_postFx.hdrOn && !g_alphaMaskOff;
     glBindFramebuffer(GL_FRAMEBUFFER, g_postActive ? WorldFbo() : 0);
-
     if (g_postActive) glViewport(0, 0, g_postW[0] >> g_resabShift, g_postH[0] >> g_resabShift);
     else glViewport(0, 0, SCREEN_W >> g_resabShift, SCREEN_H >> g_resabShift);
     if (g_postActive) ++g_postFboFrames;
 }
-
 static void DrawWorldPostFx()
 {
     g_postUs = 0;
@@ -941,9 +916,7 @@ static void DrawWorldPostFx()
     const uint64_t t0 = sceKernelGetProcessTimeWide();
     const bool glow = g_postFx.blurOn && g_postFx.blurMode == 1 && g_postFx.blurBlend > 0.0f && g_postDbg != 1 && g_postDbg != 3;
     const bool hdrOn = g_postFx.hdrOn && g_postDbg != 1 && g_postDbg != 2;
-
     const bool mbLive = g_mbOk && g_mblur.on && g_mblur.amount > 0.0f && !g_motionBlurOldDbg && g_postDbg != 1;
-
     g_worldAlphaMask = false;
     glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE); glDisable(GL_STENCIL_TEST);
@@ -952,7 +925,6 @@ static void DrawWorldPostFx()
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glActiveTexture(GL_TEXTURE0);
     glEnable(GL_TEXTURE_2D);
-
     glUseProgram(g_postDownProg);
     if (g_uPdTex >= 0) glUniform1i(g_uPdTex, 0);
     { const float st[2] = { 1.0f / (float)g_postW[0], 1.0f / (float)g_postH[0] }; glUniform2fv(g_uPdStep, 1, st); }
@@ -972,7 +944,6 @@ static void DrawWorldPostFx()
         PostQuad();
     }
     uint64_t ts = sceKernelGetProcessTimeWide(); g_postStageUs[0] += ts - t0;
-
     int bloomTex = 1;
     if (hdrOn)
     {
@@ -993,7 +964,6 @@ static void DrawWorldPostFx()
         }
     }
     { const uint64_t tn = sceKernelGetProcessTimeWide(); g_postStageUs[1] += tn - ts; ts = tn; }
-
     glBindFramebuffer(GL_FRAMEBUFFER, mbLive ? g_mbFbo[g_mbCur] : 0);
     glViewport(0, 0, SCREEN_W, SCREEN_H);
     const bool useFxaa = g_fxaaOn && g_postFxaaProg != 0;
@@ -1016,7 +986,6 @@ static void DrawWorldPostFx()
     glUseProgram(g_postCompProg);
     if (g_uPcTex >= 0) glUniform1i(g_uPcTex, 0);
     glEnable(GL_BLEND);
-
     const float kPostIntensity = 0.75f;
     if (glow)
     {
@@ -1029,7 +998,6 @@ static void DrawWorldPostFx()
     }
     if (hdrOn)
     {
-
         const float g = g_postFx.hdrFactor;
         const float bl[4] = { g, g, g, 1.0f };
         glUniform4fv(g_uPcParams, 1, bl);
@@ -1041,7 +1009,6 @@ static void DrawWorldPostFx()
     glUseProgram(0);
     glBindTexture(GL_TEXTURE_2D, 0);
     { const uint64_t tn = sceKernelGetProcessTimeWide(); g_postStageUs[3] += tn - ts; ts = tn; }
-
     if (mbLive)
     {
         if (g_mbHavePrev)
@@ -1060,7 +1027,6 @@ static void DrawWorldPostFx()
             glDisable(GL_BLEND);
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
         }
-
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, SCREEN_W, SCREEN_H);
         glUseProgram(g_postCopyProg);
@@ -1076,7 +1042,6 @@ static void DrawWorldPostFx()
     }
     else g_mbHavePrev = false;
     { const uint64_t tn = sceKernelGetProcessTimeWide(); g_postStageUs[3] += tn - ts; ts = tn; }
-
     glDepthMask(GL_TRUE);
     glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     g_postStageUs[4] += sceKernelGetProcessTimeWide() - ts;
@@ -1097,7 +1062,6 @@ struct FxEmitterInst
     float lastOrigin[3] = { 0, 0, 0 }; bool haveLast = false;
     std::vector<FxParticle> parts;
 };
-
 struct FxInstance { std::vector<FxEmitterInst> ems; float pos[3]; uint32_t owner = 0; bool stopped = false;
                     bool oriented = false; float basis[9];
                     bool culled = false;
@@ -1150,7 +1114,6 @@ static void FxSpawn(FxEmitterInst& e, const float origin[3], const float parentV
     }
     e.parts.push_back(p);
 }
-
 static float FxScaleAt(const std::vector<FxKey>& keys, float a)
 {
     float s = 1.0f, t0 = 0.0f;
@@ -1185,13 +1148,11 @@ static void FxHsvToRgb(float h, float s, float v, float out[3])
     switch (i) { case 0: out[0]=v; out[1]=t; out[2]=p; break; case 1: out[0]=q; out[1]=v; out[2]=p; break; case 2: out[0]=p; out[1]=v; out[2]=t; break;
                  case 3: out[0]=p; out[1]=q; out[2]=v; break; case 4: out[0]=t; out[1]=p; out[2]=v; break; default: out[0]=v; out[1]=p; out[2]=q; }
 }
-
 static bool FxStepEmitter(FxEmitterInst& e, const float origin[3], const float parentVel[3], float dt, float camDist, bool emitting = true)
 {
     const FxEmitterDef& d = *e.def;
     e.t += dt;
     const bool inLod = camDist <= d.maxLod;
-
     if (d.rideAlong)
     {
         if (e.haveLast)
@@ -1207,7 +1168,6 @@ static bool FxStepEmitter(FxEmitterInst& e, const float origin[3], const float p
         while (e.nextBurst <= 0.0f && e.spawned < e.maxN)
         {
             const int n = (int)(d.burstCount.Pick() + 0.5f);
-
             for (int i = 0; i < n && e.spawned < e.maxN; ++i) { if (inLod && (!e.infinite || e.parts.size() < 64)) FxSpawn(e, origin, parentVel); ++e.spawned; }
             const float bd = d.burstDelay.Pick();
             e.nextBurst += (bd > 0.0005f) ? bd : 1e9f;
@@ -1223,7 +1183,6 @@ static bool FxStepEmitter(FxEmitterInst& e, const float origin[3], const float p
         if (p.age >= d.life && !kidsAlive) { FxFreeParticle(p); e.parts[i] = e.parts.back(); e.parts.pop_back(); continue; }
         if (p.age < d.life)
         {
-
             const float vsc = FxScaleAt(d.posKeys, p.age);
             float acc[3] = { 0, 0, 0 }; float t0 = 0.0f;
             for (const FxKey& k : d.posKeys) { if (p.age >= t0 && p.age < t0 + k.life && k.kind == 4) { acc[0] = k.v[0]; acc[1] = k.v[1]; acc[2] = k.v[2]; } t0 += k.life; }
@@ -1245,10 +1204,9 @@ void SpawnEffect(const std::string& name, const Vector3& at, size_t maxLive)
     for (size_t i = 0; i < it->second.emitters.size(); ++i) FxInitEmitter(inst.ems[i], &it->second.emitters[i]);
     g_fxLive.push_back(std::move(inst));
 }
-
 static const uint32_t UNIT_FX_OWNER = 0xE0000000u;
 static const uint32_t UNIT_FX_PLAYER = 0x0FFFFFFFu;
-struct UnitFxPos { float p[3]; uint32_t frame; bool live; };
+struct UnitFxPos { float p[3]; uint32_t frame; bool live; bool haveBasis = false; float basis[9] = { 1,0,0, 0,1,0, 0,0,1 }; };
 static std::map<uint32_t, UnitFxPos> g_unitFxPos;
 static uint32_t g_unitFxFrame = 0;
 static bool SpawnEffectAttached(const std::string& name, const Vector3& at, uint32_t owner, bool stageFx = false);
@@ -1260,9 +1218,8 @@ static void UnitFxKeep(uint32_t who, const Vector3& feet, const char* fx)
     u.p[0] = feet.m_X; u.p[1] = feet.m_Y + 1.0f; u.p[2] = feet.m_Z; u.frame = g_unitFxFrame;
     if (fresh) u.live = SpawnEffectAttached(fx, Vector3(u.p[0], u.p[1], u.p[2]), owner);
 }
-
 static const uint32_t JET_FX_KEY = 0x04000000u;
-static void JetFxKeep(uint32_t who, const Vector3& at, const char* fx);
+static void JetFxKeep(uint32_t who, const Vector3& at, const char* fx, const float* basis = nullptr);
 static void JetFxCheckOnce()
 {
     static bool s_done = false; if (s_done || g_fxDefs.empty()) return; s_done = true;
@@ -1272,15 +1229,54 @@ static void JetFxCheckOnce()
             checkpointf("JETFX class \"%s\" JetEffect \"%s\": %s", kv.first.c_str(), kv.second.jetEffect.c_str(),
                         g_fxDefs.count(LibSWBF2::FNV::Hash(String(kv.second.jetEffect.c_str()))) ? "loaded" : "NOT LOADED");
 }
-static void JetFxKeep(uint32_t who, const Vector3& at, const char* fx)
+static void JetFxKeep(uint32_t who, const Vector3& at, const char* fx, const float* basis)
 {
     const uint32_t owner = UNIT_FX_OWNER | JET_FX_KEY | (who & 0x03FFFFFFu);
     UnitFxPos& u = g_unitFxPos[owner];
     const bool fresh = !u.live || g_unitFxFrame - u.frame > 1;
     u.p[0] = at.m_X; u.p[1] = at.m_Y; u.p[2] = at.m_Z; u.frame = g_unitFxFrame;
+    u.haveBasis = basis != nullptr;
+    if (basis != nullptr) for (int i = 0; i < 9; ++i) u.basis[i] = basis[i];
     if (fresh) { u.live = SpawnEffectAttached(fx, at, owner); static int s_n = 0; if (s_n++ < 3) checkpointf("JETFX \"%s\" attached: %s", fx, u.live ? "yes" : "no"); }
 }
-
+static const uint32_t POWERUP_FX_KEY = 0x08000000u;
+static const uint32_t POWERUP_FX_PLAYER = 0x03FFFFFFu;
+static uint32_t PowerupFxOwner(uint32_t who) { return UNIT_FX_OWNER | POWERUP_FX_KEY | (who & 0x03FFFFFFu); }
+static bool PowerupFxActive(uint32_t who)
+{
+    const uint32_t owner = PowerupFxOwner(who);
+    for (const FxInstance& fx : g_fxLive) if (fx.owner == owner) return !fx.stopped;
+    return false;
+}
+static void PowerupFxKeep(uint32_t who, const Vector3& at, const char* fx)
+{
+    const uint32_t owner = PowerupFxOwner(who);
+    UnitFxPos& u = g_unitFxPos[owner];
+    u.p[0] = at.m_X; u.p[1] = at.m_Y; u.p[2] = at.m_Z; u.frame = g_unitFxFrame;
+    if (!PowerupFxActive(who))
+    {
+        u.live = SpawnEffectAttached(fx, at, owner);
+        if (!u.live) { static int s_fail = 0; if (s_fail++ < 3) checkpointf("PUPFX \"%s\" attach FAILED (live %u, budget 32)", fx, (unsigned)g_fxLive.size()); }
+    }
+}
+struct PowerupFxArm { std::string fx; bool seen = false; };
+static std::map<uint32_t, PowerupFxArm> g_pupFxArmed;
+static void PowerupFxArm_(uint32_t who, const char* fx) { g_pupFxArmed[PowerupFxOwner(who)] = PowerupFxArm{ fx, false }; }
+static void PowerupFxDisarm(uint32_t who) { g_pupFxArmed.erase(PowerupFxOwner(who)); }
+static void PowerupFxTick(uint32_t who, const Vector3& at)
+{
+    auto it = g_pupFxArmed.find(PowerupFxOwner(who));
+    if (it == g_pupFxArmed.end()) return;
+    if (PowerupFxActive(who)) { it->second.seen = true; PowerupFxKeep(who, at, it->second.fx.c_str()); return; }
+    if (it->second.seen) { g_pupFxArmed.erase(it); return; }
+    PowerupFxKeep(who, at, it->second.fx.c_str());
+}
+static bool PowerupFxPos(uint32_t who, float out[3])
+{
+    const uint32_t owner = PowerupFxOwner(who);
+    for (const FxInstance& fx : g_fxLive) if (fx.owner == owner) { out[0] = fx.pos[0]; out[1] = fx.pos[1]; out[2] = fx.pos[2]; return true; }
+    return false;
+}
 static void SpawnEffectAimed(const std::string& name, const Vector3& at, const Vector3& fwd, size_t maxLive = 24)
 {
     const size_t before = g_fxLive.size();
@@ -1297,7 +1293,6 @@ static void SpawnEffectAimed(const std::string& name, const Vector3& at, const V
     for (int i = 0; i < 3; ++i) { fx.basis[i] = x[i]; fx.basis[3 + i] = y[i]; fx.basis[6 + i] = z[i]; }
     fx.oriented = true;
 }
-
 static bool SpawnEffectAttached(const std::string& name, const Vector3& at, uint32_t owner, bool stageFx)
 {
     if (name.empty() || owner == 0) return false;
@@ -1312,7 +1307,6 @@ static bool SpawnEffectAttached(const std::string& name, const Vector3& at, uint
     if (stageFx) ++g_stageFxLive;
     return true;
 }
-
 struct WorldFxEmitter { std::string name; Vector3 pos; float dMin = -1.0f, dMax = -1.0f, timer = 0.0f; bool live = false;
                         bool enabled = true;
                         bool stage = false; };
@@ -1325,7 +1319,6 @@ static void UpdateWorldFx(float dt, const Vector3& camPos)
     for (size_t i = 0; i < g_worldFx.size(); ++i)
     {
         WorldFxEmitter& w = g_worldFx[i];
-
         if (w.stage && !g_stageFxNearOld) continue;
         if (!w.enabled) { w.live = false; continue; }
         const float dx = w.pos.m_X - camPos.m_X, dy = w.pos.m_Y - camPos.m_Y, dz = w.pos.m_Z - camPos.m_Z;
@@ -1339,7 +1332,6 @@ static void UpdateWorldFx(float dt, const Vector3& camPos)
         else if (!near && w.live) { w.live = false; --liveN; }
     }
 }
-
 struct FxVert { float x, y, z, u, v; uint8_t r, g, b, a; };
 static void FxCollect(const FxEmitterInst& e, const float right[3], const float up[3], std::vector<FxVert>* batches, std::vector<std::pair<GLuint, bool>>& keys)
 {
@@ -1410,7 +1402,6 @@ static void FxCollect(const FxEmitterInst& e, const float right[3], const float 
         ++g_fxParticlesDrawn;
     }
 }
-
 static void UpdateAndDrawEffects(float dt, const float view[16], const Vector3& camPos)
 {
     g_fxParticlesDrawn = 0;
@@ -1429,12 +1420,16 @@ static void UpdateAndDrawEffects(float dt, const float view[16], const Vector3& 
         {
             auto uit = g_unitFxPos.find(fx.owner);
             if (uit == g_unitFxPos.end() || g_unitFxFrame - uit->second.frame > 1) { fx.stopped = true; if (uit != g_unitFxPos.end()) g_unitFxPos.erase(uit); }
-            else { fx.pos[0] = uit->second.p[0]; fx.pos[1] = uit->second.p[1]; fx.pos[2] = uit->second.p[2]; }
+            else
+            {
+                fx.pos[0] = uit->second.p[0]; fx.pos[1] = uit->second.p[1]; fx.pos[2] = uit->second.p[2];
+                fx.oriented = uit->second.haveBasis;
+                if (fx.oriented) for (int bi = 0; bi < 9; ++bi) fx.basis[bi] = uit->second.basis[bi];
+            }
         }
         else if ((fx.owner & WORLD_FX_OWNER) == WORLD_FX_OWNER)
         { const size_t wi = fx.owner & ~WORLD_FX_OWNER; if (!fx.stopped && (wi >= g_worldFx.size() || !g_worldFx[wi].live)) fx.stopped = true; }
         else if (fx.owner != 0 && !fx.stopped && !OrdnancePosById(fx.owner, fx.pos)) fx.stopped = true;
-
         fx.culled = false;
         if (g_fxDistanceCull && (fx.owner & WORLD_FX_OWNER) == WORLD_FX_OWNER)
         {
@@ -1462,7 +1457,6 @@ static void UpdateAndDrawEffects(float dt, const float view[16], const Vector3& 
         }
         ++i;
     }
-
     const float right[3] = { view[0], view[4], view[8] }, up[3] = { view[1], view[5], view[9] };
     static std::vector<FxVert> batches[16];
     std::vector<std::pair<GLuint, bool>> keys;
@@ -1476,14 +1470,12 @@ static void UpdateAndDrawEffects(float dt, const float view[16], const Vector3& 
             Vector3 d(q.c[0] - camPos.m_X, q.c[1] - camPos.m_Y, q.c[2] - camPos.m_Z);
             const float l = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
             float hd = 0.0f; Vector3 hp;
-
             if (l > 3.0f && FireRayHitTest(camPos, Vector3(d.m_X / l, d.m_Y / l, d.m_Z / l), l - 2.5f, *g_uniqueModelsForAnim, *g_placedForScripts, hd, hp, SIZE_MAX, true, nullptr))
             { g_heatQuads[i] = g_heatQuads.back(); g_heatQuads.pop_back(); continue; }
             ++i;
         }
     { static float s_hl = 0.0f; s_hl += dt; if (heatCollected > 0 && s_hl > 5.0f) { s_hl = 0.0f; checkpointf("M530 heat haze: %u particle(s), %u in view, tex %u, strength %.3f", (unsigned)heatCollected, (unsigned)g_heatQuads.size(), g_heatQuads.empty() ? 0u : (unsigned)g_heatQuads[0].tex, g_heatQuads.empty() ? 0.0f : g_heatQuads[0].strength); } }
     if (keys.empty()) return;
-
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
@@ -1510,7 +1502,6 @@ static void UpdateAndDrawEffects(float dt, const float view[16], const Vector3& 
     }
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-
     glDisableClientState(GL_VERTEX_ARRAY);
     glDepthMask(GL_TRUE);
     ApplyPass(PASS_INSTANCES);
@@ -1526,7 +1517,6 @@ static void SpawnSkyEffect(const std::string& name, const Vector3& atDome)
     for (size_t i = 0; i < it->second.emitters.size(); ++i) FxInitEmitter(inst.ems[i], &it->second.emitters[i],  true);
     g_fxSky.push_back(std::move(inst));
 }
-
 static void UpdateAndDrawSkyEffects(float dt)
 {
     if (g_fxSky.empty() || (g_dbgSkip & 1)) return;
@@ -1536,7 +1526,6 @@ static void UpdateAndDrawSkyEffects(float dt)
         const float camDist = sqrtf(fx.pos[0] * fx.pos[0] + fx.pos[1] * fx.pos[1] + fx.pos[2] * fx.pos[2]);
         for (FxEmitterInst& e : fx.ems) FxStepEmitter(e, fx.pos, zero, dt, camDist, true);
     }
-
     float mv[16]; glGetFloatv(GL_MODELVIEW_MATRIX, mv);
     float right[3] = { mv[0], mv[4], mv[8] }, up[3] = { mv[1], mv[5], mv[9] };
     const float rl = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]) + 1e-9f;
@@ -1549,7 +1538,6 @@ static void UpdateAndDrawSkyEffects(float dt)
     for (const FxInstance& fx : g_fxSky) for (const FxEmitterInst& e : fx.ems) FxCollect(e, right, up, batches, keys);
     g_fxParticlesDrawn = drawnBefore;
     if (keys.empty()) return;
-
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
@@ -1581,7 +1569,6 @@ static void UpdateAndDrawSkyEffects(float dt)
 }
 
 static uint32_t s_skyRandState = 0x9E3779B9u;
-
 static bool SkyRandOldToken()
 {
     static int s_read = -1;
@@ -1607,7 +1594,6 @@ static bool SkyRandBit()
 }
 static void SkyObjectRespawn(const SkyObjectDef& d, SkyObjectInst& o, const Vector3& camPos, bool anywhere)
 {
-
     const float a = SkyRand(0.0f, 6.2831853f);
     const float rMin = d.distance * SkyRand(0.7f, 1.0f);
     const float half = sqrtf(fmaxf(0.0f, d.distance * d.distance * 1.21f - rMin * rMin));
@@ -1622,7 +1608,6 @@ static void SkyObjectRespawn(const SkyObjectDef& d, SkyObjectInst& o, const Vect
     o.v[1] = SkyRand(d.vy[0], d.vy[1]);
     o.age = 0.0f; o.life = (d.lifeTime > 0.0f) ? d.lifeTime : 1e9f; o.live = true;
 }
-
 static void UpdateAndDrawSkyObjects(float dt, const Vector3& camPos, const std::vector<ModelData>& uniqueModels)
 {
     if (g_skyObjects.size() != g_skyObjectDefs.size())
@@ -1634,7 +1619,6 @@ static void UpdateAndDrawSkyObjects(float dt, const Vector3& camPos, const std::
             for (SkyObjectInst& o : g_skyObjects[i]) SkyObjectRespawn(g_skyObjectDefs[i], o, camPos, true);
         }
     }
-
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -1695,7 +1679,6 @@ static GLuint g_hudBarTexId = 0;
 
 static GLuint g_laserTexRed = 0;
 static GLuint g_laserTexBlue = 0;
-
 struct ReticulePiece
 {
     std::vector<float> tris2D;
@@ -1704,10 +1687,8 @@ struct ReticulePiece
 static ReticulePiece g_reticuleShape, g_reticuleBullseye, g_reticuleOutline;
 static ReticulePiece g_reticuleHit, g_reticuleCriticalHit;
 static ReticulePiece g_reticuleRocketLock;
-
 float g_reticuleHitTimer = 0.0f;
 float g_reticuleCritTimer = 0.0f;
-
 static float g_reticuleHitR = 1.0f / 255.0f;
 static float g_reticuleHitG = 86.0f / 255.0f;
 static float g_reticuleHitB = 213.0f / 255.0f;
@@ -1720,7 +1701,6 @@ static bool HitWhiteOldToken()
 }
 void SetReticuleHitColorForTeam(int team)
 {
-
     if (team <= 0 && !HitWhiteOldToken()) { g_reticuleHitR = 1.0f; g_reticuleHitG = 1.0f; g_reticuleHitB = 1.0f; return; }
     if (!HitMarkerIsFriendly(team, g_playerTeam) && IsHostile(g_playerTeam, team)) { g_reticuleHitR = 150.0f / 255.0f; g_reticuleHitG = 30.0f / 255.0f; g_reticuleHitB = 30.0f / 255.0f; }
     else                                          { g_reticuleHitR = 1.0f / 255.0f;   g_reticuleHitG = 86.0f / 255.0f; g_reticuleHitB = 213.0f / 255.0f; }
@@ -1753,7 +1733,6 @@ static void LoadReticulePiece(Level* lvl, const char* meshName, ReticulePiece& o
             {
                 const uint16_t a = ip[i], b = ip[i + 1], c = ip[i + 2];
                 if (a == b || b == c || a == c) continue;
-
                 if ((i & 1) == 0) { emit(a); emit(b); emit(c); }
                 else              { emit(a); emit(c); emit(b); }
             }
@@ -1774,10 +1753,8 @@ static void LoadReticulePiece(Level* lvl, const char* meshName, ReticulePiece& o
 static float g_camTiltDeg = 10.0f;
 static bool g_retTiltOld = false;
 static float g_camZoomFactor = 1.0f;
-
 static int g_hudTargetAI = -1;
-
 static float g_assistNudgeDeg = 0.0f;
 static float assistFrictionX = 1.0f;
-
 static bool g_optAimAssist = true, g_optAutoAim = true, g_optStickyReticule = true;
+

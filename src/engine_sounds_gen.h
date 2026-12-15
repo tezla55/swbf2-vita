@@ -1,4 +1,3 @@
-
 extern const int kEngineDefCount = 66;
 extern const EngineDef kEngineDefs[] = {
     { "all_fly_awing", 4, {

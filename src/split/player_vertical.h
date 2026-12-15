@@ -1,4 +1,5 @@
 
+
     struct PlayerSoldierState
     {
         Vector3 position;
@@ -11,10 +12,11 @@
         float velY = 0.0f;
         bool grounded = true;
         bool sprinting = false;
-
         bool crouching = false;
         bool rolling = false;
-
+        int   soldierState = 0;
+        float soldierStateT = 0.0f;
+        bool  fallTimerArmed = false;
         bool  isDroideka = false;
         int   dekaLoco = 0;
         int   dekaStep = 0;
@@ -27,17 +29,13 @@
         float rollTimer = 0.0f;
     float rollInputLock = 0.0f;
         float rollDirX = 0.0f, rollDirZ = 0.0f;
-
         bool dying = false;
         float deathAnimTimer = 0.0f;
         float respawnTimer = 0.0f;
         CRCChecksum deathAnim = 0;
-
         const char* deathAnimName = "stand_death_forward";
         float energy = 0.0f;
-
         float health = 0.0f;
-
         float defenseBuffTimer = 0.0f;
         float defenseBuffMult = 1.0f;
         float offenseBuffTimer = 0.0f, offenseBuffMult = 1.0f;
@@ -47,7 +45,6 @@
         int   stealthWeapon = -1;
         float stealthInv = 0.0f;
         float stealthFlickT = 0.0f, stealthLastHealth = 0.0f;
-
         float stealthPersist = 0.0f, stealthArm = 0.0f;
         bool  stealthOn = false;
         CRCChecksum currentAnim = 0;
@@ -56,59 +53,44 @@
         float animBlendWeight = 1.0f;
 
         CRCChecksum layer1Anim = 0;
-
         const AnimationBank* layer1Bank = nullptr;
         float layer1ClockSec = 0.0f;
         float layer1BlendWeight = 1.0f;
         bool layer1Active = false;
-
         bool layer1IsThrow = false;
         bool layer1IsReload = false;
-
         AnimScope layer1Scope = AS_UPPER;
-
         int   airState = 0;
         float airClock = 0.0f;
         float lastImpactSpeed = 0.0f;
         bool  landHard = false;
-
         bool  thrown = false;
         CRCChecksum layer1AnimPrevFired = 0;
         float sprintSteer = 0.0f;
-
         int   thrownPhase = 0;
         float deathElapsed = 0.0f;
         float thrownTimer = 0.0f;
         bool  thrownFront = true;
         int   thrownDir = 0;
         float flingVelX = 0.0f, flingVelZ = 0.0f;
-
         float landSlowTimer = 0.0f;
         float landSlowTotal = 0.0f;
-
         int   salvoRemaining = 0;
         float salvoTimer = 0.0f;
         bool  fireWasHeld = false;
         float layer1BlendTime = 0.0f;
-
         float weaponHeat = 0.0f;
         bool  overheated = false;
-
         bool  baseIsMoving = false;
-
         float layer1LowerWeight = 0.0f;
-
         float moveRelAngle = 0.0f;
         bool  haveMoveDir = false;
-
         std::string loadoutClass;
         int   weaponSlot = 0;
-
         bool  lockOn = false;
         int   lockTarget = -1;
         float lockHeldTime = 0.0f;
         bool  lockAcquired = false;
-
         bool  zoomed = false;
         bool  zoomAtMax = false;
         int   zoomWeapon = -1;
@@ -118,14 +100,11 @@
         float buffReload = 0.0f;
         float offhandWindup = 0.0f;
         bool  offhandThrowPending = false;
-
         uint32_t plantedDetpackId = 0;
         std::vector<int> slotClip;
         std::vector<int> slotReserve;
-
         std::vector<int> slotReserveMax;
         float baseBlendTime = 0.0f;
-
         bool baseLoop = true;
         bool baseLoopValid = false;
 
@@ -136,7 +115,6 @@
         float bodyYaw = 0.0f;
         float turnTimer = 0.0f;
         float turnStartYaw = 0.0f;
-
         bool turnAnimRequest = false;
         bool turnAnimLeft = false;
         float turnAnimSec = 0.0f;
@@ -144,12 +122,10 @@
         float renderBodyYaw = 0.0f;
 
         bool inStrafeMode = false;
-
         bool  jumpLocked = false;
         float jumpVelX = 0.0f, jumpVelZ = 0.0f;
         bool  jetting = false;
         float jetFuel = 1.0f;
-
         bool backpedal = false;
 
         Vector3 groundNormal = Vector3(0.0f, 1.0f, 0.0f);
@@ -175,7 +151,6 @@ struct SoldierMoveIntent
     Vector3 pushImpulse = Vector3(0.0f, 0.0f, 0.0f);
     float   jetImpulse = 0.0f;
     float   jetLift = 0.0f;
-
     bool    jetHover = false;
     float   jetHoverVy = 0.0f;
 };
@@ -209,21 +184,17 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
         s.velY += intent.pushImpulse.m_Y;
         if (intent.pushImpulse.m_Y > 0.5f) s.grounded = false;
     }
-
     if (intent.jetImpulse > 0.0f) s.velY = fmaxf(s.velY, 0.0f) + intent.jetImpulse;
     if (intent.jetLift > 0.0f && !paused) s.velY += intent.jetLift * deltaSec;
-
     if (intent.jetHover && !paused) s.velY = intent.jetHoverVy;
     if (intent.applyGravity && !paused) s.velY -= intent.gravity * deltaSec;
             const float prevSoldierY = s.position.m_Y;
             if (!paused) s.position.m_Y += s.velY * deltaSec;
-
             if ((intent.jetHover || intent.jetLift > 0.0f) && !paused)
             {
                 const float belowCeil = (g_maxPlayerFlyHeight - s.position.m_Y) - 5.0f;
                 if (belowCeil < 0.0f) s.velY += belowCeil * deltaSec * 10.0f;
             }
-
             if (!paused && s.velY < -0.001f)
             {
                 float gy = 0.0f; Vector3 gnSweep; uint32_t ghSweep = terrainHint;
@@ -240,20 +211,20 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
             }
             if (g_retailSoldierCollision)
             {
-
                 EnsureRetailWorld(uniqueModels, placed, terrainData);
                 const float preVelY = s.velY;
                 rsc::Body b;
                 b.pos = rsc::V3(s.position.m_X, s.position.m_Y, s.position.m_Z);
                 b.vel = rsc::V3(0.0f, s.velY, 0.0f);
+                b.airRise = s.jetting || !s.grounded;
                 if (!paused)
                 {
                     const Vector3 f = GetForward(s.yaw, 0.0f);
                     const float sc = ClassCollisionRootScale(s.loadoutClass);
-                    rsc::ResolveContacts(g_rscWorld, b, f.m_X, f.m_Z, sc, nullptr, nullptr, 4, s.crouching);
+                    rsc::ResolveContacts(g_rscWorld, b, f.m_X, f.m_Z, sc, nullptr, nullptr, 4, s.crouching, g_playerVehicle);
                     if (!b.grounded && g_rscPlayerStepGround && preVelY <= 0.5f) { b.grounded = true; b.groundN = g_rscPlayerStepN; }
                     if (!b.grounded && s.grounded && preVelY <= 0.5f && !intent.jump)
-                        rsc::FollowGround(g_rscWorld, b, g_rscPlayerTravel, f.m_X, f.m_Z, sc, nullptr, nullptr, s.crouching);
+                        rsc::FollowGround(g_rscWorld, b, g_rscPlayerTravel, f.m_X, f.m_Z, sc, nullptr, nullptr, s.crouching, g_playerVehicle);
                 }
                 else { b.grounded = s.grounded; b.groundN = rsc::V3(s.groundNormal.m_X, s.groundNormal.m_Y, s.groundNormal.m_Z); }
                 g_rscPlayerStepGround = false;
@@ -282,7 +253,6 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
                     if (s_diagClock >= 2.0f && s_diagLines < 60)
                     {
                         s_diagClock = 0.0f; ++s_diagLines;
-
                         unsigned nTri = 0; float below = -1e9f, above = 1e9f;
                         const rsc::CellList itL = g_rscWorld.grid.Cell((int)floorf(b.pos.x / g_rscWorld.cell), (int)floorf(b.pos.z / g_rscWorld.cell));
                         if (!itL.empty())
@@ -384,13 +354,10 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
             const float STEP_DOWN_TOLERANCE = 1.0f;
             float groundY;
             Vector3 groundN;
-
             const float preSnapY = s.position.m_Y;
-
             g_pmt.preSnapY = s.position.m_Y; g_pmt.branch = 4; g_pmt.groundFound = false;
             if (GetGroundUnderFootprint(terrainData, uniqueModels, placed, s.position.m_X, s.position.m_Y, s.position.m_Z, terrainHint, groundY, groundN, SIZE_MAX, true, false, nullptr))
             {
-
                 if (groundY > s.position.m_Y)
                 {
                     const float SOLDIER_HEAD = 1.8f;
@@ -403,7 +370,6 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
                         {
                             g_pmt.branch = 5;
                             groundY = s.position.m_Y;
-
                             static uint32_t holdDiagCount = 0;
                             static float lastHoldY = -999999.0f;
                             if (holdDiagCount < 60 && fabsf(s.position.m_Y - lastHoldY) > 0.05f)
@@ -416,14 +382,11 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
                         }
                     }
                 }
-
                 const float LAND_TOLERANCE = resolverHeld ? STEP_DOWN_TOLERANCE : 0.10f;
                 if (s.position.m_Y <= groundY + (s.velY <= 0.0f ? LAND_TOLERANCE : 0.0f))
                 {
-
                     float impactSpeed = -s.velY;
                     s.lastImpactSpeed = impactSpeed;
-
                     if (s.thrown && s.thrownPhase == 1 && !s.dying) { s.thrownPhase = 2; s.thrownTimer = 0.0f; }
                     else if (!s.thrown || s.dying) { s.thrown = false; s.thrownPhase = 0; }
                     s.landHard = false;
@@ -435,7 +398,6 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
                         s.landHard = (dmg >= hardCut);
                         s.airState = 3;
                         s.airClock = 0.0f;
-
                         s.landSlowTimer = s.landHard ? 0.35f : 0.15f;
                         s.landSlowTotal = s.landSlowTimer;
                     }
@@ -476,7 +438,6 @@ static SoldierVerticalResult ApplySoldierVerticalStep(
             }
             else
             {
-
                 s.grounded = false;
             }
             }
@@ -515,11 +476,9 @@ static void InitPlayerLoadout(PlayerSoldierState& s, const std::string& cls)
     s.slotReserve.clear();
     s.slotReserveMax.clear();
     s.weaponSlot = 0;
-
     s.isDroideka = (cls == "cis_inf_droideka");
     s.dekaLoco = 0; s.dekaTimer = 0.0f; s.dekaBoost = false;
     s.shieldWeaponIdx = -1; s.shieldRaised = false; s.shieldPool = 0.0f;
-
     g_playerClassMaxHealth = 0.0f;
     auto lit = g_unitClassLoadout.find(cls);
     if (lit == g_unitClassLoadout.end())
@@ -536,11 +495,9 @@ static void InitPlayerLoadout(PlayerSoldierState& s, const std::string& cls)
                         ? g_weaponTable[(size_t)wi].roundsPerClip : 0.0f;
         const int clip = (int)rpc;
         s.slotClip.push_back(clip);
-
         s.slotReserve.push_back(lo.slotAmmo[si] * GcSuppliesClipScale(s.team) * (clip > 0 ? clip : 1));
         s.slotReserveMax.push_back(s.slotReserve.back());
     }
-
     s.offhandSlot = -1;
     s.offhandCooldown = 0.0f;
     s.buffReload = 0.0f;
@@ -575,7 +532,6 @@ static int AnimWeaponTypeCarried(const PlayerSoldierState& s)
     if (it != g_unitClassLoadout.end())
     {
         const UnitLoadout& lo = it->second;
-
         int slot = s.weaponSlot;
         if (slot < 0 || (size_t)slot >= lo.slotWeapon.size()) slot = 0;
         if ((size_t)slot < lo.slotWeapon.size())
@@ -601,7 +557,6 @@ static void EquipWeaponSlot(PlayerSoldierState& s, int slot)
     g_playerWeapon = g_weaponTable[(size_t)wIdx];
     g_playerWeaponValid = true;
     g_playerWeaponIndex = wIdx;
-
     g_weaponModelIndex = g_playerWeapon.modelIsIconOnly ? (size_t)-1 : g_playerWeapon.modelIndex;
 
     if ((size_t)slot < s.slotClip.size()) s.ammoInClip = s.slotClip[(size_t)slot];
@@ -632,7 +587,6 @@ static void EquipWeaponSlot(PlayerSoldierState& s, int slot)
 }
 
 static PlayerSoldierState* g_playerSoldierState = nullptr;
-
 float PlayerShieldAbsorb(float damage)
 {
     PlayerSoldierState* ps = g_playerSoldierState;
@@ -642,7 +596,6 @@ float PlayerShieldAbsorb(float damage)
     if (ps->shieldPool <= 0.0f) { ps->shieldPool = 0.0f; ps->shieldRaised = false; }
     return damage - absorbed;
 }
-
 static void LogSpawnSafety(const char* who, int idx, int team, const Vector3& pos,
                            const std::vector<PlacedInstance>& placedRef)
 {
@@ -681,20 +634,16 @@ static void ResetSoldierTransientState(PlayerSoldierState& s)
     s.lastImpactSpeed = 0.0f;
     s.rolling = false;
     s.rollInputLock = 0.0f;
-
     s.rollTimer = 0.0f;
     s.jumpLocked = false;
     s.jetting = false;
-
     {
         auto jfuel = g_unitClassLoadout.find(s.loadoutClass);
         s.jetFuel = (jfuel != g_unitClassLoadout.end() && jfuel->second.jetFuelRecharge > 0.0f) ? 0.5f : 0.0f;
         if (g_jetFuelOldDbg) s.jetFuel = 1.0f;
     }
-
     s.dekaLoco = 0; s.dekaStep = 0; s.dekaTurn = 0; s.dekaTimer = 0.0f; s.dekaBoost = false; s.shieldRaised = false;
     if (s.shieldWeaponIdx >= 0 && (size_t)s.shieldWeaponIdx < g_weaponTable.size()) s.shieldPool = g_weaponTable[(size_t)s.shieldWeaponIdx].shieldMax;
-
     s.zoomed = false;
     s.zoomFactor = 1.0f;
     s.reloading = false;
@@ -712,9 +661,9 @@ static void ResetSoldierTransientState(PlayerSoldierState& s)
     s.offhandThrowPending = false;
     s.offhandWindup = 0.0f;
     s.moveUpperActive = false;
-
     s.poisonTimer = 0.0f; s.poisonRate = 0.0f;
     s.regenTimer = 0.0f; s.regenRate = 0.0f;
     s.stealthWeapon = -1; s.stealthInv = 0.0f; s.stealthFlickT = 0.0f;
     s.defenseBuffTimer = 0.0f; s.defenseBuffMult = 1.0f; s.offenseBuffTimer = 0.0f; s.offenseBuffMult = 1.0f;
 }
+

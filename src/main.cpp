@@ -1,6 +1,4 @@
-
 #include "split/port_state.h"
-
 unsigned int _newlib_heap_size_user = 300 * 1024 * 1024;
 #include "split/map_def.h"
 #include "split/profile.h"
@@ -35,13 +33,14 @@ unsigned int _newlib_heap_size_user = 300 * 1024 * 1024;
 #include "split/vehicles_live.h"
 #include "split/flyers.h"
 #include "split/veh_chase_cam.h"
-
 #include "split/walker.h"
 #include "split/hull_push.h"
 #include "split/engine_sound.h"
 #include "split/powerups.h"
 #include "split/ordnance.h"
 #include "split/heroes.h"
+#include "split/hunt_audit.h"
+#include "split/conquest_audit.h"
 #include "split/camp_kill.h"
 #include "split/camp_spawn.h"
 #include "split/gc_bonus.h"
@@ -54,6 +53,7 @@ unsigned int _newlib_heap_size_user = 300 * 1024 * 1024;
 #include "split/pathing.h"
 #include "split/local_flyer.h"
 #include "split/ctf_ai.h"
+#include "split/ai_goal.h"
 #include "split/squad_vo.h"
 #include "split/render_queue.h"
 #include "split/player_vertical.h"
@@ -66,19 +66,22 @@ unsigned int _newlib_heap_size_user = 300 * 1024 * 1024;
 #include "split/gc_galaxy.h"
 #include "split/gc_shell.h"
 #include "split/gc_purchase.h"
+#include "split/gc_stubs.h"
 #include "split/profile_ui.h"
 #include "split/shell.h"
 #include "split/iface_probe.h"
 #include "split/iface_ui.h"
 #include "split/hud.h"
 #include "split/ctf_flag.h"
+#include "split/camp_play.h"
+#include "split/camp_stubs.h"
 #include "split/camp_target_hud.h"
+#include "split/camp_bot.h"
 #include "split/ctf_ai_impl.h"
+#include "split/ai_goal_impl.h"
 #include "split/phases.h"
-
 template <class C> static void UiInputPhase(C& c)
 {
-
     auto& beginSoldierDeath = c.beginSoldierDeath_;
     auto& camSecCenterY = c.camSecCenterY_;
     auto& debugCollisionOverlay = c.debugCollisionOverlay_;
@@ -94,13 +97,10 @@ template <class C> static void UiInputPhase(C& c)
     auto& uiOwnsInput = c.uiOwnsInput_;
     auto& uniqueModels = c.uniqueModels_;
     {
-
             static bool triWasDown = false;
-
             {
                 assistFrictionX = 1.0f;
                 assistFrictionY = 1.0f;
-
                 static bool lockBtnWasDown = false;
                 const bool lockBtnNow = (gameplayButtons & SCE_CTRL_SQUARE) != 0 && !(g_playerWeaponValid && g_playerWeapon.isMelee && g_playerWeapon.jedi.idle >= 0);
                 bool lockJustToggledOn = false;
@@ -125,14 +125,12 @@ template <class C> static void UiInputPhase(C& c)
                 const WeaponStats& lw = PlayerWeapon();
                 const float lockRange = lw.lockOnRange;
                 const float onAngle = lw.lockOnAngle;
-
                 const float offAngle = (lw.lockOffAngle > 0.001f)
                                      ? lw.lockOffAngle
                                      : onAngle * 2.0f;
 
                 const bool hasAngle = (onAngle > 0.001f);
                 const bool hasSize  = (lw.autoAimSize > 0.001f);
-
                 if (lockRange <= 0.001f || (!hasAngle && !hasSize))
                 {
                     soldier.lockOn = false;
@@ -178,12 +176,10 @@ template <class C> static void UiInputPhase(C& c)
 
                     float ang = 0.0f, dist = 0.0f;
                     bool keep = false;
-
                     if (soldier.lockOn && !lockJustToggledOn && soldier.lockTarget >= 0)
                     {
                         const bool alive = (size_t)soldier.lockTarget < g_aiUnits.size()
                                         && g_aiUnits[(size_t)soldier.lockTarget].life == AI_LIFE_ALIVE;
-
                         const bool inRange = alive && angleTo((size_t)soldier.lockTarget, ang, dist);
                         if (inRange) keep = true;
                         else if (alive && g_aimRangeOldDbg) keep = true;
@@ -231,7 +227,6 @@ template <class C> static void UiInputPhase(C& c)
 
                     if (soldier.lockTarget >= 0)
                     {
-
                         if (soldier.lockHeldTime <= 0.0001f)
                             checkpointf("M226 LOCK acquired: target=%d weapon=\"%s\" "
                                         "range=%.1f onAngle=%.1f offAngle=%.1f",
@@ -254,7 +249,6 @@ template <class C> static void UiInputPhase(C& c)
                             {
                                 static const float kLockPullPerSec = 6.0f;
                                 const float k = fminf(1.0f, kLockPullPerSec * deltaSec);
-
                                 soldier.yaw += AngleDiff(soldier.yaw, wantYaw) * k;
                                 soldier.pitch += (wantPitch - soldier.pitch) * k;
                             }
@@ -265,13 +259,10 @@ template <class C> static void UiInputPhase(C& c)
             }
 
             {
-
                 static const float kAssistDegX = 6.0f;
                 static const float kAssistDegY = 8.0f;
                 static const float kAssistMinScale = 0.35f;
-
                 static const float kAssistMagnetPerSec = 0.45f;
-
                 static const float kAssistStickyFrac = 0.55f;
                 static const float kAssistMagnet475 = 1.6f;
                 const float assistZoom = (soldier.zoomFactor > 1.0f) ? soldier.zoomFactor : 1.0f;
@@ -291,7 +282,6 @@ template <class C> static void UiInputPhase(C& c)
                                              soldier.position.m_Y + 1.5f,
                                              soldier.position.m_Z);
                 float bestOffYaw = 1e9f, bestOffPitch = 1e9f, bestCombined = 1e9f;
-
                 float hudBestCombined = 1e9f;
                 g_hudTargetAI = -1;
                 static const float kHudTargetDeg = 12.0f;
@@ -300,10 +290,8 @@ template <class C> static void UiInputPhase(C& c)
                 {
                     const AIUnitState& au = g_aiUnits[i];
                     if (au.life != AI_LIFE_ALIVE) continue;
-
                     if (au.placedIndex >= placed.size()) continue;
                     if (placed[au.placedIndex].inVehicle) continue;
-
                     {
                         Vector3 htp = placed[au.placedIndex].position;
                         htp.m_Y += 1.0f;
@@ -327,7 +315,6 @@ template <class C> static void UiInputPhase(C& c)
                     tp.m_Y += 1.0f;
                     const float dx = tp.m_X - eyeA.m_X, dy = tp.m_Y - eyeA.m_Y, dz = tp.m_Z - eyeA.m_Z;
                     const float horiz = sqrtf(dx*dx + dz*dz);
-
                     const float assistRange = (lwPassive.lockOnRange > 0.001f)
                                             ? lwPassive.lockOnRange : 40.0f;
                     if (horiz > assistRange) continue;
@@ -336,7 +323,6 @@ template <class C> static void UiInputPhase(C& c)
                     const float offYaw = fabsf(AngleDiff(wantYaw, soldier.yaw)) * 180.0f / 3.14159265f;
                     const float offPitch = fabsf(wantPitch - soldier.pitch) * 180.0f / 3.14159265f;
                     if (offYaw > coneX || offPitch > coneY) continue;
-
                     {
                         const float dist3 = sqrtf(dx*dx + dy*dy + dz*dz);
                         if (dist3 > 0.001f)
@@ -400,7 +386,6 @@ template <class C> static void UiInputPhase(C& c)
                     const float yawBefore = soldier.yaw, pitchBefore = soldier.pitch;
                     soldier.yaw += AngleDiff(soldier.yaw, bestWantYaw) * kx;
                     soldier.pitch += (bestWantPitch - soldier.pitch) * ky;
-
                     if (bestIdx == s_stickyTarget && g_optStickyReticule)
                     {
                         const float dYaw = AngleDiff(s_stickyYaw, bestWantYaw);
@@ -411,7 +396,6 @@ template <class C> static void UiInputPhase(C& c)
                     }
                     s_stickyTarget = bestIdx; s_stickyYaw = bestWantYaw; s_stickyPitch = bestWantPitch;
                     g_assistNudgeDeg += (fabsf(AngleDiff(yawBefore, soldier.yaw)) + fabsf(soldier.pitch - pitchBefore)) * 57.29578f;
-
                     static uint64_t lastAssistLogUs = 0;
                     const uint64_t nowUs = sceKernelGetProcessTimeWide();
                     if (nowUs - lastAssistLogUs > 1000000ull)
@@ -444,9 +428,7 @@ template <class C> static void UiInputPhase(C& c)
             {
                 const float zMin = g_playerWeaponValid ? g_playerWeapon.zoomMin : 0.0f;
                 const bool canZoom = (zMin > 0.001f);
-
                 const bool zoomLockedOut = soldier.rolling || soldier.thrown;
-
                 const float zMaxW = g_playerWeaponValid ? g_playerWeapon.zoomMax : 0.0f;
                 if (soldier.zoomed && soldier.zoomWeapon != g_playerWeaponIndex) { soldier.zoomed = false; soldier.zoomAtMax = false; }
                 g_zoomPressEdge = zoomTouchNow && !zoomTouchWasDown && !uiOwnsInput;
@@ -464,7 +446,6 @@ template <class C> static void UiInputPhase(C& c)
 
                 if (soldier.zoomed && soldier.alertTimer < 0.5f)
                     soldier.alertTimer = 0.5f;
-
                 soldier.zoomFactor = soldier.zoomed ? (soldier.zoomAtMax ? zMaxW : zMin) : 1.0f;
             }
 
@@ -501,7 +482,6 @@ template <class C> static void UiInputPhase(C& c)
                     case UI_ACT_QUIT_YES:
                         if (g_gcBattle.active && !g_missionOver)
                         {
-
                             std::string other;
                             for (int t = 1; t <= 2 && (size_t)t < g_teams.size(); ++t)
                                 if (strcasecmp(g_teams[(size_t)t].name.c_str(), g_gcBattle.playerSide.c_str()) != 0) other = g_teams[(size_t)t].name;
@@ -528,12 +508,10 @@ template <class C> static void UiInputPhase(C& c)
 
                     case UI_ACT_PICK_FACTION:
                         {
-
                             static int s_side2 = -1;
                             if (s_side2 < 0) { s_side2 = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t nb = fread(b, 1, sizeof(b) - 1, f); b[nb] = 0; fclose(f); if (strstr(b, "side2")) s_side2 = 1; } }
                             if (s_side2 == 1) g_uiPendingRow = 1;
                         }
-
                         if (g_uiPendingRow == 2)
                         {
                             int n1 = 0, n2 = 0;
@@ -557,15 +535,12 @@ template <class C> static void UiInputPhase(C& c)
                         break;
 
                     case UI_ACT_PICK_UNIT:
-
                         g_ccPrevClass = g_playerLoadoutClass;
                         g_ccSavePos = soldier.position; g_ccSaveYaw = soldier.yaw;
                         g_ccSaveHpFrac = (PlayerMaxHealthFor(soldier.isDroideka) > 0.0f) ? soldier.health / PlayerMaxHealthFor(soldier.isDroideka) : 1.0f;
-
                         if (g_uiPendingRow >= 0 && (size_t)g_uiPendingRow < g_uiUnitRoster.size())
                         {
                             g_uiChosenUnitClass = g_uiPendingRow;
-
                             const std::string forcedCls = AutotestForcedPlayerClass();
                             const std::string cls = forcedCls.empty() ? g_uiUnitRoster[(size_t)g_uiPendingRow] : forcedCls;
 
@@ -579,7 +554,6 @@ template <class C> static void UiInputPhase(C& c)
                                 && (size_t)wit2->second < g_weaponTable.size())
                             {
                                 const WeaponStats& ws = g_weaponTable[(size_t)wit2->second];
-
                                 g_weaponModelIndex = ws.modelIsIconOnly ? (size_t)-1 : ws.modelIndex;
                                 g_playerWeapon = ws;
                                 g_playerWeaponValid = true;
@@ -592,7 +566,6 @@ template <class C> static void UiInputPhase(C& c)
                                     cls.c_str(), (unsigned)soldierModelIndex, ws.name.c_str());
                             }
                         }
-
                         {
                             int cpIdx = g_uiChosenPost;
                             if (!UiPostRowFriendly(cpIdx, soldier.team))
@@ -604,11 +577,9 @@ template <class C> static void UiInputPhase(C& c)
                             const int walkerPost = UiPostWalker(cpIdx);
                             if (walkerPost >= 0 || (cpIdx >= 0 && (size_t)cpIdx < g_commandPosts.size()))
                             {
-
                                 float spawnYaw = 0.0f;
                                 if (walkerPost >= 0)
                                 {
-
                                     const VehicleState& wv = g_vehicles[(size_t)walkerPost];
                                     soldier.position = VehiclePostSpawnPoint(wv, g_vehicleClassDefs[wv.cls], placed,
                                                                              g_spawnSlotCounter++, spawnYaw);
@@ -617,7 +588,6 @@ template <class C> static void UiInputPhase(C& c)
                                 soldier.position = ChooseRealSpawnPosition(
                                     g_commandPosts[(size_t)cpIdx], g_spawnSlotCounter++, &spawnYaw);
                                 soldier.yaw = spawnYaw;
-
                                 const float rawNodeY = soldier.position.m_Y;
                                 float gy; Vector3 gn;
                                 const bool gotGround = GetCombinedGroundHeightAt(terrainData, uniqueModels, placed,
@@ -633,7 +603,6 @@ template <class C> static void UiInputPhase(C& c)
                                     gotGround ? "OK" : "FAILED", gotGround ? gy : 0.0f, soldier.position.m_Y);
                                 if (g_laatSpawnDbg && walkerPost >= 0)
                                 {
-
                                     const VehicleState& lw = g_vehicles[(size_t)walkerPost];
                                     checkpointf("LAATSPAWN player SPAWNED on vehicle #%d \"%s\" at (%.2f,%.2f,%.2f) floor %s "
                                                 "(hull %s at (%.1f,%.1f,%.1f))",
@@ -651,7 +620,6 @@ template <class C> static void UiInputPhase(C& c)
                         {
                             const std::string* hc = HeroClassForTeam(soldier.team);
                             const bool asHero = g_playerIsHero && hc != nullptr && g_playerLoadoutClass == *hc;
-
                             auto hlit = g_unitClassLoadout.find(g_playerLoadoutClass);
                             const bool pickedHero = hlit != g_unitClassLoadout.end()
                                 && (!hlit->second.heroSpawnCue.empty() || g_playerLoadoutClass.find("_hero_") != std::string::npos);
@@ -659,7 +627,6 @@ template <class C> static void UiInputPhase(C& c)
                             g_playerHeroEnergyBar = g_playerHeroEnergyRestore = g_playerHeroEnergyRestoreIdle = 0.0f;
                             g_playerHeroEnergyDrainSprint = g_playerHeroEnergyMinSprint = 0.0f;
                             g_playerHeroMaxSpeed = g_playerHeroMaxStrafe = g_playerHeroMaxTurn = g_playerHeroJumpHeight = 0.0f;
-
                             if (hlit != g_unitClassLoadout.end()) PlayerBuildControlSpeed(hlit->second, hlit->first);
                             else g_playerControlSpeed.clear();
                             if (asHero || pickedHero)
@@ -680,7 +647,6 @@ template <class C> static void UiInputPhase(C& c)
                                     g_playerHeroJumpHeight = lo.classJumpHeight > 0.0f ? lo.classJumpHeight : 3.5f;
                                 }
                                 soldier.energy = PlayerEnergyBarFor(soldier.isDroideka);
-
                                 if (lit != g_unitClassLoadout.end() && !lit->second.heroSpawnCue.empty())
                                     RequestVoiceOver(lit->second.heroSpawnCue);
                                 checkpointf("HEROES the player spawned as \"%s\" (%.0f HP, %.0f energy, restore %.0f/%.0f, speed %.1f/%.1f turn %.1f jump %.1f)", g_playerLoadoutClass.c_str(), g_playerHeroMaxHealth,
@@ -692,9 +658,14 @@ template <class C> static void UiInputPhase(C& c)
                                 g_playerIsHero = false; g_heroTeam[soldier.team].sinceDeath = 0.0f;
                                 checkpointf("HEROES the player spawned as \"%s\" instead - the hero is given up", g_playerLoadoutClass.c_str());
                             }
+                            if (!asHero && !pickedHero && soldier.team >= 1 && soldier.team < 8)
+                            {
+                                if (g_playerHeroOwned[soldier.team])
+                                    checkpointf("HEROES the player spawned as \"%s\" - the owned hero is given up", g_playerLoadoutClass.c_str());
+                                g_playerHeroOwned[soldier.team] = false;
+                            }
                             g_heroSwapHidden = false;
                         }
-
                         soldier.health = PlayerMaxHealthFor(soldier.isDroideka) * ((g_changeClassInPlace && !g_playerIsHero) ? fminf(1.0f, fmaxf(0.0f, g_ccSaveHpFrac)) : GcSpawnHealthScale(soldier.team));
                         LogPlayerMaxHealth("spawn", g_playerLoadoutClass, soldier.isDroideka);
                         g_playerChatterStreak = 0; g_playerChatterTarget = -1;
@@ -779,20 +750,16 @@ int main(int argc, char *argv[])
         FILE* sf = fopen("ux0:data/swbf2/seed.txt", "r");
         if (sf) { unsigned seed = 0; if (fscanf(sf, "%u", &seed) == 1) srand(seed * 7919u + 1u); fclose(sf); }
     }
-
     if (FileExists("ux0:data/swbf2/netlog.txt") || FileExists("ux0:data/swbf2/autotest.txt")) InitNetLog();
 
     remove("ux0:data/swbf2/swbf2render.prev.log");
     rename(LOG_PATH, "ux0:data/swbf2/swbf2render.prev.log");
     g_log = fopen(LOG_PATH, "w");
     logf("swbf2render diagnostic log\n");
-
     logf("BUILD: milestone %d compiled %s %s\n", SWBF2_BUILD_MILESTONE, __DATE__, __TIME__);
     LoadConsoleOverlay();
     logMemory("startup, before Level::FromFile");
-
     logMallinfo("cold start, before any .lvl load");
-
     LibSWBF2::Logging::Logger::SetLogfileLevel(LibSWBF2::ELogType::Error);
     g_loadStartTime = sceKernelGetProcessTimeWide();
     logLoadTiming("load sequence started");
@@ -810,33 +777,37 @@ int main(int argc, char *argv[])
         if (autotest.find("pcai") != std::string::npos) AiRulesMode() = AI_RULES_PC;
         g_heroAiDiag = autotest.find("heroai") != std::string::npos;
         g_bargeDiag = autotest.find("barge") != std::string::npos;
-        g_animProbe = autotest.find("animprobe") != std::string::npos;
-
+        g_rdMenuDbg = autotest.find("rdmenu") != std::string::npos;
+        g_menuTextDbg = autotest.find("menutext") != std::string::npos;
+        g_uiSndDbg = autotest.find("menusnd") != std::string::npos;
+        g_menuSndOld = autotest.find("menusndold") != std::string::npos;
+        g_menuTextOldDbg = autotest.find("menutextold") != std::string::npos;
+        g_uiBlkWhiteDbg = autotest.find("blkwhite") != std::string::npos;
+        g_shellNoMovieDbg = autotest.find("nomovie") != std::string::npos;
+        g_uiBlkPushOldDbg = autotest.find("blkpushold") != std::string::npos;
+        g_playerGunDbg = autotest.find("playergun") != std::string::npos;
+        g_noPlayerWeaponDbg = autotest.find("noweapon") != std::string::npos;
         g_spawnCountOld = autotest.find("spawncountold") != std::string::npos;
-
+        g_vehSpawnOld = autotest.find("vehspawnold") != std::string::npos;
+        g_vehSpawnDbg = autotest.find("vehspawn") != std::string::npos;
         g_laatSpawnDbg = autotest.find("laatspawn") != std::string::npos;
         g_laatSpawnOldDbg = autotest.find("laatspawnold") != std::string::npos;
-
         g_campMusicOldDbg = autotest.find("musicold") != std::string::npos;
         g_musicPickOldDbg = autotest.find("musicpickold") != std::string::npos;
         g_spaMusicOldDbg = autotest.find("spamusicold") != std::string::npos;
         g_musicLvlOldDbg = autotest.find("musiclvlold") != std::string::npos;
-
         g_soundClipDedupeOldDbg = autotest.find("clipsold") != std::string::npos;
-
         g_seatKeyOldDbg = autotest.find("seatkeyold") != std::string::npos;
+        g_seatPauseOldDbg = autotest.find("seatpauseold") != std::string::npos;
         g_seatEyeOldDbg = autotest.find("seateyeold") != std::string::npos;
         g_laatSeatsDbg = autotest.find("laatseats") != std::string::npos;
-
         g_laatBallDbg = autotest.find("ball_rig") != std::string::npos;
         g_laatBallOldDbg = autotest.find("ball_sink_old") != std::string::npos;
         g_laatBallPitchOldDbg = autotest.find("ball_axis_old") != std::string::npos;
-
         g_ballGunnerDbg = autotest.find("ballgunner") != std::string::npos;
-
         const bool heroOnToken = autotest.find("heroeson") != std::string::npos;
         g_heroAssaultAlways = autotest.find("heroalways") != std::string::npos;
-
+        g_heroProofDbg = autotest.find("heroproof") != std::string::npos;
         g_heroFfOldDbg = autotest.find("heroffold") != std::string::npos;
         g_heroFfDbg = autotest.find("heroffdbg") != std::string::npos;
         g_heatDebug = autotest.find("heatdbg") != std::string::npos;
@@ -862,11 +833,17 @@ int main(int argc, char *argv[])
             g_pilotExposeOldDbg = autotest.find("pilotexposeold") != std::string::npos;
             g_vehDisableOld = autotest.find("vehdisableold") != std::string::npos;
             g_flyBailOldDbg = autotest.find("flybailold") != std::string::npos;
+            g_bailAlwaysOldDbg = autotest.find("bailprobold") != std::string::npos;
+            g_aiOpenRadOldDbg = autotest.find("openradold") != std::string::npos;
+            g_aidiffDbg = autotest.find("aidiff") != std::string::npos;
             g_landExitOldDbg = autotest.find("landexitold") != std::string::npos;
             g_flyCrashOldDbg = autotest.find("flycrashold") != std::string::npos;
             g_seatInitOldDbg = autotest.find("seatinitold") != std::string::npos;
             g_walkTurnOldDbg = autotest.find("walkturnold") != std::string::npos;
             g_vehLegOldDbg = autotest.find("vehlegold") != std::string::npos;
+            g_vehHoldOldDbg = autotest.find("vehholdold") != std::string::npos;
+            g_vehPostOldDbg = autotest.find("vehpostold") != std::string::npos;
+            g_vehPostDbg = autotest.find("vehpost") != std::string::npos;
             g_hoverLegDbg = autotest.find("hoverleg") != std::string::npos;
             g_hoverRetailRadDbg = autotest.find("hoverrad") != std::string::npos;
             g_pinPlayer = autotest.find("pinplayer") != std::string::npos;
@@ -877,7 +854,6 @@ int main(int argc, char *argv[])
             }
         }
         {
-
             const size_t sp = autotest.find("padsel=");
             if (sp != std::string::npos)
             {
@@ -894,19 +870,34 @@ int main(int argc, char *argv[])
             }
             g_freeCamBoot = autotest.find("freecamon") != std::string::npos;
         }
+        BootHandoffGate();
+        const bool shellThisBoot = !FileExists(SHELL_LAUNCH_PATH) && (shellTest || (autotest.empty() && !FileExists("ux0:data/swbf2/mission.txt")));
+        g_vglSplashShow = shellThisBoot || autotest.find("vglsplashold") != std::string::npos;
+        checkpointf("VGLLOGO: vitaGL boot splash %s (shell this boot %d, launch.txt %d, mission.txt %d, autotest \"%s\")",
+                    g_vglSplashShow ? "shown" : "skipped (a mission process is not a boot)",
+                    (int)shellThisBoot, (int)FileExists(SHELL_LAUNCH_PATH), (int)FileExists("ux0:data/swbf2/mission.txt"), autotest.c_str());
         InitGraphicsOnce();
         if (heroOnToken) g_heroesEnabled = true;
         logLoadTiming("M532 InitGraphicsOnce");
         MissingDataScreenIfNeeded(autotest.find("nodata") != std::string::npos);
-        if (!FileExists(SHELL_LAUNCH_PATH) && (shellTest || (autotest.empty() && !FileExists("ux0:data/swbf2/mission.txt"))))
+        if (shellThisBoot)
         {
             LoadScreenBegin("shell", "shell", "");
             if (RunShell(shellTest ? autotest : std::string()) != SHELL_LAUNCH_IN_PROCESS) return 0;
         }
     }
-
     ChooseMission();
     logLoadTiming("M532 ChooseMission");
+    {
+        const RestartLaunchContext rc = TakeRestartLaunchContext();
+        if (rc.present)
+        {
+            g_restartedRun = true;
+            if (rc.rules >= 0 && rc.rules < 4) g_shellGameRules = rc.rules;
+            g_fromShell = rc.fromShell != 0;
+            checkpointf("RESTARTRELOAD: this run was started by a restart (rules %d, from shell %d)", g_shellGameRules, (int)g_fromShell);
+        }
+    }
     LoadScreenBegin(g_map.mission, g_map.code, g_map.mode);
     logLoadTiming("M532 LoadScreenBegin");
     RunMissionScriptInit();
@@ -925,7 +916,6 @@ int main(int argc, char *argv[])
     Level* lvl = nullptr;
     try
     {
-
         List<String> subs;
         for (const std::string& n : g_map.worldSubs) subs.Add(String(n.c_str()));
         lvl = TimedLevelFromFile(String(g_map.worldLvl.c_str()), subs.Size() > 0 ? &subs : nullptr);
@@ -939,7 +929,6 @@ int main(int argc, char *argv[])
         FailForever("Level::FromFile returned null");
     }
     logLoadTiming("map lvl loaded");
-
     if (g_map.code.rfind("spa", 0) == 0)
         for (const char* n : { "rep_icon_ass", "cis_icon_ass", "imp_icon_ass", "all_icon_ass",
                                "rep_icon_ass_shield", "cis_icon_ass_shield", "imp_icon_ass_shield", "all_icon_ass_shield",
@@ -963,7 +952,6 @@ int main(int argc, char *argv[])
         logf("M479 world \"%s\": %u instance(s), %u region(s)%s\n", allWorlds[w].GetName().Buffer(), (unsigned)wi.Size(),
              (unsigned)allWorlds[w].GetRegions().Size(), &allWorlds[w] == world ? " (terrain)" : "");
     }
-
     g_scriptRegions.clear(); g_scriptRegionsByName.clear(); g_rainShadows.clear();
     for (size_t w = 0; w < allWorlds.Size(); ++w)
     {
@@ -979,7 +967,6 @@ int main(int argc, char *argv[])
             std::string lower = r.name;
             for (char& c : lower) c = (char)tolower((unsigned char)c);
             {
-
                 std::string wn = allWorlds[w].GetName().Buffer(); for (char& c : wn) c = (char)tolower((unsigned char)c);
                 if (lower.compare(0, 10, "rainshadow") == 0 || wn.find("rainshadow") != std::string::npos)
                     g_rainShadows.push_back(RainShadow{ r.pos, r.rot, r.size, r.type.find("cylinder") != std::string::npos });
@@ -1002,6 +989,7 @@ int main(int argc, char *argv[])
     g_worldFx.clear();
     g_fxLive.clear(); g_stageFxLive = 0;
     g_damageStages.clear();
+    g_pendingFxGeom.clear(); g_fxGeomLinks.clear();
     g_godray.insts.clear();
     CtfFlagsReset();
     std::vector<PlacedInstance> placed;
@@ -1029,7 +1017,6 @@ int main(int argc, char *argv[])
                 g_scriptEntities.push_back(sei);
             }
         }
-
         if (ClassLabelOf(lvl, className.c_str()) == "flag")
         {
             CtfRegisterFlagInstance(inst, className, lvl, uniqueModels, modelNameToIndex, placed);
@@ -1072,7 +1059,6 @@ int main(int argc, char *argv[])
             std::string geomName = className;
             if (m == nullptr)
             {
-
                 const std::string label = ClassLabelOf(lvl, className.c_str());
                 std::string g;
                 if ((label == "prop" || label == "building" || label == "destructablebuilding" || label == "animatedprop" || label == "animatedbuilding")
@@ -1141,7 +1127,6 @@ int main(int argc, char *argv[])
             { pi.soldierPassable = true; logf("MAPPOL: \"%s\" (%s) SoldierCollision \"%s\" - soldiers pass\n", pi.instName.c_str(), className.c_str(), sc.c_str()); }
         }
         {
-
             String tv;
             if (inst.GetProperty(String("Team"), tv) && tv.Length() > 0) g_instAuthoredTeam[(int)placed.size()] = atoi(tv.Buffer());
         }
@@ -1160,11 +1145,11 @@ int main(int argc, char *argv[])
         ModelData md;
         BuildModelData(*m, md, nullptr, 0, 0,  false);
         if (md.segments.empty()) continue;
-
         md.collisionCircles.clear(); md.collisionSegments.clear(); md.floorTris.clear(); md.solidTris.clear(); md.solidBoxes.clear();
         md.segmentGrid = ModelCellGrid(); md.floorGrid = ModelCellGrid(); md.solidGrid = ModelCellGrid(); md.collValid = false;
         PlacedInstance gp; gp.position = g.pos; gp.rotation = g.rot; gp.instName = g.owner + "#fxgeom"; gp.team = -1;
         gp.modelIndex = uniqueModels.size(); uniqueModels.push_back(md);
+        RegisterFxGeomLink(placed.size(), gp.modelIndex, g.ownerPlaced);
         placed.push_back(gp);
         logf("DAMAGEFX geometry \"%s\" placed for \"%s\" at (%.1f,%.1f,%.1f), %u segment(s), no collision\n", g.model.c_str(), g.owner.c_str(),
              g.pos.m_X, g.pos.m_Y, g.pos.m_Z, (unsigned)uniqueModels.back().segments.size());
@@ -1199,10 +1184,8 @@ int main(int argc, char *argv[])
     std::vector<ModelData> skyModels;
     std::vector<SkyDomeModelDef> skyDefs;
     {
-
         std::vector<SkyDomeModelDef> defs = LoadSkyDomeInfo(lvl);
         LoadSkyStars(lvl->GetConfigs(EConfigType::Skydome));
-
         const bool spaceSkyNew = !SpaceSkyOldToken();
         Level* skyLvl = (spaceSkyNew && defs.empty()) ? LoadMissionSkyLevel(defs) : nullptr;
         LoadSkySceneInfo(lvl);
@@ -1221,7 +1204,6 @@ int main(int argc, char *argv[])
         {
             const char* name = def.geometry.c_str();
             const Model* m = lvl->GetModel(String(name));
-
             const Level* modelLvl = lvl;
             if (m == nullptr && skyLvl != nullptr) { m = skyLvl->GetModel(String(name)); if (m != nullptr) modelLvl = skyLvl; }
             if (m == nullptr)
@@ -1242,7 +1224,6 @@ int main(int argc, char *argv[])
 
             for (SegmentData& s : md.segments)
             {
-
                 if (!s.transparent && !s.hardedged && !s.texName.empty())
                 {
                     GrabLvlTexture(modelLvl, s.texName.c_str());
@@ -1251,7 +1232,6 @@ int main(int argc, char *argv[])
                     {
                         double sa = 0.0; const size_t n = it->second.px.size() / 4;
                         for (size_t i = 0; i < n; ++i) sa += it->second.px[i * 4 + 3];
-
                         s.skyCover = (sa / (double)(n ? n : 1)) < 16.0;
                         logf("FARSCENE sky \"%s\" seg tex %s mean alpha %.0f glow %d -> %s\n", name, s.texName.c_str(), sa / (double)(n ? n : 1),
                              (int)s.glow, s.skyCover ? "covers its footprint" : "texel alpha");
@@ -1274,7 +1254,6 @@ int main(int argc, char *argv[])
             skyDefs.push_back(def);
         }
         logf("sky: %u of %u dome model(s) resolved\n", (unsigned)skyModels.size(), (unsigned)defs.size());
-
         BuildSkyStars();
         if (g_skyStars.read)
             logf("SPACESKY Stars: NumStars %d seed %u bright %.0f%% alphaMin %.0f/255 saturation %.2f twinkle %.2f @ %.2f Hz color %d,%d,%d,%d bottom %d (drawn by DrawSkyStars)\n",
@@ -1282,7 +1261,6 @@ int main(int argc, char *argv[])
                  g_skyStars.twinkleFactor, g_skyStars.twinkleHz,
                  (int)(g_skyStars.color[0] * 255.0f), (int)(g_skyStars.color[1] * 255.0f), (int)(g_skyStars.color[2] * 255.0f), (int)(g_skyStars.color[3] * 255.0f),
                  (int)g_skyStars.bottom);
-
         for (SkyObjectDef& so : g_skyObjectDefs)
         {
             if (!spaceSkyNew || so.modelIndex != (size_t)-1) continue;
@@ -1364,7 +1342,6 @@ int main(int argc, char *argv[])
     const Terrain* terr = lvl->GetTerrain(world->GetTerrainName());
     if (terr != nullptr)
     {
-
         uint32_t rawTVCount = 0; Vector3* rawTVerts = nullptr;
         terr->GetVertexBuffer(rawTVCount, rawTVerts);
         if (rawTVerts != nullptr && rawTVCount > 0)
@@ -1392,12 +1369,10 @@ int main(int argc, char *argv[])
             memcpy(terrainData.indices, rawTIndices, sizeof(uint32_t) * rawTICount);
         }
         terrainData.valid = gotIdx && terrainData.verts != nullptr && terrainData.iCount > 0;
-
         logLoadTiming("M393 terrain buffers fetched from LibSWBF2");
 
         if (terrainData.valid)
         {
-
             auto triCells = [&](uint32_t i, int32_t& cx0, int32_t& cx1, int32_t& cz0, int32_t& cz1) {
                 const Vector3& ta = terrainData.verts[terrainData.indices[i]];
                 const Vector3& tb = terrainData.verts[terrainData.indices[i + 1]];
@@ -1459,7 +1434,6 @@ int main(int argc, char *argv[])
                         terrainData.bakedColors[i * 4 + 2] = cols[i].m_Blue; terrainData.bakedColors[i * 4 + 3] = 255;
                     }
                     checkpointf("M457 terrain baked lighting: %u vertex colours", cc);
-
                     double sum = 0; uint32_t n = 0;
                     for (uint32_t i = 0; i < cc; ++i)
                     {
@@ -1468,7 +1442,6 @@ int main(int argc, char *argv[])
                     }
                     if (n > 0) { g_shadowFactor = (float)(sum / n / 255.0); g_shadowFactorFromBake = true; }
                     checkpointf("M459 shadow darkening from the bake: %.3f (%u baked-dark vertices)", g_shadowFactor, n);
-
                     g_terrainBakePs2Grid = false;
                     {
                         std::string cp = std::string("ux0:data/swbf2/ps2_terrain/") + g_map.code + ".colr";
@@ -1495,7 +1468,6 @@ int main(int argc, char *argv[])
                                     int ix = (int)lroundf((x + 0.5f * gn * ggu) / ggu), iz = (int)lroundf((z + (0.5f * gn - 1.0f) * ggu) / ggu);
                                     ix = ix < 0 ? 0 : ix >= (int)gn ? (int)gn - 1 : ix; iz = iz < 0 ? 0 : iz >= (int)gn ? (int)gn - 1 : iz;
                                     return grid[(size_t)iz * gn + (size_t)ix]; };
-
                                 double corr[2] = { 0, 0 };
                                 for (int m = 0; m < 2; ++m)
                                 {
@@ -1530,7 +1502,6 @@ int main(int argc, char *argv[])
                             }
                         }
                     }
-
                 }
                 else checkpointf("M457 terrain baked lighting MISSING (colours %u, verts %u) - terrain draws unshaded", cc, terrainData.vCount);
             }
@@ -1540,7 +1511,6 @@ int main(int argc, char *argv[])
             const Texture* layerTex = (layers.Size() > 0) ? lvl->GetTexture(layers[0]) : nullptr;
             if (layerTex != nullptr)
             {
-
                 const uint8_t* rawTPixels = nullptr;
                 if (layerTex->GetImageData(ETextureFormat::R8_G8_B8_A8, 0, terrainData.tw, terrainData.th, rawTPixels) && rawTPixels != nullptr)
                 {
@@ -1561,7 +1531,6 @@ int main(int argc, char *argv[])
 
             if (blendData != nullptr && bDim > 0 && bNumLayers > 0 && layers.Size() >= bNumLayers)
             {
-
                 std::vector<int> slotToUnique(bNumLayers, -1);
                 std::vector<std::string> uniqueNames;
                 for (uint32_t slot = 0; slot < bNumLayers; ++slot)
@@ -1585,7 +1554,6 @@ int main(int argc, char *argv[])
                     }
                     slotToUnique[slot] = uniqueIdx;
                 }
-
                 {
                     TerrainTexInfo ti;
                     if (LoadTerrainTexInfo(g_map.worldLvl, ti))
@@ -1600,7 +1568,6 @@ int main(int argc, char *argv[])
                                         ti.dtlx.c_str(), ti.gu, terrainData.detailScale);
                         }
                         else logf("TERRDTLX %s: no DTLX chunk\n", g_map.code.c_str());
-
                         g_texDumpNames.assign(uniqueNames.begin(), uniqueNames.end());
                         if (!terrainData.detailName.empty()) g_texDumpNames.push_back(terrainData.detailName);
                         for (size_t u = 0; u < uniqueNames.size(); ++u)
@@ -1623,7 +1590,6 @@ int main(int argc, char *argv[])
                             terrainData.layerOffV[u] = (0.5f * (float)ti.grid - 1.0f) * ti.gu / sc;
                             terrainData.layerAxis[u] = ax;
                             terrainData.layerUVValid[u] = true;
-
                             terrainData.uvOriginU = 0.5f * (float)ti.grid * ti.gu;
                             terrainData.uvOriginV = (0.5f * (float)ti.grid - 1.0f) * ti.gu;
                             terrainData.layerInv[u] = 1.0f / sc;
@@ -1643,12 +1609,10 @@ int main(int argc, char *argv[])
                 logf("terrain blend: %u raw layer slot(s) -> %d unique texture(s):\n", bNumLayers, terrainData.numBlendLayers);
                 for (size_t u = 0; u < uniqueNames.size(); ++u)
                 {
-
                     logf("  [%u] \"%s\"\n", (unsigned)u, uniqueNames[u].c_str());
                     const Texture* utex = lvl->GetTexture(String(uniqueNames[u].c_str()));
                     if (utex != nullptr)
                     {
-
                         const uint8_t* rawLPixels = nullptr;
                         if (utex->GetImageData(ETextureFormat::R8_G8_B8_A8, 0,
                             terrainData.layerTw[u], terrainData.layerTh[u], rawLPixels) && rawLPixels != nullptr)
@@ -1674,7 +1638,6 @@ int main(int argc, char *argv[])
 
                 logLoadTiming("M392 terrain layer textures");
                 terrainData.blendWeights.resize((size_t)terrainData.vCount * TerrainData::MAX_BLEND_LAYERS, 0.0f);
-
                 uint32_t noCoverageCount = 0;
                 float sumMin = 1e9f, sumMax = -1e9f, sumTotal = 0.0f;
                 for (uint32_t i = 0; i < terrainData.vCount; ++i)
@@ -1714,7 +1677,6 @@ int main(int argc, char *argv[])
                 logf("terrain blend diag: raw weight sum min=%.3f max=%.3f avg=%.3f, %u vertex/vertices (%.1f%%) had NO coverage (fell back to layer0=1.0)\n",
                     sumMin, sumMax, sumTotal / (float)terrainData.vCount,
                     (unsigned)noCoverageCount, 100.0f * (float)noCoverageCount / (float)terrainData.vCount);
-
                 {
                     uint32_t hist[TerrainData::MAX_BLEND_LAYERS + 1] = {0};
                     uint32_t perLayer[TerrainData::MAX_BLEND_LAYERS] = {0};
@@ -1746,7 +1708,6 @@ int main(int argc, char *argv[])
 
         if (terrainData.valid && g_lowRes.loaded)
         {
-
             std::vector<float> dSame, dMirror; uint32_t hint = 0; Vector3 n;
             for (size_t k = 0; k < g_lowRes.vtx.size(); k += 5 * 37)
             {
@@ -1763,23 +1724,25 @@ int main(int argc, char *argv[])
     {
         logf("no terrain resolved for this world\n");
     }
-
     LoadWorldLighting(lvl);
     LoadEffectDefs(lvl, "the map lvl", nullptr);
     LoadWorldPostFx(lvl);
     {
-
         const Terrain* wt = (world != nullptr && world->GetTerrainName().Length() > 0) ? lvl->GetTerrain(world->GetTerrainName()) : nullptr;
+        if (wt == nullptr && lvl->GetTerrains().Size() > 0) wt = &lvl->GetTerrains()[0];
         uint32_t grid = 0; float ext = 0.0f; const List<float>* hs = nullptr; const List<uint8_t>* wm = nullptr;
-        if (wt != nullptr && terrainData.vCount > 0 && wt->GetWater(grid, ext, hs, wm) && grid > 0 && ext > 0.0f && wm->Size() >= (size_t)grid * grid / 2)
+        float infoCell = 0.0f; uint32_t info5 = 1;
+        bool haveWater = wt != nullptr && wt->GetWater(grid, ext, hs, wm);
+        if (haveWater) wt->GetWaterInfo(infoCell, info5);
+        else haveWater = lvl->GetLevelWater(grid, ext, hs, wm, infoCell, info5);
+        if (haveWater && grid > 0 && ext > 0.0f && wm->Size() >= (size_t)grid * grid / 2)
         {
             WaterFx& w = g_water; w.height = (*hs)[0];
             const float cell = 2.0f * ext / (float)grid, x0 = -ext, z0 = -ext;
-            float infoCell = cell; uint32_t info5 = 1; wt->GetWaterInfo(infoCell, info5);
+            if (infoCell <= 0.0f) infoCell = cell;
             if (info5 == 0) info5 = 1;
             w.info5 = (float)info5;
             for (int a = 0; a < 2; ++a) w.uvPerM[a] = w.tile[a] * (float)info5 / fmaxf(cell, 0.01f);
-
             const int div = std::max(1, std::min(16, (int)(w.patchDiv * (float)info5 + 0.5f)));
             const float sub = cell / (float)div;
             auto lut = [&](int gx, int gz) {
@@ -1819,7 +1782,6 @@ int main(int argc, char *argv[])
 
     RunMissionScriptPostLoad();
     logLoadTiming("mission scripts complete (mission.lvl)");
-
     ResolveSpaceCriticalSystemDeath(lvl, uniqueModels);
     CollectSpaceDestructibleProps(lvl);
 
@@ -1833,13 +1795,13 @@ int main(int argc, char *argv[])
     BuildSpawnPathsFromLevel(lvl);
     BuildBattlefieldBoundaryFromLevel(lvl);
     BuildNavGraphFromLevel(lvl);
+    NavApplyTokens();
 
     if (g_map.mode == "c" || g_gameRules == 2) CtfCacheFlagClasses(lvl, uniqueModels, modelNameToIndex);
     ReleaseLevel(lvl);
     logMemory("after destroying lvl (geo1.lvl) - freed BEFORE opening rep.lvl/cis.lvl/geo.lvl, not after");
 
     size_t soldierModelIndex = MODEL_LOAD_FAILED;
-
     logMallinfo("right before SpawnRealVehiclesAndUnits (rep.lvl/cis.lvl/ingame.lvl/tur.lvl)");
     SpawnRealVehiclesAndUnits(vehicleReqs, commandPosts, turretReqs, uniqueModels, placed, soldierModelIndex, terrainData);
     logMallinfo("right after SpawnRealVehiclesAndUnits");
@@ -1852,10 +1814,16 @@ int main(int argc, char *argv[])
             AIUnitState nu;
             nu.placedIndex = i;
             nu.terrainHint = 0;
+            { uint32_t s = (uint32_t)i * 2654435761u; s ^= s >> 13; s *= 0x5bd1e995u; s ^= s >> 15; nu.ctrlSeed = (int)(s % 101u); }
             g_aiUnits.push_back(nu);
         }
     }
     logf("main: MILESTONE 63 - %u real AI-movable unit(s) registered\n", (unsigned)g_aiUnits.size());
+    {
+        uint32_t ok = 0; for (const AIUnitState& a : g_aiUnits) if ((a.ctrlSeed & 3) == 0) ++ok;
+        logf("AIDIFF controller seeds: %u of %u AI controllers have (seed & 3) == 0 (the low-health bail-out gate)\n",
+             (unsigned)ok, (unsigned)g_aiUnits.size());
+    }
 
     ResolveCommandPostClassTimings();
     logLoadTiming("M382 ResolveCommandPostClassTimings done");
@@ -1883,11 +1851,9 @@ int main(int argc, char *argv[])
         if (au.placedIndex < placed.size())
         {
             const PlacedInstance& ap = placed[au.placedIndex];
-
             const bool isHeroCls = ap.unitClass.find("_hero_") != std::string::npos
                 || std::any_of(g_teams.begin(), g_teams.end(),
                                [&](const TeamInfo& ti) { return ti.heroClass == ap.unitClass; });
-
             const bool huntHp = g_map.mode == "hunt" && !hpOld && !HuntHpOldToken();
             if (ap.team >= 1 && (!IsCapturingTeam(ap.team) || (isHeroCls && !hpOld) || huntHp))
             {
@@ -1901,20 +1867,17 @@ int main(int argc, char *argv[])
         au.health = au.maxHealth;
         au.homeTeam = (au.placedIndex < placed.size()) ? placed[au.placedIndex].team : -1;
     }
-
     {
         std::map<int, int> perCp;
         for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
         {
             AIUnitState& au = g_aiUnits[ui];
-
             const bool huntTeam = g_map.mode == "hunt" && au.homeTeam >= 1 && IsCapturingTeam(au.homeTeam) && TeamDeathmatchOnly(au.homeTeam);
             if (au.placedIndex >= placed.size() || au.homeTeam < 1 || (IsCapturingTeam(au.homeTeam) && !huntTeam)) continue;
             PlacedInstance& lp = placed[au.placedIndex];
             auto lit = g_unitClassLoadout.find(lp.unitClass);
             if (lit != g_unitClassLoadout.end())
             {
-
                 au.flyer = lit->second.hasJet && lit->second.jetPush > 0.0f;
             }
             au.flyAlt = 5.0f + (float)(ui % 5);
@@ -1944,7 +1907,6 @@ int main(int argc, char *argv[])
         }
         logf("  M509: %u AI wait at the retail spawn gate (cap %d alive per team%s)\n", nWait, g_aiAliveCap, g_uberMode ? ", uber: off" : "");
     }
-
     if (!CampDormantOldToken())
     {
         unsigned nDormant = 0, nBarred = 0;
@@ -1970,7 +1932,6 @@ int main(int argc, char *argv[])
     LoadAnimatedSoldierModel(uniqueModels, soldierModelIndex);
     logLoadTiming("PROBE LoadAnimatedSoldierModel done (re-opens rep.lvl + cis.lvl)");
     ActivateAIUnitWalkAnimation(uniqueModels, placed, soldierModelIndex);
-
     g_bazookaBodyModels.clear();
     for (const auto& cb : g_classBodyModel)
     {
@@ -1987,18 +1948,18 @@ int main(int argc, char *argv[])
     logMallinfo("M480 after BuildAIPoseVariants");
     for (AIUnitState& au : g_aiUnits)
         if (au.placedIndex < placed.size()) au.baseModelIndex = placed[au.placedIndex].modelIndex;
-
     BuildPerUnitAnimModels(uniqueModels, placed);
     logMallinfo("M480 after BuildPerUnitAnimModels");
     BuildPlayerDroidekaBody(uniqueModels, placed);
     logMallinfo("M480 after BuildPlayerDroidekaBody");
     logLoadTiming("PROBE ActivateAIUnitWalkAnimation done");
     InitCommandPostStates(commandPosts);
-
     bool killLateOld = false;
     { char kb[512] = {}; if (FILE* kf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t kn = fread(kb, 1, sizeof(kb) - 1, kf); kb[kn] = 0; fclose(kf); killLateOld = strstr(kb, "killlateold") != nullptr; } }
     if (!killLateOld)
         for (size_t i = 0; i < placed.size(); ++i)
+        {
+            if (placed[i].stationIndex >= 0 && IsKilledObjectName(placed[i].instName)) continue;
             if (placed[i].modelIndex != MODEL_LOAD_FAILED && IsKilledObjectName(placed[i].instName))
             {
                 g_killedPlacedModel[i] = placed[i].modelIndex;
@@ -2007,23 +1968,20 @@ int main(int argc, char *argv[])
                 KillPlacedVehicleObject(placed[i].instName);
                 checkpointf("KILLLATE KillObject(\"%s\") applied to placed #%u (the script ran before the placed list was handed over)", placed[i].instName.c_str(), (unsigned)i);
             }
+        }
     for (size_t i = 0; i < placed.size(); ++i)
         if (placed[i].instName.find("shield") != std::string::npos || placed[i].instName.find("echoback") != std::string::npos)
             checkpointf("FIELDLOG placed #%u \"%s\" at (%.1f, %.1f, %.1f) %s", (unsigned)i, placed[i].instName.c_str(),
                 placed[i].position.m_X, placed[i].position.m_Y, placed[i].position.m_Z, placed[i].modelIndex == MODEL_LOAD_FAILED ? "REMOVED" : "placed");
-
     SaveMatchWorldSnapshot(placed);
     g_matchStateDump = BuildMatchStateDump(1, "load", placed);
     g_timersAtSnapshot = g_timers.size();
     logf("MILESTONE 269: real match-restart snapshot captured (%u placed instance(s), %u AI unit(s))\n",
         (unsigned)g_matchWorld.placed.size(), (unsigned)g_matchWorld.aiUnits.size());
-
     g_placedForScripts = &placed;
     g_uniqueModelsForSpawn = &uniqueModels;
     g_uniqueModelsForAnim = &uniqueModels;
-
     CtfResolveAssets();
-
     ResolveSpaceDestructibleProps(g_map.worldLvl, uniqueModels, placed);
     logLoadTiming("vehicles/units/turrets/command-posts loaded+placed (rep.lvl/cis.lvl/geo.lvl/ingame.lvl/tur.lvl)");
 
@@ -2037,7 +1995,6 @@ int main(int argc, char *argv[])
             "game.tooltips.leaving_battlefield",
             "common.victoryin", "common.defeatin",
             "game.infomsg.killed", "game.infomsg.teamkill", "game.infomsg.suicide", "game.infomsg.died",
-
             "ifs.main.options", "ifs.Main.options", "ifs.GameOpt.title", "ifs.controls.controlmodes", "ifs.Controls.Soldier.title",
             "ifs.Controls.Vehicle.title", "ifs.Controls.Flyer.title", "ifs.Controls.Jedi.title", "ifs.Controls.Turret.title",
             "common.on", "common.off" };
@@ -2067,18 +2024,15 @@ int main(int argc, char *argv[])
             std::string p = bm.first; for (int g = 0; g < 6; ++g) { auto it = g_classParentOf.find(p); if (it == g_classParentOf.end()) break; p = it->second; keys.push_back(LocKeyForClass(p, false)); }
         }
         for (const WeaponStats& ws : g_weaponTable) keys.push_back(LocKeyForClass(ws.name, true));
-
         for (const char* mk : { "gunslinger", "frenzy", "demolition", "technician", "marksman",
                                 "regulator", "endurance", "guardian", "warhero" })
             keys.push_back(std::string("game.awards.medal.") + mk);
         for (const auto& vd : g_vehicleClassDefs) keys.push_back(LocKeyForClass(vd.first, false));
         for (const PlacedInstance& pp : placed) if (!pp.unitClass.empty()) keys.push_back(LocKeyForClass(pp.unitClass, false));
-
         for (const PlacedInstance& pp : placed) if (!pp.worldClass.empty()) keys.push_back(LocKeyForClass(pp.worldClass, false));
         for (const PowerupStationState& st : g_stations) keys.push_back(LocKeyForClass(st.cls, false));
         std::sort(keys.begin(), keys.end()); keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
         LoadLocalizedStrings(keys);
-
         if (const char* cd = getenv("SWBF2_COLLDUMP"))
         {
             float cx = 0.0f, cz = 0.0f, rr = 0.0f;
@@ -2116,7 +2070,6 @@ int main(int argc, char *argv[])
                 }
             }
         }
-
         if (const char* rs = getenv("SWBF2_RAYSPOT"))
         {
             const std::string all(rs);
@@ -2174,24 +2127,26 @@ int main(int argc, char *argv[])
              LocString("game.awards.medal.guardian", "?guardian").c_str(),
              LocString("game.awards.medal.warhero", "?warhero").c_str());
     }
-
     ReleaseUnusedSharedLevels();
     logMallinfo("M488 before vglInit, after releasing unused shared levels");
     logf("Starting vitaGL now.\n");
-
     logMemory("right before vglInit()");
 
     const GLboolean resolutionWasClamped = InitGraphicsOnce();
+#ifndef SWBF2_HEADLESS
+    checkpointf("VGLLOGO: %.1f s into the mission load the vitaGL splash thread is %s (is_splashscreen_active=%d)",
+                (double)((sceKernelGetProcessTimeWide() - g_loadStartTime) / 1000000.0),
+                is_splashscreen_active ? "STILL RUNNING - it covers the loading screen" : "not running",
+                (int)is_splashscreen_active);
+#endif
     checkpoint(resolutionWasClamped
         ? "checkpoint: vglInit() done (resolution was clamped to display max)"
         : "checkpoint: vglInit() done (resolution used as requested - normal)");
     logMemory("right after vglInit()");
     logMallinfo("right after vglInit()");
     logLoadTiming("vglInit() done");
-
     LoadRealFont("app0:ZeroesThree.ttf", 26, g_uiFont);
     UploadLvlTextures();
-
     if (!terrainData.detailName.empty())
     {
         terrainData.detailTexId = LvlTex(terrainData.detailName.c_str());
@@ -2248,7 +2203,6 @@ int main(int argc, char *argv[])
     }
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-
     {
         const int tr = sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
         logf("MILESTONE 200: front touch sampling start -> 0x%08X\n", (unsigned)tr);
@@ -2267,7 +2221,6 @@ int main(int argc, char *argv[])
     glEnable(GL_LIGHT0);
     glEnable(GL_COLOR_MATERIAL);
     glShadeModel(GL_SMOOTH);
-
     GLfloat sunDir[4] = { 0.4f, 0.85f, 0.35f, 0.0f };
     GLfloat sunDiffuse[4] = { 1.0f, 0.95f, 0.85f, 1.0f };
     GLfloat sunAmbient[4] = { 0.35f, 0.38f, 0.45f, 1.0f };
@@ -2279,7 +2232,6 @@ int main(int argc, char *argv[])
     checkpoint("checkpoint: directional lighting enabled");
 
     const bool skyFogOn = SkyFogOn();
-
     {
         const float fsr = g_skyScene.farSceneN > 0 ? g_skyScene.farScene[g_skyScene.farSceneN - 1] : 0.0f;
         g_farScene = FarSceneRule();
@@ -2291,23 +2243,18 @@ int main(int argc, char *argv[])
         checkpointf("FARSCENE: %s (b %.0f c %.0f far %.0f, far fog %s)", g_farScene.on ? "the far image (sky + LOWD copies + sheet)" : "off",
                     g_farScene.b, g_farScene.c, g_farScene.far, g_farScene.fogOn ? "on" : "off");
     }
-
     const bool depthFadeFog = (g_skyScene.depthFade || g_farScene.on) && g_skyScene.nearSceneN >= 3 && g_skyScene.nearScene[2] > g_skyScene.nearScene[1];
     const bool depthFadeColour = (g_skyScene.fogColor[0] + g_skyScene.fogColor[1] + g_skyScene.fogColor[2]) > 0.0f;
-
     g_fogBand[0] = 0.0f; g_fogBand[1] = 0.0f;
-
     if (depthFadeFog) TERRAIN_FAR_SCENE_RANGE = fmaxf(g_skyScene.nearScene[2], 20.0f);
     else if (g_skyScene.farSceneN > 0 && g_skyScene.farScene[g_skyScene.farSceneN - 1] > 0.0f) TERRAIN_FAR_SCENE_RANGE = g_skyScene.farScene[g_skyScene.farSceneN - 1];
     const float FOG_START = depthFadeFog ? g_skyScene.nearScene[1] : skyFogOn ? g_skyScene.fogNear : 1.0e5f;
     const float FOG_END = depthFadeFog ? g_skyScene.nearScene[2] : skyFogOn ? g_skyScene.fogFar : 1.0e5f + 1.0f;
     const float OBJECT_DRAW_DIST = SkyObjectDrawDistance();
-
     GLfloat fogColor[3] = { 0.65f, 0.60f, 0.50f };
     if (g_skyScene.read) { fogColor[0] = g_skyScene.fogColor[0]; fogColor[1] = g_skyScene.fogColor[1]; fogColor[2] = g_skyScene.fogColor[2]; }
     glEnable(GL_FOG);
     glFogi(GL_FOG_MODE, GL_LINEAR);
-
     g_nearFfpFog[0] = (depthFadeFog && !depthFadeColour) ? 1.0e5f : g_fogBand[1] > 0.0f ? fmaxf(FOG_START, g_fogBand[0]) : FOG_START;
     g_nearFfpFog[1] = (depthFadeFog && !depthFadeColour) ? 1.0e5f + 1.0f : FOG_END;
     glFogf(GL_FOG_START, g_nearFfpFog[0]);
@@ -2333,7 +2280,6 @@ int main(int argc, char *argv[])
 
     {
         const float aspect = (float)SCREEN_W / (float)SCREEN_H;
-
         const float fovY = CurrentThirdPersonFovDeg() * 3.14159265f / 180.0f;
         const float top = tanf(fovY * 0.5f) * 0.1f;
         const float right = top * aspect;
@@ -2344,7 +2290,6 @@ int main(int argc, char *argv[])
     }
     checkpoint("checkpoint: projection matrix set");
     {
-
         const float v = CurrentThirdPersonFovDeg();
         const float h = 2.0f * atanf(tanf(v * 0.5f * 3.14159265f / 180.0f) * ((float)SCREEN_W / (float)SCREEN_H)) * 180.0f / 3.14159265f;
         checkpointf("FOV: PS2 soldier camera %.1f h x %.2f v (4:3) -> %.2f v on %dx%d (%.1f horizontal, Hor+)",
@@ -2357,11 +2302,9 @@ int main(int argc, char *argv[])
     GLuint terrainProgram = LoadTerrainShader("terrain");
     GLint terrainMVPLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "modelViewProj") : -1;
     GLint terrainTexLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "layer0") : -1;
-
     GLint terrainLightDirLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "lightDir") : -1;
     GLint terrainLightDiffuseLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "lightDiffuse") : -1;
     GLint terrainLightAmbientLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "lightAmbient") : -1;
-
     GLint terrainCameraPosLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "cameraPos") : -1;
     GLint terrainFogStartLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "fogStart") : -1;
     GLint terrainFogEndLoc = (terrainProgram != 0) ? glGetUniformLocation(terrainProgram, "fogEnd") : -1;
@@ -2377,7 +2320,6 @@ int main(int argc, char *argv[])
     GLint terrainBlendMVPLoc = -1;
     GLint terrainBlendTexLoc[TerrainData::MAX_BLEND_LAYERS] = { -1, -1, -1, -1, -1 };
     GLint terrainBlendLightDirLoc = -1, terrainBlendLightDiffuseLoc = -1, terrainBlendLightAmbientLoc = -1;
-
     GLint terrainBlendCameraPosLoc = -1, terrainBlendFogStartLoc = -1, terrainBlendFogEndLoc = -1, terrainBlendFogColorLoc = -1;
     GLint terrainBlendDynPosLoc = -1, terrainBlendDynColLoc = -1;
     GLint terrainBlendShadowMatLoc = -1, terrainBlendShadowPLoc = -1, terrainBlendShadowTexLoc = -1;
@@ -2392,7 +2334,6 @@ int main(int argc, char *argv[])
         {
             terrainBlendTexLoc[i] = glGetUniformLocation(terrainBlendProgram, samplerNames[i]);
         }
-
         terrainBlendLightDirLoc = glGetUniformLocation(terrainBlendProgram, "lightDir");
         terrainBlendLightDiffuseLoc = glGetUniformLocation(terrainBlendProgram, "lightDiffuse");
         terrainBlendLightAmbientLoc = glGetUniformLocation(terrainBlendProgram, "lightAmbient");
@@ -2423,7 +2364,6 @@ int main(int argc, char *argv[])
         g_terrainCanopyTexLoc = glGetUniformLocation(terrainBlendProgram, "canopyTex");
         g_terrainCamFwdLoc = glGetUniformLocation(terrainBlendProgram, "camFwd");
         g_terrainFogBandLoc = glGetUniformLocation(terrainBlendProgram, "fogBand");
-
         static const char* const kBaseDefs[4] = {
             "#define TERR_BASE 1\n#define TERR_SINGLE 1\n", "#define TERR_BASE 1\n",
             "#define TERR_BASE 1\n#define TERR_SINGLE 1\n#define TERR_STATIC 1\n", "#define TERR_BASE 1\n#define TERR_STATIC 1\n" };
@@ -2489,7 +2429,6 @@ int main(int argc, char *argv[])
         : "checkpoint: terrain round-2 blend shader FAILED to load/compile/link - will use round-1 single-texture shader instead");
 
     uint32_t textureCount = 0;
-
     std::unordered_map<std::string, GLuint> texByName;
     uint32_t texShared = 0, texShrunk = 0; uint64_t texSharedBytes = 0;
     auto texKey = [](const SegmentData& sd) -> std::string {
@@ -2497,7 +2436,6 @@ int main(int argc, char *argv[])
         char b[48]; snprintf(b, sizeof(b), "|%ux%u|%x", (unsigned)sd.tw, (unsigned)sd.th, sd.dxtLevels ? (unsigned)sd.dxtFormat : 0u);
         return sd.texName + b;
     };
-
     auto gpuFree = []() -> uint64_t {
         return (uint64_t)vglMemFree(VGL_MEM_VRAM) + vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_PHYCONT);
     };
@@ -2506,7 +2444,6 @@ int main(int argc, char *argv[])
     for (size_t mi = 0; mi < uniqueModels.size(); ++mi)
     {
         if (mi % 200 == 0 && mi > 0) { char lb[48]; snprintf(lb, sizeof(lb), "M489 after %u models", (unsigned)mi); logVglMemory(lb); }
-
         const size_t shareBase = uniqueModels[mi].textureShareBase;
         if (shareBase != (size_t)-1 && shareBase < mi)
         {
@@ -2536,16 +2473,13 @@ int main(int argc, char *argv[])
                 glBindTexture(GL_TEXTURE_2D, sd.texId);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 if (maxAnisotropy > 1.0f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
-
                 size_t nLv = 0; uint64_t chain = 0;
                 { uint32_t w = sd.tw, h = sd.th;
                   for (size_t L = 0; L < sd.dxtLevels->size(); ++L) { if (L > 0 && (w < 8 || h < 8)) break; ++nLv; chain += (*sd.dxtLevels)[L].size(); w /= 2; h /= 2; } }
-
                 size_t first = 0;
                 while (first + 1 < nLv && gpuFree() < chain * 2 + kGpuReserve) { chain -= (*sd.dxtLevels)[first].size(); ++first; }
                 if (first > 0) { ++texShrunk; static int s_s = 0; if (s_s++ < 4) checkpointf("M489 GPU memory low: %s starts %u level(s) down", uniqueModels[mi].debugName.c_str(), (unsigned)first); }
                 const uint32_t bw = sd.tw >> first, bh = sd.th >> first;
-
                 std::vector<size_t> order; order.push_back(0);
                 if (g_dxtUploadMode == 1) for (size_t L = 1; L < nLv - first; ++L) order.push_back(L);
                 else if (g_dxtUploadMode == 0)
@@ -2563,7 +2497,6 @@ int main(int argc, char *argv[])
                     g_gpuTexBytes += d.size(); g_modelGpuCost[uniqueModels[mi].debugName].texBytes += d.size();
                     ++levels;
 #ifndef SWBF2_HEADLESS
-
                     if (L == 0 && order.size() > 1) sceGxmTransferFinish();
 #endif
                 }
@@ -2577,7 +2510,6 @@ int main(int argc, char *argv[])
             if (sd.pixels == nullptr) continue;
             glGenTextures(1, &sd.texId);
             glBindTexture(GL_TEXTURE_2D, sd.texId);
-
             const bool tinyRgba = sd.tw < 64 || sd.th < 64;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tinyRgba ? GL_LINEAR : GL_LINEAR_MIPMAP_LINEAR);
             if (!tinyRgba) RecordMipTexture();
@@ -2594,7 +2526,6 @@ int main(int argc, char *argv[])
             if (!key.empty()) texByName[key] = sd.texId;
             textureCount++;
         }
-
         CreateSegmentVBOs(uniqueModels[mi]);
     }
     checkpoint("checkpoint: per-segment textures created for all unique models");
@@ -2623,7 +2554,6 @@ int main(int argc, char *argv[])
         PlaceFoliage(terrainData, uniqueModels);
     }
     {
-
         std::unordered_set<const uint8_t*> freed;
         size_t bytes = 0;
         for (ModelData& md : uniqueModels)
@@ -2663,7 +2593,6 @@ int main(int argc, char *argv[])
                     (unsigned)(vglMemTotal(VGL_MEM_PHYCONT) / 1024),
                     (unsigned)((vglMemTotal(VGL_MEM_VRAM) + vglMemTotal(VGL_MEM_RAM)
                                 + vglMemTotal(VGL_MEM_PHYCONT)) / 1024));
-
         std::vector<std::pair<uint64_t, std::string>> ranked;
         for (const auto& kv : g_modelGpuCost)
             ranked.push_back({ kv.second.texBytes + kv.second.vboBytes, kv.first });
@@ -2673,7 +2602,6 @@ int main(int argc, char *argv[])
         for (size_t i = 0; i < ranked.size() && i < 10; ++i)
             checkpointf("M217 biggest[%u]: %-34s %u KB", (unsigned)i,
                         ranked[i].second.c_str(), (unsigned)(ranked[i].first / 1024));
-
         const char* kWeaponModels[] = {
             "rep_weap_inf_rifle", "rep_weap_inf_sniperrifle", "rep_weap_inf_launcher",
             "rep_weap_inf_chaingun", "cis_weap_inf_rifle", "cis_weap_inf_sniperrifle",
@@ -2702,7 +2630,6 @@ int main(int argc, char *argv[])
     {
         glGenTextures(1, &terrainData.texId);
         glBindTexture(GL_TEXTURE_2D, terrainData.texId);
-
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         RecordMipTexture();
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -2822,7 +2749,6 @@ int main(int argc, char *argv[])
         {
             SegmentData& sd = skyModels[mi].segments[si];
             if (sd.pixels == nullptr) continue;
-
             if (!fogColorSampled)
             {
                 uint64_t sumR = 0, sumG = 0, sumB = 0;
@@ -2851,7 +2777,6 @@ int main(int argc, char *argv[])
             RecordMipTexture();
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             if (maxAnisotropy > 1.0f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
-
             GLint wrapS = GL_MIRRORED_REPEAT;
             if (sd.tw > 2 && sd.th > 0)
             {
@@ -2867,7 +2792,6 @@ int main(int argc, char *argv[])
                 logf("M468 sky texture %s %ux%u: edge %.1f inner %.1f -> %s\n", sd.texName.c_str(), sd.tw, sd.th,
                      edge / sd.th, inner / sd.th, wrapS == GL_REPEAT ? "REPEAT" : "MIRRORED_REPEAT");
             }
-
             const bool horizonTex = sd.texName.find("horizin") != std::string::npos || sd.texName.find("horizon") != std::string::npos;
             if ((!g_skyClearSet || horizonTex) && sd.tw > 0 && sd.th > 0 && sd.pixels != nullptr)
             {
@@ -2884,7 +2808,6 @@ int main(int argc, char *argv[])
                             sd.texName.c_str(), g_skyClearCol[0], g_skyClearCol[1], g_skyClearCol[2]);
             }
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapS);
-
             GLint wrapT = GL_CLAMP_TO_EDGE;
             static int s_cloudOld = -1;
             if (s_cloudOld < 0) { s_cloudOld = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "cloudold")) s_cloudOld = 1; } }
@@ -2902,7 +2825,6 @@ int main(int argc, char *argv[])
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, sd.tw, sd.th, 0, GL_RGBA, GL_UNSIGNED_BYTE, sd.pixels);
             glGenerateMipmap(GL_TEXTURE_2D);
         }
-
         CreateSegmentVBOs(skyModels[mi]);
     }
     checkpoint("checkpoint: sky dome textures created");
@@ -2910,7 +2832,6 @@ int main(int argc, char *argv[])
     checkpoint("checkpoint: MILESTONE 35 - per-segment VBOs created for sky models");
     logMemory("after creating sky VBOs");
     logVglMemory("after creating sky VBOs");
-
     SetPs2TextureFilter(true);
     ApplyTerrainTextureFilter(terrainData, g_terrainPCFilter);
     g_terrainPs2Light = g_ps2Lighting;
@@ -2933,14 +2854,10 @@ int main(int argc, char *argv[])
 
     PlayerSoldierState soldier;
     g_playerSoldierState = &soldier;
-
     uint32_t soldierTerrainHint = 0;
-
     List<Bone> soldierBlendedBones;
-
     List<Bone> soldierLayer1BlendedBones;
     {
-
         const CommandPostState* spawnCp = ChooseNearestFriendlyCP(soldier.team, soldier.position);
         if (spawnCp != nullptr)
         {
@@ -2969,7 +2886,6 @@ int main(int argc, char *argv[])
         }
         float groundY;
         Vector3 groundN;
-
         if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed,
                                       soldier.position.m_X, soldier.position.m_Y + 2.0f,
                                       soldier.position.m_Z, soldierTerrainHint,
@@ -3000,7 +2916,6 @@ int main(int argc, char *argv[])
         if (g_playerVehicle < 0)
             DropItemOnDeath(soldier.loadoutClass, soldier.position, ModelQuatFromFacingYaw(soldier.yaw), 99991u);
         if (g_spawnDistDbg) checkpointf("SPAWNDEATH t=%.2f player -1 team=%d", g_aiClock, soldier.team);
-
         if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
         {
             VehicleState& pv = g_vehicles[(size_t)g_playerVehicle];
@@ -3027,7 +2942,6 @@ int main(int argc, char *argv[])
                 g_lastPlayerKilledSelf = false;
             }
             AwardKill(killer, killer >= 0 ? g_aiUnits[(size_t)killer].homeTeam : -1, -1, soldier.team, g_playerIsHero);
-
             {   auto hd = g_unitClassLoadout.find(soldier.loadoutClass);
                 if (hd != g_unitClassLoadout.end() && !hd->second.heroDefeatCue.empty())
                     RequestVoiceOver(hd->second.heroDefeatCue); }
@@ -3039,7 +2953,6 @@ int main(int argc, char *argv[])
             }
         }
         {
-
             void* killerHandle = nullptr;
             if (g_lastPlayerAttackerAi >= 0 && (size_t)g_lastPlayerAttackerAi < g_aiUnits.size())
                 killerHandle = AIUnitHandle(g_lastPlayerAttackerAi);
@@ -3067,7 +2980,6 @@ int main(int argc, char *argv[])
         if (alen > 0.001f) { ax /= alen; az /= alen; }
         const float dotF = ax * fwdX + az * fwdZ;
         const float dotR = ax * rgtX + az * rgtZ;
-
         if (fabsf(dotF) >= fabsf(dotR))
         {
             soldier.deathAnim     = (dotF > 0.0f) ? ANIM_DEATH_BACKWARD
@@ -3093,7 +3005,6 @@ int main(int argc, char *argv[])
                 checkpointf("HERODEATH player \"%s\": HERO_FLEE (stand_deadhero)", soldier.loadoutClass.c_str());
             }
         }
-
         float clipSec = 1.33f;
         if (g_soldierAnimBank0 != nullptr)
         {
@@ -3106,7 +3017,6 @@ int main(int argc, char *argv[])
         soldier.respawnTimer = REAL_SPAWN_DELAY_BASE;
         soldier.velForward = 0.0f; soldier.velStrafe = 0.0f;
         soldier.sprinting = false; soldier.crouching = false; soldier.rolling = false;
-
         soldier.reloading = false; soldier.reloadTimer = 0.0f;
         soldier.layer1Active = false;
         soldier.zoomed = false; soldier.zoomFactor = 1.0f;
@@ -3116,7 +3026,6 @@ int main(int argc, char *argv[])
     {
         g_attackerHintTimer = 0.0f;
         g_heroSwapHidden = false;
-
         const CommandPostState* spawnCp = ChooseNearestFriendlyCP(soldier.team, soldier.position);
         if (spawnCp != nullptr)
         {
@@ -3125,7 +3034,6 @@ int main(int argc, char *argv[])
             soldier.yaw = spawnYaw;
         }
         float groundY; Vector3 groundN;
-
         if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed,
                                       soldier.position.m_X, soldier.position.m_Y + 2.0f,
                                       soldier.position.m_Z, soldierTerrainHint,
@@ -3144,9 +3052,18 @@ int main(int argc, char *argv[])
     };
 
     const PlayerSoldierState soldierAtStart = soldier;
-    auto restartMatch = [&]()
+    auto restartMatch = [&](bool freshLoad = true)
     {
-
+        if (freshLoad && !RestartInPlaceToken())
+        {
+            checkpointf("RESTARTRELOAD restart \"%s\": a fresh mission load (%u mission(s) left in the playlist, rules %d)",
+                        g_map.mission.c_str(), (unsigned)g_playlistRest.size(), g_shellGameRules);
+            if (!GcRestartOldToken()) GcBattleWriteRecord();
+            WriteRestartLaunch(g_map.mission, g_playlistRest, g_shellGameRules, g_fromShell);
+            RelaunchApp("restart match (fresh mission load)");
+            return;
+        }
+        if (RestartInPlaceToken()) checkpoint("RESTARTRELOAD restartinplace: the old in-place snapshot path (A/B token)");
         checkpointf("M550 restart: match restarted - placed %u -> %u, %u health/ammo droid(s) restored to initial, %u AI goal team(s) re-armed",
             (unsigned)placed.size(), (unsigned)g_matchWorld.placed.size(), (unsigned)g_matchWorld.stations.size(),
             (unsigned)g_matchWorld.aiGoalsByTeam.size());
@@ -3161,18 +3078,15 @@ int main(int argc, char *argv[])
         for (TeamInfo& t : g_teams)
         {
             if (t.startingReinforcementCount >= 0) t.reinforcementCount = t.startingReinforcementCount;
-
             t.score = 0;
         }
-
         g_missionOver = false;
         g_missionWinningTeam = 0;
         g_hudTimerSlot = HudTimerSlot();
-
+        g_hudObjectiveTimerIdx = -1;
         for (BleedingVoReg& r : g_bleedingVoRegs) { r.wasBleeding = false; r.repeatTimer = 0.0f; }
         for (LowReinfVoReg& r : g_lowReinfVoRegs) r.fired = false;
         for (OobVoReg& r : g_oobVoRegs) r.wasOutside = false;
-
         if (g_music.valid)
         {
             sceKernelLockMutex(g_streamingMutex, 1, nullptr);
@@ -3187,9 +3101,7 @@ int main(int argc, char *argv[])
             soldier.team = keepTeam;
         }
         ResetSoldierTransientState(soldier);
-
         g_aiPoisonForPlayer.timer = 0.0f; g_aiBuffForPlayer.timer = 0.0f; g_aiRegenForPlayer.timer = 0.0f; g_aiOffenseForPlayer.timer = 0.0f;
-
         g_activeOrdnance.clear(); g_activeTracers.clear(); g_blastFlashes.clear(); g_beams.clear();
         g_cpLostEvents.clear(); g_cpCapturedEvents.clear();
         ResetHeroesAndPoints();
@@ -3204,11 +3116,9 @@ int main(int argc, char *argv[])
             sceKernelUnlockMutex(g_audioMutex, 1);
         }
         while (UiIsActive()) UiPop();
-
         UiOpenFactionSelect();
         if (!UiIsActive()) finishSoldierRespawn();
         checkpoint("MILESTONE 269 - real match restarted");
-
         if (g_restartStateLog)
         {
             static unsigned s_matchNo = 1;
@@ -3220,7 +3130,6 @@ int main(int argc, char *argv[])
     {
         if (damage <= 0.0f) return;
         if (g_autoPlayerNoDamage) return;
-
         if (soldier.defenseBuffTimer > 0.0f) damage *= soldier.defenseBuffMult;
         if (g_damageByAi >= 0 && (size_t)g_damageByAi < g_aiUnits.size() && g_aiUnits[(size_t)g_damageByAi].offenseBuffTimer > 0.0f)
             damage *= g_aiUnits[(size_t)g_damageByAi].offenseBuffMult;
@@ -3282,15 +3191,18 @@ int main(int argc, char *argv[])
             applySoldierDamage(soldier.poisonRate * deltaSec, "poison debuff");
             if (soldier.poisonTimer <= 0.0f) { soldier.poisonTimer = 0.0f; soldier.poisonRate = 0.0f; }
         }
-
         if (g_playerIsHero && g_playerHeroMaxHealth > 0.0f && !soldier.dying)
         {
             soldier.defenseBuffTimer = 0.0f; soldier.defenseBuffMult = 1.0f;
             soldier.regenTimer = soldier.regenRate = 0.0f;
             soldier.poisonTimer = soldier.poisonRate = 0.0f;
-
             const float heal = HeroHealOld() ? (float)g_heroKillHeals * kHeroKillHealFrac * g_playerHeroMaxHealth : g_heroKillHealHp;
+            const float hpBefore = soldier.health;
             soldier.health = fminf(g_playerHeroMaxHealth, soldier.health - kHeroDrainPerSec * (UiPausesGame() ? 0.0f : deltaSec) + heal);
+            if (g_heroProofDbg && (heal > 0.0f || g_heroKillHeals > 0))
+                checkpointf("HEROPROOF heal applied +%.0f (queued %.0f): health %.0f -> %.0f / %.0f, kills this spawn %d",
+                            fmaxf(0.0f, soldier.health - (hpBefore - kHeroDrainPerSec * (UiPausesGame() ? 0.0f : deltaSec))),
+                            heal, hpBefore, soldier.health, g_playerHeroMaxHealth, g_playerHeroKillsSpawn);
             g_heroKillHeals = 0; g_heroKillHealHp = 0.0f;
             if (soldier.health <= 0.0f)
             {
@@ -3320,7 +3232,7 @@ int main(int argc, char *argv[])
 
     auto UpdatePickupOrdnance = [&]()
     {
-
+        if (!g_pickCorpseOld && (soldier.dying || soldier.health <= 0.0f)) return;
         static const float PICKUP_RADIUS = PLAYER_COLLISION_RADIUS + 1.0f;
         for (auto oit = g_activeOrdnance.begin(); oit != g_activeOrdnance.end(); )
         {
@@ -3338,7 +3250,19 @@ int main(int argc, char *argv[])
                 && (size_t)soldier.weaponSlot < soldier.slotReserve.size()
                 && (size_t)soldier.weaponSlot < soldier.slotReserveMax.size()
                 && soldier.slotReserve[(size_t)soldier.weaponSlot] < soldier.slotReserveMax[(size_t)soldier.weaponSlot];
-
+            if (g_heroProofDbg && pw.pickupHealth > 0.0f && g_playerIsHero)
+            {
+                static float s_hpPickClock = 0.0f;
+                s_hpPickClock += (1.0f / 30.0f);
+                if (s_hpPickClock >= 0.5f)
+                {
+                    s_hpPickClock = 0.0f;
+                    checkpointf("HEROPROOF pack in reach \"%s\": health +%.0f refused for the hero (hp %.0f/%.0f), ammo %.0f energy %.0f -> %s",
+                                pw.name.c_str(), pw.pickupHealth, soldier.health, PlayerMaxHealthFor(soldier.isDroideka),
+                                pw.pickupAmmo, pw.pickupEnergy,
+                                (needsHealth || needsAmmo || (pw.pickupEnergy > 0.0f && soldier.energy < PlayerEnergyBarFor(soldier.isDroideka))) ? "taken" : "left in place");
+                }
+            }
             const float eMax = PlayerEnergyBarFor(soldier.isDroideka);
             const bool needsEnergy = !g_dropItemOld && pw.pickupEnergy > 0.0f && soldier.energy < eMax;
             const bool takesBuff = !g_dropItemOld && (pw.pickupOffT > 0.0f || pw.pickupDefT > 0.0f);
@@ -3352,10 +3276,8 @@ int main(int argc, char *argv[])
                 soldier.health += pw.pickupHealth;
                 if (soldier.health > PlayerMaxHealthFor(soldier.isDroideka)) soldier.health = PlayerMaxHealthFor(soldier.isDroideka);
             }
-
             if (needsAmmo)
             {
-
                 soldier.slotReserve[(size_t)soldier.weaponSlot] += (int)(pw.pickupAmmo * fmaxf(1.0f, PlayerWeapon().roundsPerClip) + 0.5f);
                 if (soldier.slotReserve[(size_t)soldier.weaponSlot] > soldier.slotReserveMax[(size_t)soldier.weaponSlot])
                     soldier.slotReserve[(size_t)soldier.weaponSlot] = soldier.slotReserveMax[(size_t)soldier.weaponSlot];
@@ -3372,6 +3294,14 @@ int main(int argc, char *argv[])
     auto UpdatePowerupStations = [&](float dt)
     {
         {
+            static int s_hso = -1;
+            if (s_hso < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_hso = strstr(ab, "healserveold") ? 1 : 0; }
+            g_heroServeOldDbg = (s_hso == 1);
+        }
+        static int s_pupTokens = -1;
+        if (s_pupTokens < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); }
+            s_pupTokens = (strstr(ab, "pupfxold") ? 1 : 0) | (strstr(ab, "pupfxtrace") ? 2 : 0); }
+        const bool pupFxOld = (s_pupTokens & 1) != 0, pupFxTrace = (s_pupTokens & 2) != 0;        {
             static int s_cutClip = -2;
             if (s_cutClip == -2) { auto it = g_soundClipIndexByName.find("wpn_fusionCutter_lp"); s_cutClip = (it != g_soundClipIndexByName.end()) ? it->second : -1; }
             if (g_playerRepairLoopSec > 0.0f && s_cutClip >= 0) { SetOwnerVoice(SOUND_OWNER_PLAYER_REPAIR, s_cutClip, 1.0f, 1.0f, true); g_playerRepairLoopSec -= dt; }
@@ -3395,13 +3325,11 @@ int main(int argc, char *argv[])
             if (delay > 0.0f) g_delayedSounds.push_back(DelayedSound{ it->second, gain, delay });
             else PlaySoundClip(it->second, gain);
         };
-
         static float s_stateSec = 0.0f, s_stateClock = 0.0f;
         static std::vector<size_t> s_lastDrawn;
         if (g_droidStateLog && s_lastDrawn.size() != g_stations.size()) s_lastDrawn.assign(g_stations.size(), SIZE_MAX);
         if (g_droidStateLog)
         {
-
             for (size_t si = 0; si < g_stations.size(); ++si)
             {
                 if (g_stations[si].placedIndex >= placed.size()) continue;
@@ -3446,6 +3374,9 @@ int main(int argc, char *argv[])
                 }
             }
         }
+        static float s_pupTraceAge = -1.0f, s_pupTraceNext = 0.0f;
+        static Vector3 s_pupTraceOrigin;
+        static std::string s_pupTraceFx;
         for (size_t si = 0; si < g_stations.size(); ++si)
         {
             PowerupStationState& st = g_stations[si];
@@ -3460,7 +3391,6 @@ int main(int argc, char *argv[])
                     (unsigned)si, st.cls.c_str(), (int)st.alive, (int)(st.placedIndex != SIZE_MAX), st.tickClock, st.powerupDelay,
                     g_playerTeam, (int)soldier.dying, soldier.health, PlayerMaxHealthFor(soldier.isDroideka), g_playerVehicle, (int)playerServed);
             if (!st.alive || st.placedIndex == SIZE_MAX) continue;
-
             if (!st.ambientSound.empty())
             {
                 st.chatterClock += dt;
@@ -3480,12 +3410,14 @@ int main(int argc, char *argv[])
                 const float maxH = PlayerMaxHealthFor(soldier.isDroideka);
                 if (isHealth && soldier.health < maxH)
                 {
-                    if (!g_playerIsHero) ApplyPlayerHeal(soldier, st.soldierHealth);
-                    servedPlayer = true;
+                    if (!g_playerIsHero) { ApplyPlayerHeal(soldier, st.soldierHealth); servedPlayer = true; }
+                    else if (g_heroServeOldDbg) servedPlayer = true;
+                    else if (g_heroProofDbg)
+                        checkpointf("HEROPROOF droid #%u tick: hero in range, hp %.0f/%.0f - health refused (T1d PowerupUtility::ApplyHealth), serve NOT counted",
+                                    (unsigned)si, soldier.health, maxH);
                 }
                 if (st.soldierAmmo > 0.0f)
                 {
-
                     bool anyReserve = false;
                     auto lit = g_unitClassLoadout.find(soldier.loadoutClass);
                     for (size_t k = 0; k < soldier.slotReserve.size() && k < soldier.slotReserveMax.size(); ++k)
@@ -3512,8 +3444,10 @@ int main(int argc, char *argv[])
                 }
                 if (servedPlayer)
                 {
-
-                    SpawnEffect(isHealth ? "com_sfx_powerup_green" : "com_sfx_powerup_red", soldier.position, 40);
+                    const char* pupFx = isHealth ? "com_sfx_powerup_green" : "com_sfx_powerup_red";
+                    if (pupFxOld) SpawnEffect(pupFx, soldier.position, 40);
+                    else PowerupFxArm_(POWERUP_FX_PLAYER, pupFx);
+                    s_pupTraceAge = 0.0f; s_pupTraceNext = 0.0f; s_pupTraceOrigin = soldier.position; s_pupTraceFx = pupFx;
                     g_playerPowerupServes++;
                     std::string sl;
                     for (size_t k = 0; k < soldier.slotReserve.size(); ++k)
@@ -3532,7 +3466,9 @@ int main(int argc, char *argv[])
                     if (pi.inVehicle || !inRange(pi.position)) continue;
                     if (UnitClassIsHero(pi.unitClass, au.homeTeam)) continue;
                     au.health = fminf(au.maxHealth, au.health + st.soldierHealth);
-                    SpawnEffect("com_sfx_powerup_green", pi.position, 20);
+                    const uint32_t aiIdx = (uint32_t)(&au - g_aiUnits.data());
+                    if (pupFxOld) SpawnEffect("com_sfx_powerup_green", pi.position, 20);
+                    else PowerupFxArm_(aiIdx, "com_sfx_powerup_green");
                     servedAnyone = true;
                 }
             if (servedAnyone)
@@ -3540,7 +3476,6 @@ int main(int argc, char *argv[])
                 st.serves++;
                 if (servedPlayer) st.servesPlayer++;
                 st.activeTimer = st.powerupDelay + 0.25f;
-
                 char clip[32];
                 if (isHealth)
                 {
@@ -3555,17 +3490,46 @@ int main(int argc, char *argv[])
                 }
             }
         }
+        PowerupFxTick(POWERUP_FX_PLAYER, soldier.position);
+        {
+            std::vector<uint32_t> aiArms;
+            for (const auto& kv : g_pupFxArmed) { const uint32_t ai = kv.first & 0x03FFFFFFu; if (ai != POWERUP_FX_PLAYER) aiArms.push_back(ai); }
+            for (uint32_t ai : aiArms)
+            {
+                if (ai >= g_aiUnits.size() || g_aiUnits[ai].life != AI_LIFE_ALIVE || g_aiUnits[ai].placedIndex >= placed.size())
+                { PowerupFxDisarm(ai); continue; }
+                PowerupFxTick(ai, placed[g_aiUnits[ai].placedIndex].position);
+            }
+        }
+        if (pupFxTrace && s_pupTraceAge >= 0.0f)
+        {
+            s_pupTraceAge += dt;
+            if (s_pupTraceAge >= s_pupTraceNext)
+            {
+                s_pupTraceNext += 0.25f;
+                float rp[3]; const bool live = !pupFxOld && PowerupFxPos(POWERUP_FX_PLAYER, rp);
+                const Vector3 ring = live ? Vector3(rp[0], rp[1], rp[2]) : s_pupTraceOrigin;
+                const float rx = ring.m_X - soldier.position.m_X, ry = ring.m_Y - soldier.position.m_Y, rz = ring.m_Z - soldier.position.m_Z;
+                checkpointf("PUPFX t=%.2f fx \"%s\" ring %s (%.2f,%.2f,%.2f) player (%.2f,%.2f,%.2f) d=%.2f",
+                            MissionClockSec(), s_pupTraceFx.c_str(), live ? "live" : (pupFxOld ? "world" : "spent"),
+                            ring.m_X, ring.m_Y, ring.m_Z, soldier.position.m_X, soldier.position.m_Y, soldier.position.m_Z,
+                            sqrtf(rx * rx + ry * ry + rz * rz));
+                if (s_pupTraceAge > 8.0f) s_pupTraceAge = -1.0f;
+            }
+        }
     };
 
-    auto PlayerRepairShot = [&](const Vector3& eye, const Vector3& aimDir) -> bool
+    auto PlayerRepairShot = [&](const Vector3& eye, const Vector3& aimDir, bool fireDown = true) -> bool
     {
         const WeaponStats& w = PlayerWeapon();
         const float range = (w.lockOnRange > 0.0f) ? w.lockOnRange : 4.0f;
         const float cosHalf = cosf(((w.lockOnAngle > 0.0f) ? w.lockOnAngle : 90.0f) * 0.5f * 0.017453293f);
-
-        int best = -1; float bestD = 1e9f;
+        int best = -1, bestVeh = -1;
+        float bestD = 1e9f;
         int nearSt = -1; float nearD = 1e9f, nearAng = 0.0f;
         const float halfAng = acosf(cosHalf);
+        if (g_repairLockOldDbg)
+        {
         for (size_t si = 0; si < g_stations.size(); ++si)
         {
             const PowerupStationState& st = g_stations[si];
@@ -3589,8 +3553,6 @@ int main(int argc, char *argv[])
             if (ang - angR > halfAng) continue;
             best = (int)si; bestD = surf;
         }
-
-        int bestVeh = -1;
         for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
         {
             const VehicleState& vv = g_vehicles[vi];
@@ -3608,6 +3570,109 @@ int main(int argc, char *argv[])
             if (surf > range || surf >= bestD || ang - angR > halfAng) continue;
             bestVeh = (int)vi; bestD = surf; best = -1;
         }
+        }
+        else
+        {
+            const int kHtVehicle = 3, kHtBuilding = 4, kHtBuildingDead = 5;
+            const float kD2R = 0.017453293f;
+            const float fAngle = ((w.lockOnAngle > 0.0f) ? w.lockOnAngle : 0.0f) * kD2R + (fireDown ? 0.78539819f : 0.0f);
+            const float fRange = range;
+            float bestPrio = 1e30f; float bestOff = 0.0f, bestAlong = 0.0f;
+            int cands = 0, passedSides = 0, passedTypes = 0, passedCone = 0, passedRepair = 0;
+            int rejType = -1, rejSide = -1; float rejAng = 0.0f;
+            int pickKind = 0;
+            int logKind = 0;
+            int logIdx = -1;
+            bool bestRepairable = false;
+            for (int kind = 1; kind <= 2; ++kind)
+            {
+                const size_t n = (kind == 1) ? g_stations.size() : g_vehicles.size();
+                for (size_t k = 0; k < n; ++k)
+                {
+                    Vector3 c; float r = 0.5f; int hpType = kHtBuilding; int aff = 1; bool repairable = false; int idx = (int)k;
+                    if (kind == 1)
+                    {
+                        const PowerupStationState& st = g_stations[k];
+                        if (st.placedIndex == SIZE_MAX || st.placedIndex >= placed.size()) continue;
+                        const PlacedInstance& spi = placed[st.placedIndex];
+                        c = Vector3(st.position.m_X, st.position.m_Y + 0.5f, st.position.m_Z);
+                        if (spi.modelIndex < uniqueModels.size())
+                        {
+                            const ModelData& smd = uniqueModels[spi.modelIndex];
+                            const Vector3 rc = QuatRotateVector(spi.rotation, smd.boundCenter);
+                            c = Vector3(spi.position.m_X + rc.m_X, spi.position.m_Y + rc.m_Y, spi.position.m_Z + rc.m_Z);
+                            r = fmaxf(0.3f, smd.boundRadius);
+                        }
+                        hpType = st.alive ? kHtBuilding : kHtBuildingDead;
+                        aff = 0;
+                        const float hp = w.repairAddHealth[(st.alive ? kHtBuilding : kHtBuildingDead)];
+                        const float am = w.repairAddAmmo[(st.alive ? kHtBuilding : kHtBuildingDead)];
+                        repairable = st.alive ? ((hp > 0.0f && st.hitPoints < st.maxHealth) || am > 0.0f)
+                                              : (hp > 0.0f && st.rebuild < st.maxHealth);
+                    }
+                    else
+                    {
+                        const VehicleState& vv = g_vehicles[k];
+                        if (vv.placedIndex >= placed.size() || (int)k == g_playerVehicle) continue;
+                        if (!vv.alive && !vv.isTurret) continue;
+                        const PlacedInstance& vpi = placed[vv.placedIndex];
+                        if (vpi.modelIndex >= uniqueModels.size()) continue;
+                        const ModelData& vmd = uniqueModels[vpi.modelIndex];
+                        const Vector3 rc = QuatRotateVector(vpi.rotation, vmd.boundCenter);
+                        c = Vector3(vpi.position.m_X + rc.m_X, vpi.position.m_Y + rc.m_Y, vpi.position.m_Z + rc.m_Z);
+                        r = fmaxf(0.3f, vmd.boundRadius * 0.8f);
+                        hpType = vv.isTurret ? (vv.alive ? kHtBuilding : kHtBuildingDead) : kHtVehicle;
+                        if (vv.isTurret && !vv.alive) continue;
+                        aff = (vv.team <= 0) ? 0 : (IsHostile(soldier.team, vv.team) ? -1 : 1);
+                        auto vdit = g_vehicleClassDefs.find(vv.cls);
+                        const float maxH = (vdit != g_vehicleClassDefs.end()) ? vdit->second.maxHealth : 1000.0f;
+                        const float hp = w.repairAddHealth[hpType], am = w.repairAddAmmo[hpType];
+                        repairable = (hp > 0.0f && vv.hitPoints < maxH) || am > 0.0f;
+                    }
+                    ++cands;
+                    const int sideBit = 1 << (aff + 1);
+                    if ((sideBit & w.targetSides) == 0) { rejSide = aff; continue; }
+                    ++passedSides;
+                    if (((1 << hpType) & w.lockTypesMask) == 0) { rejType = hpType; continue; }
+                    ++passedTypes;
+                    const float dx = c.m_X - eye.m_X, dy = c.m_Y - eye.m_Y, dz = c.m_Z - eye.m_Z;
+                    const float along = dx * aimDir.m_X + dy * aimDir.m_Y + dz * aimDir.m_Z;
+                    if (along < 0.0f || along > r + fRange) { rejAng = 90.0f; continue; }
+                    const float ox = dx - aimDir.m_X * along, oy = dy - aimDir.m_Y * along, oz = dz - aimDir.m_Z * along;
+                    const float off2 = ox * ox + oy * oy + oz * oz;
+                    const float cone = along * fAngle + r;
+                    if (off2 > cone * cone)
+                    { rejAng = atan2f(sqrtf(off2), fmaxf(along, 0.01f)) * 57.29578f; continue; }
+                    ++passedCone;
+                    if (repairable) ++passedRepair;
+                    const float prio = off2 * 16.0f + along;
+                    if (prio < bestPrio)
+                    {
+                        bestPrio = prio; bestOff = sqrtf(off2); bestAlong = along; logKind = kind; logIdx = idx;
+                        bestRepairable = repairable;
+                        pickKind = repairable ? kind : 0;
+                        if (kind == 1) { best = repairable ? idx : -1; bestVeh = -1; }
+                        else { bestVeh = repairable ? idx : -1; best = -1; }
+                    }
+                }
+            }
+            if (g_repairLockLog)
+            {
+                const char* logCls = (logKind == 1 && logIdx >= 0 && (size_t)logIdx < g_stations.size()) ? g_stations[(size_t)logIdx].cls.c_str()
+                                   : (logKind == 2 && logIdx >= 0 && (size_t)logIdx < g_vehicles.size()) ? g_vehicles[(size_t)logIdx].cls.c_str() : "";
+                checkpointf("REPAIRLOCK shot: pick %s%s%s (repairable %d), cands %d (sides %d, types %d, cone %d, repairable %d) | cone %.2f rad (%.1f deg half), range %.1f | off %.2f along %.2f prio %.1f | sides 0x%x types 0x%x%s",
+                            logKind == 1 ? "station " : (logKind == 2 ? "vehicle " : "NONE "), logCls,
+                            (logKind == 0 && rejType >= 0) ? " (a candidate failed the TYPE mask)" : "",
+                            (int)bestRepairable, cands, passedSides, passedTypes, passedCone, passedRepair, fAngle,
+                            atanf(fAngle) * 57.29578f, fRange, bestOff, bestAlong, bestPrio,
+                            (unsigned)w.targetSides, (unsigned)w.lockTypesMask,
+                            g_repairLockOldDbg ? " [replockold]" : "");
+            }
+            (void)rejType; (void)rejSide; (void)rejAng;
+        }
+        if (g_repairLockOldDbg && g_repairLockLog)
+            checkpointf("REPAIRLOCK old shot: %s%s%s (cone half %.1f deg, range %.1f)", best >= 0 ? "station" : "",
+                        bestVeh >= 0 ? "vehicle" : "", (best < 0 && bestVeh < 0) ? "NONE" : "", halfAng * 57.29578f, range);
         if (bestVeh >= 0)
         {
             VehicleState& vv = g_vehicles[(size_t)bestVeh];
@@ -3635,7 +3700,6 @@ int main(int argc, char *argv[])
         if (best < 0 && nearSt >= 0 && nearD < range + 3.0f)
             checkpointf("M472 repair shot found no droid: nearest #%d %.2f m from its surface (range %.1f), %.0f deg outside it (cone half %.0f)",
                 nearSt, nearD, range, nearAng * 57.29578f, halfAng * 57.29578f);
-
         {
             const float sd = (w.shotDelay > 0.0f) ? w.shotDelay : 0.5f;
             g_playerRepairLoopSec = sd + 0.1f;
@@ -3643,7 +3707,6 @@ int main(int argc, char *argv[])
             SpawnEffect("com_sfx_repair", fx, 32);
         }
         if (best < 0) return false;
-
         const float step = 1.0f;
         const bool worked = RepairStation((size_t)best, w.repairBuildingRebuild * step, w.repairBuildingHealth * step, placed);
         if (worked)
@@ -3659,7 +3722,6 @@ int main(int argc, char *argv[])
     bool selectWasDownLastFrame = false;
     bool jumpWasDownLastFrame = false;
     bool crouchWasDownLastFrame = false;
-
     bool debugCollisionOverlay = false;
     bool startWasDownLastFrame = false;
 
@@ -3672,7 +3734,6 @@ int main(int argc, char *argv[])
     ResolvePickupSoundClipsForAllWeapons();
     logLoadTiming("M532 weapon sound resolution");
     InitAmbience(placed, uniqueModels);
-
     {
         const std::string ambStream = CampAmbientStreamFromCues();
         checkpointf("MUSICERA: mission \"%s\" names stream \"%s\" (%s)", g_map.mission.c_str(),
@@ -3682,7 +3743,6 @@ int main(int argc, char *argv[])
     }
     logLoadTiming("M532 ambience + music");
     InitVoiceOver();
-
     g_streamingThreadRunning = true;
     g_streamingThreadId = sceKernelCreateThread("audio_streaming_thread", StreamingThreadMain, 0x10000100, 0x10000, 0, 0, nullptr);
     if (g_streamingThreadId >= 0) sceKernelStartThread(g_streamingThreadId, 0, nullptr);
@@ -3703,12 +3763,9 @@ int main(int argc, char *argv[])
     uint32_t culledWindow = 0, drawnWindow = 0;
 
     uint64_t usClear = 0, usSky = 0, usTerrain = 0, usAnim = 0, usInstances = 0, usOverlay = 0, usSwap = 0, usCPTick = 0;
-
     uint64_t usCollision = 0;
-
     uint64_t usSoldier = 0, usAIUpdate = 0, usFrameTotal = 0;
     uint64_t usAICombat = 0;
-
     uint64_t usSoldAnim = 0;
     uint64_t usSoldColl = 0;
     uint64_t usSoldFire = 0;
@@ -3730,29 +3787,23 @@ int main(int argc, char *argv[])
         uint64_t nowTime = sceKernelGetProcessTimeWide();
         float deltaSec = (float)(nowTime - lastFrameTime) / 1000000.0f;
         lastFrameTime = nowTime;
-
         if (deltaSec > 0.0667f) deltaSec = 0.0667f;
         if (g_kasFreeze) deltaSec = 0.0f;
-
         if (!UiPausesGame()) animClockSec += deltaSec;
         const uint64_t frameT0 = sceKernelGetProcessTimeWide();
         const uint64_t frameRealT0 = g_spkFrameDbg ? PerfRealUs() : 0;
         g_spkMark[0] = frameRealT0;
-
         uint64_t spkPeriodicUs = 0;
         if (deltaSec > 0.0001f) currentFPS = 1.0f / deltaSec;
         fpsWindowFrames++;
-
         static uint32_t s_ftOver45 = 0, s_ftOver70 = 0; static float s_ftMaxMs = 0.0f, s_ftMinMs = 1e9f;
         { const float ms = deltaSec * 1000.0f; if (ms > 45.0f) ++s_ftOver45; if (ms > 70.0f) ++s_ftOver70;
           if (ms > s_ftMaxMs) s_ftMaxMs = ms; if (ms < s_ftMinMs) s_ftMinMs = ms; }
         if (nowTime - fpsWindowStart >= 1000000)
         {
-
             struct PeriodicReportPhaseCtx { decltype(animResetCountWindow)& animResetCountWindow_; decltype(culledWindow)& culledWindow_; decltype(drawnWindow)& drawnWindow_; decltype(fpsWindowFrames)& fpsWindowFrames_; decltype(fpsWindowStart)& fpsWindowStart_; decltype(instanceDrawCallsWindow)& instanceDrawCallsWindow_; decltype(lastCurrentAnim)& lastCurrentAnim_; decltype(lastTargetFrame)& lastTargetFrame_; decltype(lastWalkValue)& lastWalkValue_; decltype(lastWantAnim)& lastWantAnim_; decltype(nowTime)& nowTime_; decltype(placed)& placed_; decltype(s_ftMaxMs)& s_ftMaxMs_; decltype(s_ftMinMs)& s_ftMinMs_; decltype(s_ftOver45)& s_ftOver45_; decltype(s_ftOver70)& s_ftOver70_; decltype(soldier)& soldier_; decltype(soldierControlMode)& soldierControlMode_; decltype(spkPeriodicUs)& spkPeriodicUs_; decltype(terrainData)& terrainData_; decltype(uniqueModels)& uniqueModels_; decltype(usAICombat)& usAICombat_; decltype(usAIUpdate)& usAIUpdate_; decltype(usAnim)& usAnim_; decltype(usCPTick)& usCPTick_; decltype(usClear)& usClear_; decltype(usCollision)& usCollision_; decltype(usCombatFire)& usCombatFire_; decltype(usCombatThink)& usCombatThink_; decltype(usFrameTotal)& usFrameTotal_; decltype(usInstances)& usInstances_; decltype(usOverlay)& usOverlay_; decltype(usSky)& usSky_; decltype(usSoldAnim)& usSoldAnim_; decltype(usSoldColl)& usSoldColl_; decltype(usSoldFire)& usSoldFire_; decltype(usSoldier)& usSoldier_; decltype(usSwap)& usSwap_; decltype(usTerrain)& usTerrain_; };
             PeriodicReportPhaseCtx periodicReportPhaseCtx{ animResetCountWindow, culledWindow, drawnWindow, fpsWindowFrames, fpsWindowStart, instanceDrawCallsWindow, lastCurrentAnim, lastTargetFrame, lastWalkValue, lastWantAnim, nowTime, placed, s_ftMaxMs, s_ftMinMs, s_ftOver45, s_ftOver70, soldier, soldierControlMode, spkPeriodicUs, terrainData, uniqueModels, usAICombat, usAIUpdate, usAnim, usCPTick, usClear, usCollision, usCombatFire, usCombatThink, usFrameTotal, usInstances, usOverlay, usSky, usSoldAnim, usSoldColl, usSoldFire, usSoldier, usSwap, usTerrain };
             PeriodicReportPhase(periodicReportPhaseCtx);
-
         }
         const uint64_t spk0Anim = usAnim, spk0Inst = usInstances, spk0Over = usOverlay, spk0Swap = usSwap,
                        spk0Sold = usSoldier, spk0AI = usAIUpdate, spk0Comb = usAICombat, spk0Coll = usCollision,
@@ -3766,13 +3817,10 @@ int main(int argc, char *argv[])
             ++s_padSelFrame;
         }
         KeepAwakeForTests();
-
         {
-
-            struct AutotestPhaseCtx { decltype(beginSoldierDeath)& beginSoldierDeath_; decltype(camPos)& camPos_; decltype(debugCollisionOverlay)& debugCollisionOverlay_; decltype(deltaSec)& deltaSec_; decltype(pad)& pad_; decltype(placed)& placed_; decltype(restartMatch)& restartMatch_; decltype(soldier)& soldier_; decltype(soldierModelIndex)& soldierModelIndex_; decltype(terrainData)& terrainData_; decltype(uniqueModels)& uniqueModels_; };
-            AutotestPhaseCtx autotestPhaseCtx{ beginSoldierDeath, camPos, debugCollisionOverlay, deltaSec, pad, placed, restartMatch, soldier, soldierModelIndex, terrainData, uniqueModels };
+            struct AutotestPhaseCtx { decltype(beginSoldierDeath)& beginSoldierDeath_; decltype(camPos)& camPos_; decltype(camYaw)& camYaw_; decltype(camPitch)& camPitch_; decltype(debugCollisionOverlay)& debugCollisionOverlay_; decltype(deltaSec)& deltaSec_; decltype(pad)& pad_; decltype(placed)& placed_; decltype(restartMatch)& restartMatch_; decltype(soldier)& soldier_; decltype(soldierModelIndex)& soldierModelIndex_; decltype(terrainData)& terrainData_; decltype(uniqueModels)& uniqueModels_; };
+            AutotestPhaseCtx autotestPhaseCtx{ beginSoldierDeath, camPos, camYaw, camPitch, debugCollisionOverlay, deltaSec, pad, placed, restartMatch, soldier, soldierModelIndex, terrainData, uniqueModels };
             AutotestPhase(autotestPhaseCtx);
-
         }
 
         if (IgmFrame(pad.buttons))
@@ -3787,8 +3835,7 @@ int main(int argc, char *argv[])
         UiHandleInput(pad.buttons, uiPrevButtons);
         const bool uiOwnsInput = UiIsActive();
         if (uiOwnsInput) g_uiOpenAnimSec += deltaSec;
-
-        if (!UiPausesGame()) TickHeroManager(deltaSec, soldier.team, placed);
+        if (!UiPausesGame()) TickHeroManager(deltaSec, soldier.team, placed, !soldier.dying);
         if (!UiPausesGame()) GcBonusTick(deltaSec, placed);
         {
             static uint32_t s_heroPrev = 0, s_heroSwallow = 0;
@@ -3797,11 +3844,54 @@ int main(int argc, char *argv[])
             s_heroSwallow &= pad.buttons;
             const int ht = soldier.team;
             const bool promptUp = ht >= 1 && ht < 8 && g_heroTeam[ht].offered && !soldier.dying && !uiOwnsInput && soldierControlMode;
-            if (promptUp && (down & SCE_CTRL_LEFT))
+            if (g_campAcceptHeroHandle >= 0 && ht >= 1 && ht < 8 && !soldier.dying && !uiOwnsInput)
             {
-
+                const int want = g_campAcceptHeroHandle;
+                g_campAcceptHeroHandle = -1;
+                const std::string* hc = HeroClassForTeam(ht);
+                if (hc == nullptr)
+                    checkpointf("CAMP4 AcceptHero(%d): team %d has no hero class - nothing to accept", want, ht);
+                else if (!g_heroTeam[ht].unlocked)
+                    checkpointf("CAMP4 AcceptHero(%d): team %d's hero is not unlocked - retail's netHeroNextPlayerID test refuses", want, ht);
+                else if (g_playerIsHero)
+                    checkpointf("CAMP4 AcceptHero(%d): the player already holds \"%s\" - no unit to vanish", want, hc->c_str());
+                else
+                {
+                    HeroTeamState& h = g_heroTeam[ht];
+                    h.offered = false; h.available = false; h.playerDeclined = false;
+                    g_campHeroRules.firstUnlocked[ht] = false;
+                    g_playerHeroOwned[ht] = true;
+                    checkpointf("HEROOWN set team %d: script AcceptHero(0) - ownership survives the hero's death t=%.2f", ht, MissionClockSec());
+                    g_playerIsHero = true; g_heroSwapHidden = true; g_playerHeroKillsSpawn = 0; g_heroKillHealHp = 0.0f;
+                    if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
+                    {
+                        VehicleState& pv = g_vehicles[(size_t)g_playerVehicle];
+                        if (pv.pilot == -2) pv.pilot = -1;
+                        for (int g = 0; g < MAX_GUN_SEATS; ++g) if (pv.gunner[g] == -2) pv.gunner[g] = -1;
+                        pv.awake = true; pv.settleSec = 0.0f;
+                    }
+                    g_playerVehicle = -1; g_playerSeat = 0;
+                    soldier.velForward = soldier.velStrafe = 0.0f;
+                    UiOpenPostSelect(ht);
+                    checkpointf("CAMP4 AcceptHero(%d): \"%s\" is the player's now (T1d NetGame::AcceptHero + InstantVanish) - the spawn screens open, no death event t=%.2f", want, hc->c_str(), MissionClockSec());
+                }
+            }
+            if (!g_spawnSelOldDbg && ht >= 1 && ht < 8 && g_heroTeam[ht].offered && soldier.dying && !g_playerIsHero && !uiOwnsInput)
+            {
                 HeroTeamState& h = g_heroTeam[ht];
                 h.offered = false; h.available = false; h.playerDeclined = false;
+                g_playerHeroOwned[ht] = true;
+                checkpointf("HEROOWN set team %d: accept on death t=%.2f", ht, MissionClockSec());
+                g_playerIsHero = true; g_playerHeroKillsSpawn = 0; g_heroKillHealHp = 0.0f;
+                checkpointf("SPAWNSEL hero: the player died inside the offer - accepted (T1p re-bf2-hero-flow §3); the class screen lists \"%s\"",
+                            HeroClassForTeam(ht) ? HeroClassForTeam(ht)->c_str() : "?");
+            }
+            if (promptUp && (down & SCE_CTRL_LEFT))
+            {
+                HeroTeamState& h = g_heroTeam[ht];
+                h.offered = false; h.available = false; h.playerDeclined = false;
+                g_playerHeroOwned[ht] = true;
+                checkpointf("HEROOWN set team %d: prompt accept t=%.2f", ht, MissionClockSec());
                 g_playerIsHero = true; g_heroSwapHidden = true; g_playerHeroKillsSpawn = 0; g_heroKillHealHp = 0.0f;
                 if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
                 {
@@ -3824,22 +3914,18 @@ int main(int argc, char *argv[])
             if (promptUp) s_heroSwallow |= pad.buttons & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT);
             pad.buttons &= ~s_heroSwallow;
         }
-
         g_uiSwallowButtons &= pad.buttons;
         uint32_t gameplayButtons = pad.buttons & ~g_uiSwallowButtons;
         if (g_autoTriPress) { gameplayButtons |= SCE_CTRL_TRIANGLE; g_autoTriPress = false; }
         {
-
             struct UiInputPhaseCtx { decltype(beginSoldierDeath)& beginSoldierDeath_; decltype(camSecCenterY)& camSecCenterY_; decltype(debugCollisionOverlay)& debugCollisionOverlay_; decltype(deltaSec)& deltaSec_; decltype(gameplayButtons)& gameplayButtons_; decltype(placed)& placed_; decltype(restartMatch)& restartMatch_; decltype(soldier)& soldier_; decltype(soldierControlMode)& soldierControlMode_; decltype(soldierModelIndex)& soldierModelIndex_; decltype(soldierTerrainHint)& soldierTerrainHint_; decltype(terrainData)& terrainData_; decltype(uiOwnsInput)& uiOwnsInput_; decltype(uniqueModels)& uniqueModels_; };
             UiInputPhaseCtx uiInputPhaseCtx{ beginSoldierDeath, camSecCenterY, debugCollisionOverlay, deltaSec, gameplayButtons, placed, restartMatch, soldier, soldierControlMode, soldierModelIndex, soldierTerrainHint, terrainData, uiOwnsInput, uniqueModels };
             UiInputPhase(uiInputPhaseCtx);
-
         }
         uiPrevButtons = pad.buttons;
         LaatSpawnCensus(deltaSec, placed, uniqueModels, terrainData);
 
         const bool inputBlocked = soldier.dying || uiOwnsInput || soldier.thrown;
-
         if (!g_axisCalibrated)
         {
             static int calFrames = 0;
@@ -3858,7 +3944,6 @@ int main(int argc, char *argv[])
         static const bool kComboAnimatedMove = true;
         if (kComboAnimatedMove && g_pc.st >= 0 && g_pc.move && !soldier.dying && g_playerVehicle < 0)
         {
-
             const float rel = AngleDiff(soldier.yaw, soldier.bodyYaw);
             const float f = g_pc.moveFwd / 8.0f, sd = g_pc.moveSide / 8.0f;
             moveY = fmaxf(-1.0f, fminf(1.0f, f * cosf(rel) - sd * sinf(rel)));
@@ -3878,7 +3963,6 @@ int main(int argc, char *argv[])
             if (s_wtT > 0.5f)
             {
                 s_wtT = 0.0f; s_wtClock += 0.5f;
-
                 static float s_lastDist = 1e9f; static bool s_dumped = false;
                 if (!s_dumped && s_lastDist - sqrtf(wx * wx + wz * wz) < 0.02f)
                 {
@@ -3906,7 +3990,6 @@ int main(int argc, char *argv[])
                             soldier.velForward, soldier.velStrafe, (int)inputBlocked, (int)soldier.dying, (int)soldier.grounded);
             }
         }
-
         int ctrlMode = g_playerIsHero ? CTRL_MODE_JEDI : CTRL_MODE_SOLDIER;
         if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
         {
@@ -3934,7 +4017,6 @@ int main(int argc, char *argv[])
                 }
             }
         }
-
         {
             static int s_rampMode = -1, s_rampVeh = -2, s_rampSeat = -1;
             if (ctrlMode != s_rampMode || g_playerVehicle != s_rampVeh || g_playerSeat != s_rampSeat || soldier.dying)
@@ -3984,12 +4066,11 @@ int main(int argc, char *argv[])
             g_bbMatchSec += deltaSec;
             if (g_bbTraceLeft > 0.0f) g_bbTraceLeft -= deltaSec;
             for (float at : g_bbAtSec) if (bbPrev < at && g_bbMatchSec >= at) BlackBoxDump(placed, soldier.position, soldier.yaw, g_bbMatchSec, "autotest");
-
             if (g_ptrackDbg && (int)(bbPrev * 4.0f) != (int)(g_bbMatchSec * 4.0f))
             {
                 static FILE* s_pt = nullptr;
                 if (s_pt == nullptr && (s_pt = fopen("ux0:data/swbf2/ptrack.csv", "w")) != nullptr)
-                    fprintf(s_pt, "row,id,gen,t,x,y,z,team,cls,a,b,c,d,e,f,g\n");
+                    fprintf(s_pt, "row,id,gen,t,x,y,z,team,cls,a,b,c,d,e,f,g,h,i,j\n");
                 if (s_pt)
                 {
                     for (size_t i = 0; i < g_aiUnits.size(); ++i)
@@ -3997,7 +4078,6 @@ int main(int argc, char *argv[])
                         const AIUnitState& a = g_aiUnits[i];
                         if (a.life != AI_LIFE_ALIVE || a.placedIndex >= placed.size()) continue;
                         const PlacedInstance& q = placed[a.placedIndex];
-
                         fprintf(s_pt, "S,%u,%u,%.3f,%.2f,%.2f,%.2f,%d,-,%d,%d,%d,%.1f,%d,%d,%u\n", (unsigned)i, (unsigned)a.lifeGen, g_bbMatchSec,
                             q.position.m_X, q.position.m_Y, q.position.m_Z, q.team, q.inVehicle ? a.vehicle : -1, a.vehicleSeat, (int)a.why, a.goalD,
                             a.vehicleClaim, (a.rwActive ? 1 : 0) | (!a.navPath.empty() ? 2 : 0) | ((!a.navPath.empty() && a.navPathIndex >= a.navPath.size()) ? 4 : 0) | (a.flyer ? 8 : 0),
@@ -4012,15 +4092,22 @@ int main(int argc, char *argv[])
                         float cpD = -1.0f;
                         if (drv && drv->vehPathCp >= 0 && (size_t)drv->vehPathCp < g_commandPosts.size())
                         { const Vector3& c = g_commandPosts[(size_t)drv->vehPathCp].position; cpD = sqrtf((c.m_X - vpos.m_X) * (c.m_X - vpos.m_X) + (c.m_Z - vpos.m_Z) * (c.m_Z - vpos.m_Z)); }
-
-                        fprintf(s_pt, "V,%u,0,%.3f,%.2f,%.2f,%.2f,%d,%s,%d,%d,%d,%.1f,%d,%d,%d\n", (unsigned)i, g_bbMatchSec, vpos.m_X, vpos.m_Y, vpos.m_Z, v.team, v.cls.c_str(),
+                        const CommandPostState* gcpP = (drv && drv->vehPathCp >= 0 && (size_t)drv->vehPathCp < g_commandPosts.size())
+                                                       ? &g_commandPosts[(size_t)drv->vehPathCp] : nullptr;
+                        const int inReg = (gcpP && gcpP->hasCaptureRegion && PointInRegion(gcpP->captureRegionPos, gcpP->captureRegionRot,
+                                                                                           gcpP->captureRegionSize, gcpP->captureRegionType, vpos)) ? 1 : 0;
+                        float goalXZ = -1.0f;
+                        if (gcpP)
+                        { const Vector3& c = gcpP->hasCaptureRegion ? gcpP->captureRegionPos : gcpP->position;
+                          goalXZ = sqrtf((c.m_X - vpos.m_X) * (c.m_X - vpos.m_X) + (c.m_Z - vpos.m_Z) * (c.m_Z - vpos.m_Z)); }
+                        fprintf(s_pt, "V,%u,0,%.3f,%.2f,%.2f,%.2f,%d,%s,%d,%d,%d,%.1f,%d,%d,%d,%s,%d,%.1f\n", (unsigned)i, g_bbMatchSec, vpos.m_X, vpos.m_Y, vpos.m_Z, v.team, v.cls.c_str(),
                             v.pilot, (int)(v.throttleIn * 100.0f), v.aiHolding ? 1 : 0, cpD, v.flyState,
-                            drv ? ((drv->vehReverseSec > 0.0f ? 1 : 0) | (drv->vehAvoidSec > 0.0f ? 2 : 0) | (!drv->vehPath.empty() ? 4 : 0)) : 0, drv ? drv->vehPathCp : -1);
+                            drv ? ((drv->vehReverseSec > 0.0f ? 1 : 0) | (drv->vehAvoidSec > 0.0f ? 2 : 0) | (!drv->vehPath.empty() ? 4 : 0)) : 0, drv ? drv->vehPathCp : -1,
+                            gcpP ? gcpP->name.c_str() : "-", inReg, goalXZ);
                     }
                     fflush(s_pt);
                 }
             }
-
             if (g_bbSamples && (int)(bbPrev * 4.0f) != (int)(g_bbMatchSec * 4.0f))
             {
                 static FILE* s_smp = nullptr;
@@ -4054,10 +4141,8 @@ int main(int argc, char *argv[])
         }
 
         const bool startDownNow = (pad.buttons & SCE_CTRL_START) != 0;
-
         if (startDownNow && !startWasDownLastFrame && !uiOwnsInput)
         {
-
             UiOpenPauseMenu();
         }
         startWasDownLastFrame = startDownNow;
@@ -4067,7 +4152,6 @@ int main(int argc, char *argv[])
 
         const uint64_t soldierT0 = sceKernelGetProcessTimeWide();
         Vector3 vehCamHullPos(0.0f, 0.0f, 0.0f);
-
         {
             static bool triPrev = false;
             const bool triNow = (gameplayButtons & SCE_CTRL_TRIANGLE) != 0;
@@ -4084,7 +4168,6 @@ int main(int argc, char *argv[])
                 for (size_t vi = 0; vi < g_vehicles.size(); ++vi)
                 {
                     const VehicleState& v = g_vehicles[vi];
-
                     const bool friendlyAi = v.pilot >= 0 && (size_t)v.pilot < g_aiUnits.size() && v.team == soldier.team;
                     auto gdit = g_vehicleClassDefs.find(v.cls);
                     const bool gunnerFree = gdit != g_vehicleClassDefs.end() && FirstFreeGunSeat(v, gdit->second) > 0
@@ -4107,7 +4190,6 @@ int main(int argc, char *argv[])
                     VehicleState& v = g_vehicles[(size_t)best];
                     if (v.isRemoteTerminal)
                     {
-
                         if (v.remoteGun < 0 || (size_t)v.remoteGun >= g_vehicles.size() || !g_vehicles[(size_t)v.remoteGun].alive)
                         {
                             checkpointf("SPACEROOM remote terminal \"%s\": no usable remote gun (%d) - cannot man it",
@@ -4138,11 +4220,9 @@ int main(int argc, char *argv[])
                     }
                     else
                     {
-
                     auto sdit = g_vehicleClassDefs.find(v.cls);
                     const int freeGun = (sdit != g_vehicleClassDefs.end()) ? FirstFreeGunSeat(v, sdit->second) : 0;
                     g_playerSeat = 0;
-
                     static int s_seatOld = -1;
                     if (s_seatOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_seatOld = strstr(ab, "seatretailold") ? 1 : 0; }
                     if (v.pilot != -1 && freeGun > 0 && (s_seatOld || v.pilot < 0 || (size_t)v.pilot >= g_aiUnits.size())) g_playerSeat = freeGun;
@@ -4204,7 +4284,6 @@ int main(int argc, char *argv[])
             {
                 if (g_playerRemoteTerminal >= 0)
                 {
-
                     if ((size_t)g_playerRemoteTerminal < g_vehicles.size())
                     {
                         VehicleState& term = g_vehicles[(size_t)g_playerRemoteTerminal];
@@ -4257,7 +4336,6 @@ int main(int argc, char *argv[])
                 auto dit = g_vehicleClassDefs.find(v.cls);
                 const float side = (dit != g_vehicleClassDefs.end()) ? dit->second.hullRadius + 1.0f : 3.0f;
                 const Vector3 vp = placed[v.placedIndex].position;
-
                 const bool isFlyer = (dit != g_vehicleClassDefs.end()) && dit->second.IsFlyer();
                 if (isFlyer && v.flyState != 0 && !g_exitAnywhereDbg)
                 {
@@ -4271,7 +4349,6 @@ int main(int argc, char *argv[])
                     out = ExitSpotOld(vp, v.yaw, side, terrainData, uniqueModels, placed, v.cls.c_str());
                 else
                 {
-
                     const float hullR = (dit != g_vehicleClassDefs.end()) ? dit->second.hullRadius : 2.0f;
                     Vector3 collC = vp; float collR = hullR;
                     if (isFlyer && !g_exitHullDbg)
@@ -4297,7 +4374,6 @@ int main(int argc, char *argv[])
                 if (v.pilot == -2) v.pilot = -1;
                 for (int g = 0; g < MAX_GUN_SEATS; ++g) if (v.gunner[g] == -2) v.gunner[g] = -1;
                 v.awake = true; v.settleSec = 0.0f;
-
                 if (!g_aiBoardOldDbg)
                 {
                     v.holdForPlayerUntil = g_aiClock + 30.0f;
@@ -4309,11 +4385,9 @@ int main(int argc, char *argv[])
                 }
                 }
             }
-
             if (vehBeforeTri < 0 && g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size()
                 && g_vehicles[(size_t)g_playerVehicle].placedIndex < placed.size())
                 CampFireEnterVehicle(g_playerSoldierForScripts, placed[g_vehicles[(size_t)g_playerVehicle].placedIndex].instName);
-
             else if (triPressed && vehBeforeTri < 0 && g_playerVehicle < 0 && !g_playerIsHero && !UiIsActive())
             {
                 const Vector3 eyeDir = GetForward(soldier.yaw, soldier.pitch);
@@ -4328,7 +4402,6 @@ int main(int argc, char *argv[])
                     const float d = sqrtf(dx * dx + dy * dy + dz * dz);
                     if (d > 0.0001f && (eyeDir.m_X * dx + eyeDir.m_Y * dy + eyeDir.m_Z * dz) / d > 0.15f) post = (int)ci;
                 }
-
                 static int s_crOld = -1;
                 if (s_crOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_crOld = strstr(ab, "classradiusold") ? 1 : 0; }
                 for (size_t ci = 0; ci < g_commandPosts.size() && post < 0 && !s_crOld; ++ci)
@@ -4349,45 +4422,36 @@ int main(int argc, char *argv[])
         }
         if (g_playerVehicleKilled)
         {
-
             g_playerVehicleKilled = false;
             g_playerVehicle = -1;
             g_playerRemoteTerminal = -1;
-
             if (!soldier.dying) g_playerBlastDamagePending += 1.0e6f;
         }
         if (g_tmgr.active && (g_playerVehicle < 0 || g_playerSeat != 0)) TmgrClear();
-
         if (g_playerPilotDeleted)
         {
             if (!soldier.dying && g_playerBlastDamagePending <= 0.0f) g_playerPilotDeleted = false;
             else { soldier.position = g_playerPilotDeletedAt; soldier.velForward = soldier.velStrafe = 0.0f; soldier.thrown = false; }
         }
-
         float rdMoveX = moveX, rdMoveY = moveY, rdLookX = lookX, rdLookY = lookY;
         uint32_t rdButtons = gameplayButtons;
         const uint32_t rdPadButtons = pad.buttons;
         const bool remoteFlying = soldierControlMode && (g_remoteDroid.active || g_guided.active) && g_playerVehicle < 0;
         g_padPlayerPos = soldier.position; g_padPlayerOnFoot = soldierControlMode && g_playerVehicle < 0 && !soldier.dying;
-
         if (remoteFlying) { moveX = moveY = lookX = lookY = 0.0f; gameplayButtons = 0; pad.buttons = 0; }
         if (!(soldierControlMode && g_playerVehicle >= 0)) g_camRoll = 0.0f;
         g_vehCamDroveVeh = -1;
         if (soldierControlMode && g_playerVehicle >= 0)
         {
-
             struct UpdatePlayerVehiclePhaseCtx { decltype(camPitch)& camPitch_; decltype(camPos)& camPos_; decltype(camYaw)& camYaw_; decltype(deltaSec)& deltaSec_; decltype(gameplayButtons)& gameplayButtons_; decltype(lookX)& lookX_; decltype(lookY)& lookY_; decltype(moveX)& moveX_; decltype(moveY)& moveY_; decltype(placed)& placed_; decltype(soldier)& soldier_; decltype(terrainData)& terrainData_; decltype(tickOfficerEffects)& tickOfficerEffects_; decltype(uniqueModels)& uniqueModels_; decltype(vehCamHullPos)& vehCamHullPos_; };
             UpdatePlayerVehiclePhaseCtx updatePlayerVehiclePhaseCtx{ camPitch, camPos, camYaw, deltaSec, gameplayButtons, lookX, lookY, moveX, moveY, placed, soldier, terrainData, tickOfficerEffects, uniqueModels, vehCamHullPos };
             UpdatePlayerVehiclePhase(updatePlayerVehiclePhaseCtx);
-
         }
         else if (soldierControlMode)
         {
-
             struct UpdatePlayerOnFootPhaseCtx { decltype(ANIM_FPS)& ANIM_FPS_; decltype(PITCH_LIMIT)& PITCH_LIMIT_; decltype(PlayerRepairShot)& PlayerRepairShot_; decltype(animResetCountWindow)& animResetCountWindow_; decltype(applySoldierDamage)& applySoldierDamage_; decltype(camPitch)& camPitch_; decltype(camPos)& camPos_; decltype(camSecBack)& camSecBack_; decltype(camSecCenterY)& camSecCenterY_; decltype(camSecHeight)& camSecHeight_; decltype(camSecLateral)& camSecLateral_; decltype(camSecTilt)& camSecTilt_; decltype(camYaw)& camYaw_; decltype(crouchWasDownLastFrame)& crouchWasDownLastFrame_; decltype(deltaSec)& deltaSec_; decltype(gameplayButtons)& gameplayButtons_; decltype(hpWeaponsFound)& hpWeaponsFound_; decltype(hpWeaponsTransform)& hpWeaponsTransform_; decltype(inputBlocked)& inputBlocked_; decltype(jumpWasDownLastFrame)& jumpWasDownLastFrame_; decltype(lastCurrentAnim)& lastCurrentAnim_; decltype(lastTargetFrame)& lastTargetFrame_; decltype(lastWalkValue)& lastWalkValue_; decltype(lastWantAnim)& lastWantAnim_; decltype(lookX)& lookX_; decltype(lookY)& lookY_; decltype(moveX)& moveX_; decltype(moveY)& moveY_; decltype(pad)& pad_; decltype(placed)& placed_; decltype(reloadWasDownLastFrame)& reloadWasDownLastFrame_; decltype(soldier)& soldier_; decltype(soldierBlendedBones)& soldierBlendedBones_; decltype(soldierLayer1BlendedBones)& soldierLayer1BlendedBones_; decltype(soldierModelIndex)& soldierModelIndex_; decltype(soldierTerrainHint)& soldierTerrainHint_; decltype(startPlayerReload)& startPlayerReload_; decltype(terrainData)& terrainData_; decltype(tickOfficerEffects)& tickOfficerEffects_; decltype(uiOwnsInput)& uiOwnsInput_; decltype(uniqueModels)& uniqueModels_; decltype(usCollision)& usCollision_; decltype(usSoldAnim)& usSoldAnim_; decltype(usSoldColl)& usSoldColl_; decltype(usSoldFire)& usSoldFire_; };
             UpdatePlayerOnFootPhaseCtx updatePlayerOnFootPhaseCtx{ ANIM_FPS, PITCH_LIMIT, PlayerRepairShot, animResetCountWindow, applySoldierDamage, camPitch, camPos, camSecBack, camSecCenterY, camSecHeight, camSecLateral, camSecTilt, camYaw, crouchWasDownLastFrame, deltaSec, gameplayButtons, hpWeaponsFound, hpWeaponsTransform, inputBlocked, jumpWasDownLastFrame, lastCurrentAnim, lastTargetFrame, lastWalkValue, lastWantAnim, lookX, lookY, moveX, moveY, pad, placed, reloadWasDownLastFrame, soldier, soldierBlendedBones, soldierLayer1BlendedBones, soldierModelIndex, soldierTerrainHint, startPlayerReload, terrainData, tickOfficerEffects, uiOwnsInput, uniqueModels, usCollision, usSoldAnim, usSoldColl, usSoldFire };
             UpdatePlayerOnFootPhase(updatePlayerOnFootPhaseCtx);
-
             if (remoteFlying)
             {
                 moveX = rdMoveX; moveY = rdMoveY; lookX = rdLookX; lookY = rdLookY; gameplayButtons = rdButtons; pad.buttons = rdPadButtons;
@@ -4428,9 +4492,8 @@ int main(int argc, char *argv[])
                 checkpointf("M463 death camera: killer AI %d", dc.killer);
             }
             dc.t += dt;
-
-            static int s_dcOld = -1;
-            if (s_dcOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_dcOld = strstr(ab, "deathcamold") ? 1 : 0; }
+            static int s_dcOld = -1, s_dcNoCol = -1;
+            if (s_dcOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_dcOld = strstr(ab, "deathcamold") ? 1 : 0; s_dcNoCol = strstr(ab, "deathcamnocol") ? 1 : 0; g_deathCamDbg = strstr(ab, "deathcamdbg") ? 1 : 0; }
             if (!s_dcOld)
             {
                 static Vector3 s_mid, s_back;
@@ -4461,16 +4524,58 @@ int main(int argc, char *argv[])
                     const Vector3 back(-dx, -dy, -dz);
                     float hu = 6.0f, hl = 6.0f; Vector3 hp;
                     const Vector3 up(eye.m_X, eye.m_Y + 0.75f, eye.m_Z), lo(eye.m_X, eye.m_Y - 0.75f, eye.m_Z);
-                    if (!FireRayHitTest(up, back, 6.0f, uniqueModels, placed, hu, hp)) hu = 6.0f;
-                    if (!FireRayHitTest(lo, back, 6.0f, uniqueModels, placed, hl, hp)) hl = 6.0f;
+                    if (!s_dcNoCol)
+                    {
+                        auto TerrainRay = [&](const Vector3& o, const Vector3& d, float maxRange) -> float
+                        {
+                            static uint32_t s_dcTerrHint = 0;
+                            float gy0 = 0.0f; Vector3 gn0;
+                            if (!GetTerrainHeightAt(terrainData, o.m_X, o.m_Z, gy0, gn0, s_dcTerrHint)) return maxRange;
+                            const bool above = o.m_Y >= gy0;
+                            for (float t = 0.5f; t <= maxRange; t += 0.5f)
+                            {
+                                float gy = 0.0f; Vector3 gn;
+                                if (GetTerrainHeightAt(terrainData, o.m_X + d.m_X * t, o.m_Z + d.m_Z * t, gy, gn, s_dcTerrHint)
+                                    && ((o.m_Y + d.m_Y * t) >= gy) != above) return t;
+                            }
+                            return maxRange;
+                        };
+                        if (!FireRayHitTest(up, back, 6.0f, uniqueModels, placed, hu, hp, SIZE_MAX, true, nullptr, false, true)) hu = 6.0f;
+                        if (!FireRayHitTest(lo, back, 6.0f, uniqueModels, placed, hl, hp, SIZE_MAX, true, nullptr, false, true)) hl = 6.0f;
+                        hu = fminf(hu, TerrainRay(up, back, 6.0f));
+                        hl = fminf(hl, TerrainRay(lo, back, 6.0f));
+                    }
+                    else
+                    {
+                        if (!FireRayHitTest(up, back, 6.0f, uniqueModels, placed, hu, hp)) hu = 6.0f;
+                        if (!FireRayHitTest(lo, back, 6.0f, uniqueModels, placed, hl, hp)) hl = 6.0f;
+                    }
                     const float dist = fminf(hu, hl) - 1.0f;
                     const Vector3 want(eye.m_X - dx * dist, eye.m_Y - dy * dist, eye.m_Z - dz * dist);
                     dc.pos = Vector3(dc.pos.m_X + (want.m_X - dc.pos.m_X) * blend, dc.pos.m_Y + (want.m_Y - dc.pos.m_Y) * blend, dc.pos.m_Z + (want.m_Z - dc.pos.m_Z) * blend);
                     const float wy = atan2f(-dx, -dz), wp = asinf(fmaxf(-1.0f, fminf(1.0f, dy)));
                     dc.yaw += AngleDiff(dc.yaw, wy) * blend; dc.pitch += (wp - dc.pitch) * blend;
+                    if (g_deathCamDbg)
+                    {
+                        static int s_dcFrames = 0, s_dcBelow = 0, s_dcOcc = 0;
+                        if (dc.t <= dt + 1e-5f) { s_dcFrames = s_dcBelow = s_dcOcc = 0; }
+                        float ty = 0.0f; Vector3 tn; static uint32_t s_dcLogHint = 0;
+                        const bool hasT = GetTerrainHeightAt(terrainData, dc.pos.m_X, dc.pos.m_Z, ty, tn, s_dcLogHint);
+                        const float above = hasT ? dc.pos.m_Y - ty : 0.0f;
+                        bool below = hasT && above < -0.01f;
+                        bool occ = below;
+                        {
+                            float gy = dc.pos.m_Y; Vector3 gn; static uint32_t s_dcGh = 0;
+                            if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, dc.pos.m_X, dc.pos.m_Y - 0.05f, dc.pos.m_Z, s_dcGh, gy, gn)
+                                && dc.pos.m_Y < gy - 0.01f) occ = true;
+                        }
+                        ++s_dcFrames; if (below) ++s_dcBelow; if (occ) ++s_dcOcc;
+                        checkpointf("DEATHCAMRC pose %d t %.2f cam (%.2f %.2f %.2f) terrain %.2f above %+.2f %s%s",
+                                    g_deathCamRigPose, dc.t, dc.pos.m_X, dc.pos.m_Y, dc.pos.m_Z, ty, above,
+                                    below ? "BELOW" : "grounded", occ ? " OCCLUDED" : "");
+                    }
                 }
                 dc.zoom = 1.0f;
-
                 if (!soldier.thrown && soldier.deathAnimTimer <= 0.0f) dc.holdT += dt;
                 if (dc.holdT >= (killerOk ? 4.0f : 1.5f) && !dc.done) { dc.done = true; checkpointf("DEATHCAM done at %.1fs (killer %d)", dc.t, killerOk ? dc.killer : -1); }
                 camPos = dc.pos; camYaw = dc.yaw; camPitch = dc.pitch;
@@ -4492,7 +4597,6 @@ int main(int argc, char *argv[])
             const bool landed = !soldier.thrown;
             if (dc.phase == 0)
             {
-
                 float ox = dc.pos.m_X - body.m_X, oy = dc.pos.m_Y - body.m_Y, oz = dc.pos.m_Z - body.m_Z;
                 float ol = sqrtf(ox * ox + oy * oy + oz * oz);
                 if (ol < 0.01f) { ox = 0.0f; oy = 1.0f; oz = 1.0f; ol = 1.4142f; }
@@ -4510,7 +4614,6 @@ int main(int argc, char *argv[])
                     dc.holdT += dt;
                     if (dc.holdT >= DEATHCAM_BODY_HOLD_SEC)
                     {
-
                         const bool killerOk = dc.killer >= 0 && (size_t)dc.killer < g_aiUnits.size()
                                            && g_aiUnits[(size_t)dc.killer].placedIndex < placed.size()
                                            && g_aiUnits[(size_t)dc.killer].life == AI_LIFE_ALIVE;
@@ -4522,7 +4625,6 @@ int main(int argc, char *argv[])
             }
             else if (dc.phase == 1 && g_aiUnits[(size_t)dc.killer].life != AI_LIFE_ALIVE)
             {
-
                 dc.phase = 2; dc.holdT = 0.0f;
                 checkpointf("M463 death camera: killer died at %.1fs - back to the body", dc.t);
             }
@@ -4538,7 +4640,6 @@ int main(int argc, char *argv[])
             {
                 const PlacedInstance& kp = placed[g_aiUnits[(size_t)dc.killer].placedIndex];
                 const Vector3 kc(kp.position.m_X, kp.position.m_Y + 1.2f, kp.position.m_Z);
-
                 {
                     float kx = kc.m_X - body.m_X, kz = kc.m_Z - body.m_Z;
                     const float kl = sqrtf(kx * kx + kz * kz) + 1e-4f; kx /= kl; kz /= kl;
@@ -4565,14 +4666,12 @@ int main(int argc, char *argv[])
             static float s_shotClock = 0.0f;
             s_shotClock += deltaSec;
             const CameraShot& cs = g_cameraShots[(size_t)(s_shotClock / 10.0f) % g_cameraShots.size()];
-
             const Vector3 f = QuatRotateVector(Vector4(cs.qx, cs.qy, cs.qz, cs.qw), Vector3(0.0f, 0.0f, -1.0f));
             camPos = cs.pos;
             const float fx = f.m_X, fy = f.m_Y, fz = f.m_Z;
             camYaw = atan2f(-fx, -fz);
             camPitch = asinf(fmaxf(-1.0f, fminf(1.0f, fy)));
         }
-
         if (g_camShakeLeft > 0.0f && !UiPausesGame())
         {
             g_camShakeLeft -= deltaSec;
@@ -4584,11 +4683,9 @@ int main(int argc, char *argv[])
         if (firstFrame) logLoadTiming("M532 first frame - about to glClear");
         uint64_t phaseT0 = sceKernelGetProcessTimeWide();
         glClearColor(0.08f, 0.08f, 0.12f, 1.0f);
-
         {
             const float aspectZ = (float)SCREEN_W / (float)SCREEN_H;
             const float fovYZ = CurrentThirdPersonFovDeg() * 3.14159265f / 180.0f;
-
             const float zSrc = soldier.dying ? soldier.zoomFactor : g_camZoomFactor;
             const float zf = (zSrc > 0.01f) ? zSrc : 1.0f;
             const float topZ = (tanf(fovYZ * 0.5f) / zf) * 0.1f;
@@ -4603,17 +4700,13 @@ int main(int argc, char *argv[])
         }
 
         {
-
             const Vector3 cf = GetForward(camYaw, 0.0f);
-
             if (g_unitShadowMode == 1) RenderShadowMap(Vector3(camPos.m_X + cf.m_X * 15.0f, camPos.m_Y, camPos.m_Z + cf.m_Z * 15.0f));
             else g_smActive = false;
         }
-
         const bool skyFarNow = g_skyFadeEnabled && g_skyFarFbo != 0 && g_postOk && (g_skyScene.depthFade || g_farScene.on) && FOG_END < 1.0e4f &&
                                !skyModels.empty() && !(g_dbgSkip & 128);
         {
-
             static bool s_farGateLogged = false;
             if (!s_farGateLogged && g_farScene.on)
             {
@@ -4631,7 +4724,6 @@ int main(int argc, char *argv[])
             ApplyPass(PASS_WORLD_BASELINE);
             GLfloat skySaveClear[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE, skySaveClear);
             g_skyDateMask = g_farScene.on && g_farSceneEnabled && g_lowRes.loaded && !(g_farDbg & 16);
-
             if (g_skyClearSet) glClearColor(g_skyClearCol[0], g_skyClearCol[1], g_skyClearCol[2], g_skyDateMask ? 0.0f : 1.0f);
             else if (g_skyDateMask) glClearColor(skySaveClear[0], skySaveClear[1], skySaveClear[2], 0.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -4720,7 +4812,6 @@ int main(int argc, char *argv[])
         usSoldier += sceKernelGetProcessTimeWide() - soldierT0;
         SpkMark(1);
         {
-
             uint64_t aiT0 = sceKernelGetProcessTimeWide();
             if (UiPausesGame()) StopPlayerJetEngine();
             if (!UiPausesGame())
@@ -4728,18 +4819,17 @@ int main(int argc, char *argv[])
                 uint64_t tq = sceKernelGetProcessTimeWide();
                 g_playerAliveForAI = !soldier.dying && soldier.health > 0.0f && !UiSpawnFlowActive();
                 CtfRigTick(soldier, deltaSec, terrainData, uniqueModels);
-                UpdateAIUnits(placed, uniqueModels, terrainData, deltaSec, soldier.position);
+                UpdateAIUnits(placed, uniqueModels, terrainData, deltaSec, soldier.position, soldier.yaw);
+                TankLogTick(deltaSec, placed);
                 { static bool s_fireSoundLogged = false; if (!s_fireSoundLogged && g_aiClock > 10.0f) { s_fireSoundLogged = true; LogMissingUnitFireSoundClips(placed); } }
                 g_spkAIUnitsUs = sceKernelGetProcessTimeWide() - tq;
                 if (g_spkFrameDbg) g_spkAiPart[0] = PerfRealUs();
-
                 if (g_playerVehicle >= 0 && g_playerSeat >= 1 && soldierControlMode)
                 {
                     const Vector3& np = placed[g_vehicles[(size_t)g_playerVehicle].placedIndex].position;
                     camPos.m_X += np.m_X - vehCamHullPos.m_X; camPos.m_Y += np.m_Y - vehCamHullPos.m_Y; camPos.m_Z += np.m_Z - vehCamHullPos.m_Z;
                     soldier.position = np;
                 }
-
                 tq = sceKernelGetProcessTimeWide();
                 UpdateRealOrdnance(deltaSec, uniqueModels, placed, terrainData);
                 UpdatePickupOrdnance();
@@ -4753,15 +4843,25 @@ int main(int argc, char *argv[])
                 UpdateAutoTurrets(deltaSec, placed, uniqueModels, soldier.position);
                 {
                     g_campChars.clear();
-                    if (g_playerAliveForAI) g_campChars.push_back({ (void*)&soldier, soldier.position, soldier.team, std::string() });
+                    std::string playerObjName;
+                    if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
+                    {
+                        const VehicleState& pv = g_vehicles[(size_t)g_playerVehicle];
+                        if (pv.placedIndex < placed.size()) playerObjName = placed[pv.placedIndex].instName;
+                    }
+                    if (g_playerAliveForAI) g_campChars.push_back({ (void*)&soldier, soldier.position, soldier.team, playerObjName });
                     for (size_t ai = 0; ai < g_aiUnits.size(); ++ai)
                     {
                         const AIUnitState& au = g_aiUnits[ai];
                         if (au.life != AI_LIFE_ALIVE || au.placedIndex >= placed.size()) continue;
                         Vector3 p = placed[au.placedIndex].position;
+                        std::string objName = placed[au.placedIndex].instName;
                         if (au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size() && g_vehicles[(size_t)au.vehicle].placedIndex < placed.size())
+                        {
                             p = placed[g_vehicles[(size_t)au.vehicle].placedIndex].position;
-                        g_campChars.push_back({ AIUnitHandle(ai), p, placed[au.placedIndex].team, placed[au.placedIndex].instName });
+                            objName = placed[g_vehicles[(size_t)au.vehicle].placedIndex].instName;
+                        }
+                        g_campChars.push_back({ AIUnitHandle(ai), p, placed[au.placedIndex].team, objName });
                     }
                     UpdateCampRegions();
                 }
@@ -4773,6 +4873,7 @@ int main(int argc, char *argv[])
                 SettleEmptyVehicles(deltaSec, terrainData, uniqueModels, placed);
                 PilotSwapWatch(placed);
                 if (g_spkFrameDbg) { vr1 = PerfRealUs(); s_vrestUs[1] = vr1 - vr0; vr0 = vr1; }
+                UpdateRetailVehicleBodies(uniqueModels, placed, soldier.position);
                 UpdateVehicleContacts(deltaSec, uniqueModels, placed);
                 if (g_spkFrameDbg) { vr1 = PerfRealUs(); s_vrestUs[2] = vr1 - vr0; vr0 = vr1; }
                 ResolveVehicleVehicleContacts(deltaSec, uniqueModels, placed);
@@ -4793,11 +4894,9 @@ int main(int argc, char *argv[])
         if (firstFrame) logLoadTiming("M532 first frame - about to update AI combat");
         {
             uint64_t aiCombatT0 = sceKernelGetProcessTimeWide();
-
             if (!soldier.dying && g_playerHeroFlee) { g_playerHeroFlee = false; g_playerHeroFleeKeep = 1.0f; }
             if (soldier.dying)
             {
-
                 if (!UiPausesGame()) soldier.deathElapsed += deltaSec;
                 if (g_playerHeroFlee) g_playerHeroFleeKeep = soldier.deathElapsed > 3.1f ? fmaxf(0.0f, 4.0f - soldier.deathElapsed) : 1.0f;
                 if (soldier.thrown && soldier.deathElapsed > 4.0f) { soldier.thrown = false; soldier.thrownPhase = 0; checkpoint("RESPAWN: the body never landed - counted as landed after 4 s"); }
@@ -4807,7 +4906,6 @@ int main(int argc, char *argv[])
                     g_deathCam.done = true; soldier.deathAnimTimer = 0.0f; soldier.deathElapsed = 0.0f;
                 }
                 if (soldier.deathAnimTimer > 0.0f && !soldier.thrown) soldier.deathAnimTimer -= deltaSec;
-
                 else if (!UiIsActive() && (g_deathCam.done || g_playerVehicle >= 0 || !g_deathCam.active))
                 {
                     UiOpenPostSelect(soldier.team);
@@ -4816,12 +4914,10 @@ int main(int argc, char *argv[])
             }
 
             bool aiKilledPlayer = false;
-
             const bool playerInWorld = !(UiSpawnFlowActive() || soldier.dying);
             g_combatPhaseUs[0] = g_combatPhaseUs[1] = g_combatPhaseUs[2] = 0; g_combatWorstUs = 0;
             if (!UiPausesGame())
             {
-
                 PlayerBubbleInput pbi = { playerInWorld, soldier.rolling, soldier.sprinting, soldier.jetting,
                                           !soldier.grounded, soldier.velY > 0.5f, PlayerMaxSpeed(), 0.0f };
                 Vector3 bubblePos = soldier.position;
@@ -4838,7 +4934,6 @@ int main(int argc, char *argv[])
                         pbi.width = 2.0f * d.hullRadius;
                         pbi.flyer = d.IsFlyer();
                         pbi.flyerTrick = pbi.flyer && (fabsf(pv.flyTrickRem) > 1e-4f || pv.flyInFlip);
-
                         if (pbi.flyer && !g_flyBubbleOld2 && pv.placedIndex < placed.size() && placed[pv.placedIndex].modelIndex < uniqueModels.size())
                         {
                             const ModelData& fm = uniqueModels[placed[pv.placedIndex].modelIndex];
@@ -4853,12 +4948,12 @@ int main(int argc, char *argv[])
                 TickAISpread(placed, deltaSec);
                 { const Vector3 pf = GetForward(soldier.yaw, 0.0f); g_aiPlayerFwdX = pf.m_X; g_aiPlayerFwdZ = pf.m_Z; }
                 float pinHealth = PlayerMaxHealthFor(false);
-                UpdateAICombat(placed, uniqueModels, deltaSec, soldier.position, playerInWorld ? soldier.team : -1, g_pinPlayer ? pinHealth : soldier.health, aiKilledPlayer, terrainData);
+                UpdateAICombat(placed, uniqueModels, deltaSec, soldier.position, playerInWorld ? soldier.team : -1, g_pinPlayer ? pinHealth : soldier.health, aiKilledPlayer, terrainData,
+                               ModelQuatFromFacingYaw(soldier.yaw), soldier.crouching);
                 if (g_pinPlayer) { if (playerInWorld) g_pinDmgAcc += PlayerMaxHealthFor(false) - pinHealth; aiKilledPlayer = false; }
             }
             usAICombat += sceKernelGetProcessTimeWide() - aiCombatT0;
             SpkMark(3);
-
             if (!UiPausesGame() && playerInWorld && soldierControlMode && g_playerVehicle < 0)
                 for (const DeathRegionInfo& dr : g_deathRegions)
                     if (PointInRegion(dr.pos, dr.rot, dr.size, dr.type, soldier.position))
@@ -4867,7 +4962,6 @@ int main(int argc, char *argv[])
                         applySoldierDamage(1.0e6f, "death region");
                         break;
                     }
-
             if (!UiPausesGame() && playerInWorld && soldierControlMode)
             {
                 static int s_dmgRegionLog = 0;
@@ -4896,7 +4990,6 @@ int main(int argc, char *argv[])
                     else applySoldierDamage(dmg, "damage region");
                 }
             }
-
             if (!UiPausesGame() && playerInWorld && soldierControlMode)
             {
                 float bx = soldier.position.m_X, bz = soldier.position.m_Z;
@@ -4924,7 +5017,6 @@ int main(int argc, char *argv[])
             if (!UiPausesGame()) UpdateMusicDecision(g_missionOver, g_missionWinningTeam, soldier.team);
             if (!UiPausesGame()) CampSkipTick(deltaSec);
             if (!UiPausesGame()) CampAmbientMusicTick(soldier.team);
-
             if (!UiPausesGame())
             {
                 UpdateBleedingVO(soldier.team, deltaSec);
@@ -4934,12 +5026,10 @@ int main(int argc, char *argv[])
                 UpdateBattleChatter(deltaSec, placed);
                 UpdateSquadOrderVoice(placed);
             }
-
             if (g_missionOver)
             {
                 if (g_matchOverAutoRestartTimer < 0.0f)
                 {
-
                     if (g_gameRules == 2 && g_missionWinningTeam == soldier.team)
                     {
                         int idx = -1; char nm[64] = { 0 };
@@ -4950,7 +5040,6 @@ int main(int argc, char *argv[])
                             checkpointf("CAMPNEXT campaign \"%s\" (#%d) won - the campaign screen opens on #%d next", nm, idx, idx + 1);
                         }
                     }
-
                     if (g_gcBattle.active)
                     {
                         const int wt = g_missionWinningTeam;
@@ -4959,7 +5048,6 @@ int main(int argc, char *argv[])
                         checkpointf("GALCON3 battle over: team %d \"%s\" won %s - result written for the galaxy screen", wt, side.c_str(), g_map.mission.c_str());
                     }
                     g_matchOverAutoRestartTimer = 8.0f;
-
                     while (UiIsActive()) UiPop();
                     UiScreenState es; es.id = UI_SCREEN_MISSIONEND; es.title = "Mission End"; es.pausesGame = true;
                     UiPush(es);
@@ -4967,7 +5055,6 @@ int main(int argc, char *argv[])
                 else
                 {
                     g_matchOverAutoRestartTimer -= deltaSec;
-
                     static bool s_endMoviePlayed = false;
                     if (!g_missionOver) s_endMoviePlayed = false;
                     if (g_matchOverAutoRestartTimer <= 0.0f && !s_endMoviePlayed && g_gameRules == 2 && g_missionWinningTeam == 1
@@ -4977,7 +5064,7 @@ int main(int argc, char *argv[])
                         IgmQueue(g_campEndMovie.mvs.c_str(), g_campEndMovie.name.c_str());
                         g_matchOverAutoRestartTimer = 0.5f;
                     }
-                    else if (g_matchOverAutoRestartTimer <= 0.0f) { s_endMoviePlayed = false; if (g_fromShell) LeaveMission(true); else restartMatch(); }
+                    else if (g_matchOverAutoRestartTimer <= 0.0f) { s_endMoviePlayed = false; if (g_fromShell) LeaveMission(true); else restartMatch(false); }
                 }
             }
             else
@@ -4988,7 +5075,7 @@ int main(int argc, char *argv[])
         }
         if (firstFrame) logLoadTiming("M532 first frame - AI combat updated");
 
-        const bool playerPresencePushed = soldierControlMode && g_playerVehicle < 0 && !soldier.dying;
+        const bool playerPresencePushed = soldierControlMode && g_playerVehicle < 0 && !soldier.dying && !ConquestAuditParkPlayer();
         if (playerPresencePushed)
         {
             PlacedInstance playerPresence;
@@ -5000,7 +5087,6 @@ int main(int argc, char *argv[])
 
         if (firstFrame) logLoadTiming("M532 first frame - about to update command posts");
         phaseT0 = sceKernelGetProcessTimeWide();
-
         if (!PauseAllFrozen())
         for (CommandPostState& cp : g_commandPosts)
         {
@@ -5011,7 +5097,6 @@ int main(int argc, char *argv[])
         if (firstFrame) logLoadTiming("M532 first frame - command posts updated");
 
         if (playerPresencePushed) placed.pop_back();
-
         if (!PauseAllFrozen())
         {
         for (int ci : g_cpCapturedEvents)
@@ -5034,7 +5119,6 @@ int main(int argc, char *argv[])
         }
 
         phaseT0 = sceKernelGetProcessTimeWide();
-
         if (!PauseAllFrozen()) TickMissionTimers(deltaSec);
         if (!UiPausesGame()) UpdateWorldAnimations(deltaSec);
         if (!UiPausesGame()) UpdateDoors(deltaSec, placed, uniqueModels, soldier.position, !soldier.dying);
@@ -5043,7 +5127,6 @@ int main(int argc, char *argv[])
         if (firstFrame) logLoadTiming("M532 first frame - mission timers ticked");
 
         bool soldierAppended = false;
-
         size_t rocketsAppended = 0;
         if ((g_missileModelIndex != (size_t)-1 && g_missileModelIndex < uniqueModels.size())
             || (g_grenadeModelIndex != (size_t)-1 && g_grenadeModelIndex < uniqueModels.size()))
@@ -5064,13 +5147,11 @@ int main(int argc, char *argv[])
                 placed.push_back(rocketPi);
                 rocketsAppended++;
             }
-
             for (const ActiveOrdnance& o : g_activeOrdnance)
             {
                 if (o.visualOnly) continue;
                 if (o.tracerSerial != 0) continue;
                 PlacedInstance ordPi;
-
                 size_t realOrdModel = (size_t)-1;
                 if (o.weaponIndex >= 0 && (size_t)o.weaponIndex < g_weaponTable.size())
                     realOrdModel = g_weaponTable[(size_t)o.weaponIndex].ordModelIndex;
@@ -5095,16 +5176,78 @@ int main(int argc, char *argv[])
         size_t aiWeaponsAppended = 0;
         g_flashDraws.clear();
         {
+            static std::map<std::string, std::string> s_aiWeaponCensus;
+            const size_t livingCount = placed.size();
+            for (size_t pIdx = 0; pIdx < livingCount && SaberTokenRead("attachdbg"); ++pIdx)
+            {
+                const PlacedInstance& pi = placed[pIdx];
+                if (!pi.isSoldier || pi.team < 0 || pi.inVehicle) continue;
+                char why[160];
+                const char* wname = (pi.weaponIndex >= 0 && (size_t)pi.weaponIndex < g_weaponTable.size()) ? g_weaponTable[(size_t)pi.weaponIndex].name.c_str() : "-";
+                if (pi.weaponIndex < 0 || (size_t)pi.weaponIndex >= g_weaponTable.size()) snprintf(why, sizeof(why), "weaponIndex %d", pi.weaponIndex);
+                else if (g_weaponTable[(size_t)pi.weaponIndex].modelIsIconOnly) snprintf(why, sizeof(why), "iconOnly");
+                else
+                {
+                    const size_t wm = g_weaponTable[(size_t)pi.weaponIndex].modelIndex;
+                    if (wm >= uniqueModels.size()) snprintf(why, sizeof(why), "model %u out of range", (unsigned)wm);
+                    else if (uniqueModels[wm].debugName.rfind("hud_", 0) == 0) snprintf(why, sizeof(why), "hud_ model \"%s\"", uniqueModels[wm].debugName.c_str());
+                    else if (pi.modelIndex >= uniqueModels.size()) snprintf(why, sizeof(why), "body out of range");
+                    else if (!uniqueModels[pi.modelIndex].hpWeaponsValid) snprintf(why, sizeof(why), "body has no hp_weapons");
+                    else snprintf(why, sizeof(why), "drawn model %u \"%s\"", (unsigned)wm, uniqueModels[wm].debugName.c_str());
+                }
+                snprintf(why + strlen(why), sizeof(why) - strlen(why), " [%s]", wname);
+                s_aiWeaponCensus[pi.unitClass] = why;
+            }
+            static float s_cenT = 0.0f; s_cenT += deltaSec;
+            if (SaberTokenRead("attachdbg") && s_cenT >= 2.0f && !s_aiWeaponCensus.empty())
+            {
+                s_cenT = 0.0f;
+                for (const auto& kv : s_aiWeaponCensus)
+                    checkpointf("ATTACH aiweapon class \"%s\": %s", kv.first.c_str(), kv.second.c_str());
+            }
+        }
+        {
+            static bool s_handCensusDone = false;
+            if (!s_handCensusDone && SaberTokenRead("handcensus"))
+            {
+                s_handCensusDone = true;
+                checkpointf("HANDCENSUS classes %u (one line per soldier class)", (unsigned)g_unitClassLoadout.size());
+                for (const auto& kv : g_unitClassLoadout)
+                {
+                    const std::string& cls = kv.first;
+                    const UnitLoadout& lo = kv.second;
+                    const int wi = lo.slotWeapon.empty() ? -1 : lo.slotWeapon[0];
+                    size_t body = MODEL_LOAD_FAILED;
+                    auto bit = g_classBodyModel.find(cls);
+                    if (bit != g_classBodyModel.end()) body = bit->second;
+                    const bool bodyOk = body < uniqueModels.size();
+                    const bool bodyHpw = bodyOk && uniqueModels[body].hpWeaponsValid;
+                    const bool wValid = (wi >= 0 && (size_t)wi < g_weaponTable.size());
+                    const char* wn = wValid ? g_weaponTable[(size_t)wi].name.c_str() : "-";
+                    const bool iconOnly = wValid && g_weaponTable[(size_t)wi].modelIsIconOnly;
+                    const size_t wm = wValid ? g_weaponTable[(size_t)wi].modelIndex : MODEL_LOAD_FAILED;
+                    const bool wOk = wm < uniqueModels.size();
+                    unsigned segs = wOk ? (unsigned)uniqueModels[wm].segments.size() : 0u, vbos = 0u;
+                    if (wOk) for (const SegmentData& sd : uniqueModels[wm].segments) if (sd.interleavedVbo != 0 || sd.skinVbo != 0) ++vbos;
+                    std::string geom = "-";
+                    { auto git = g_weaponGeometry.find(wn); if (git != g_weaponGeometry.end()) geom = git->second; }
+                    checkpointf("HANDCENSUS class \"%s\" body %u \"%s\" hpw %d cache %d attachIdx %d | weapon \"%s\" geom \"%s\" model %u \"%s\" loaded %d iconOnly %d segs %u vbo %u",
+                        cls.c_str(), (unsigned)body, bodyOk ? uniqueModels[body].debugName.c_str() : "-", (int)bodyHpw,
+                        bodyOk ? (int)uniqueModels[body].boneCacheBuilt : -1, bodyOk ? uniqueModels[body].attachBoneIdx : -2,
+                        wn, geom.c_str(), (unsigned)wm, wOk ? uniqueModels[wm].debugName.c_str() : "-",
+                        (int)(wOk && wm != MODEL_LOAD_FAILED), (int)iconOnly, segs, vbos);
+                }
+            }
+        }
+        {
             const size_t livingCount = placed.size();
             for (size_t pIdx = 0; pIdx < livingCount; ++pIdx)
             {
                 const PlacedInstance& pi = placed[pIdx];
                 if (!pi.isSoldier || pi.team < 0 || pi.inVehicle) continue;
                 if (pi.weaponIndex < 0 || (size_t)pi.weaponIndex >= g_weaponTable.size()) continue;
-
                 if (g_weaponTable[(size_t)pi.weaponIndex].modelIsIconOnly) continue;
                 const size_t wModel = g_weaponTable[(size_t)pi.weaponIndex].modelIndex;
-
                 if (wModel < uniqueModels.size() && uniqueModels[wModel].debugName.rfind("hud_", 0) == 0) continue;
                 if (wModel == (size_t)-1 || wModel >= uniqueModels.size()) continue;
                 if (pi.modelIndex >= uniqueModels.size()) continue;
@@ -5114,6 +5257,7 @@ int main(int argc, char *argv[])
 
                 PlacedInstance wPi;
                 wPi.modelIndex = wModel;
+                wPi.cullRadius = bodyMd.boundRadius;
                 if (!hiltBone.empty())
                 {
                     if (!MeleeHiltPose(pi, bodyMd, hiltBone, wPi.position, wPi.rotation)) continue;
@@ -5140,15 +5284,27 @@ int main(int argc, char *argv[])
                 aiWeaponsAppended += AppendMeleeHilts(placed, piCopy, bodyMd, g_weaponTable[(size_t)piCopy.weaponIndex], placed.size() - 1);
             }
         }
+        {
+            const size_t livingCount = placed.size();
+            for (size_t pIdx = 0; pIdx < livingCount; ++pIdx)
+            {
+                const PlacedInstance& pi = placed[pIdx];
+                if (!pi.isSoldier || pi.team < 0 || pi.inVehicle) continue;
+                bool air = false, hover = false; int pose = -1;
+                for (const AIUnitState& au2 : g_aiUnits)
+                    if (au2.placedIndex == pIdx) { air = au2.flyer && au2.airborne && au2.life == AI_LIFE_ALIVE; pose = (int)au2.currentPose; hover = au2.currentPose == AIPOSE_HOVER; break; }
+                const PlacedInstance piWings = pi;
+                aiWeaponsAppended += AppendJetWings(placed, uniqueModels, pIdx, piWings.unitClass, piWings.position, piWings.rotation,
+                                                    piWings.modelIndex, piWings.team, air, camPos, deltaSec, hover, pose);
+            }
+        }
 
         bool weaponAppended = false;
-
         Vector3 playerSeatPos; bool playerSeatShown = false, playerDriverShown = false;
         if (g_playerVehicle >= 0 && g_playerSeat >= 1)
         {
             auto sd2 = g_vehicleClassDefs.find(g_vehicles[(size_t)g_playerVehicle].cls);
             if (sd2 != g_vehicleClassDefs.end())
-
                 playerSeatShown = ((size_t)g_playerSeat > sd2->second.gunSeats.size() || sd2->second.gunSeats[(size_t)g_playerSeat - 1].pilotExposed || g_seatVisOldDbg || g_seatTiltOldDbg)
                                   && GunnerSeatWorld(g_vehicles[(size_t)g_playerVehicle], sd2->second, g_playerSeat, uniqueModels, placed, playerSeatPos);
         }
@@ -5158,7 +5314,6 @@ int main(int argc, char *argv[])
             if (sd2 != g_vehicleClassDefs.end())
                 playerSeatShown = playerDriverShown = (sd2->second.drvPilotExposed || g_seatVisOldDbg || g_seatTiltOldDbg) && DriverSeatWorld(g_vehicles[(size_t)g_playerVehicle], sd2->second, uniqueModels, placed, playerSeatPos);
         }
-
         const bool playerBodyShown = !(UiSpawnFlowActive() && !soldier.dying) && !g_heroSwapHidden && !g_playerPilotDeleted;
         if (soldierControlMode && playerBodyShown && soldierModelIndex != MODEL_LOAD_FAILED && (g_playerVehicle < 0 || playerSeatShown))
         {
@@ -5169,13 +5324,11 @@ int main(int argc, char *argv[])
                                               : soldier.renderBodyYaw) + 3.14159265f;
             const bool seatRot = playerSeatShown;
             float halfYaw = modelYaw * 0.5f;
-
             soldierPi.rotation = Vector4(0.0f, sinf(halfYaw), 0.0f, cosf(halfYaw));
             if (seatRot)
             {
                 soldierPi.rotation = playerDriverShown ? placed[g_vehicles[(size_t)g_playerVehicle].placedIndex].rotation
                                                        : GunnerSeatRotation(g_vehicles[(size_t)g_playerVehicle], g_playerSeat, placed);
-
                 ModelData& pmd = uniqueModels[soldierModelIndex];
                 if (g_humanBank4 != nullptr && pmd.bindBones.Size() > 0)
                 {
@@ -5188,7 +5341,6 @@ int main(int argc, char *argv[])
                     const bool oneFrame = !seatAnim.empty();
                     const CRCChecksum pc = oneFrame ? CRC::CalcLowerCRC(("human_" + seatAnim).c_str())
                                          : (!pgs.pilot9Pose.empty() ? CRC::CalcLowerCRC(("human_" + pgs.pilot9Pose).c_str()) : ANIM_MINIGUN_9POSE);
-
                     float nf1 = 4.0f, nf2 = 4.0f, nw = 0.0f;
                     if (!oneFrame && !playerDriverShown) SeatNinePoseFrames(g_vehicles[(size_t)g_playerVehicle], pgs, g_playerSeat - 1, nf1, nf2, nw);
                     ApplyAnimationToSkeleton(gb, *g_humanBank4, pc, oneFrame ? 0.0f : nf1, nullptr, 0.0f, true);
@@ -5207,7 +5359,6 @@ int main(int argc, char *argv[])
                     ReskinModelFromBones(pmd, gb, 0, nullptr, nullptr);
                 }
             }
-
             if (g_ballGunnerDbg && g_ballGunnerMountSeat == g_playerSeat && (size_t)g_playerVehicle < g_vehicles.size())
             {
                 static float s_bgbT = 0.0f; s_bgbT += deltaSec;
@@ -5250,6 +5401,7 @@ int main(int argc, char *argv[])
             {
                 PlacedInstance weaponPi;
                 weaponPi.modelIndex = g_weaponModelIndex;
+                if (soldierModelIndex < uniqueModels.size()) weaponPi.cullRadius = uniqueModels[soldierModelIndex].boundRadius;
                 Vector3 rotatedOffset = QuatRotateVector(soldierPi.rotation, hpWeaponsTransform.position);
                 weaponPi.position = Vector3(
                     soldierPi.position.m_X + rotatedOffset.m_X,
@@ -5257,6 +5409,7 @@ int main(int argc, char *argv[])
                     soldierPi.position.m_Z + rotatedOffset.m_Z);
                 weaponPi.rotation = QuatMultiply(soldierPi.rotation, hpWeaponsTransform.rotation);
                 weaponPi.team = soldier.team;
+                if (g_noPlayerWeaponDbg) weaponPi.modelIndex = (size_t)-1;
                 placed.push_back(weaponPi);
                 g_playerWeaponPlacedIdx = placed.size() - 1;
                 if (g_playerWeaponValid && soldierModelIndex < uniqueModels.size())
@@ -5279,6 +5432,52 @@ int main(int argc, char *argv[])
                     t.totalDist = len;
                 }
                 weaponAppended = true;
+                if (SaberTokenRead("attachdbg"))
+                {
+                    static float s_wd = 0.0f; s_wd += deltaSec;
+                    if (s_wd >= 1.0f)
+                    {
+                        s_wd = 0.0f;
+                        checkpointf("ATTACH weapon: class \"%s\" model %u \"%s\" segs %u iconOnly %d body %u \"%s\" hpBone %d | grip (%.2f,%.2f,%.2f) world (%.2f,%.2f,%.2f) | mesh box centre (%.2f,%.2f,%.2f) r %.2f",
+                                    g_playerLoadoutClass.c_str(), (unsigned)g_weaponModelIndex, wMd.debugName.c_str(),
+                                    (unsigned)wMd.segments.size(), (int)g_playerWeapon.modelIsIconOnly,
+                                    (unsigned)soldierModelIndex, uniqueModels[soldierModelIndex].debugName.c_str(),
+                                    (int)uniqueModels[soldierModelIndex].hpWeaponsValid,
+                                    hpWeaponsTransform.position.m_X, hpWeaponsTransform.position.m_Y, hpWeaponsTransform.position.m_Z,
+                                    weaponPi.position.m_X, weaponPi.position.m_Y, weaponPi.position.m_Z,
+                                    wMd.boundCenter.m_X, wMd.boundCenter.m_Y, wMd.boundCenter.m_Z, wMd.boundRadius);
+                        {
+                            BoneWorldTransform rb; const bool rbok = AttachRibcageBone(uniqueModels[soldierModelIndex], rb);
+                            checkpointf("ATTACH thrust point: ribcage %s (%.3f,%.3f,%.3f) vs the port's old point (0.000,1.300,-0.250 behind) = %.2f m apart",
+                                        rbok ? "bone" : "MISSING", rb.position.m_X, rb.position.m_Y, rb.position.m_Z,
+                                        rbok ? sqrtf(rb.position.m_X * rb.position.m_X + (rb.position.m_Y - 1.3f) * (rb.position.m_Y - 1.3f)
+                                                     + (rb.position.m_Z + 0.25f) * (rb.position.m_Z + 0.25f)) : -1.0f);
+                        }
+                        for (size_t ws = 0; ws < wMd.segments.size(); ++ws)
+                        {
+                            const SegmentData& wd = wMd.segments[ws];
+                            checkpointf("ATTACH   weapon seg %u \"%s\": texId %u %ux%u verts %u idx %u | normals %d skin %d gpuSkin %d glow %d transp %d baked %u",
+                                        (unsigned)ws, wd.texName.c_str(), (unsigned)wd.texId, (unsigned)wd.tw, (unsigned)wd.th,
+                                        (unsigned)wd.vCount, (unsigned)wd.iCount, (int)(wd.normals != nullptr),
+                                        (int)(wd.vertexBoneIndices != nullptr), (int)wMd.gpuSkin,
+                                        (int)wd.glow, (int)wd.transparent, (unsigned)wd.bakedColors.size());
+                        }
+                    }
+                }
+            }
+            else if (SaberTokenRead("attachdbg"))
+            {
+                static float s_wd2 = 0.0f; s_wd2 += deltaSec;
+                if (s_wd2 >= 1.0f)
+                {
+                    s_wd2 = 0.0f;
+                    checkpointf("ATTACH weapon SKIPPED: class \"%s\" weapon model %u iconOnly %d body %u hpFound %d hilt \"%s\" droideka %d saberAway %d | body cache %d attachIdx %d",
+                                g_playerLoadoutClass.c_str(), (unsigned)g_weaponModelIndex, (int)g_playerWeapon.modelIsIconOnly,
+                                (unsigned)soldierModelIndex, (int)hpWeaponsFound, playerHiltBone.c_str(),
+                                (int)soldier.isDroideka, (int)saberAway,
+                                (soldierModelIndex < uniqueModels.size()) ? (int)uniqueModels[soldierModelIndex].boneCacheBuilt : -1,
+                                (soldierModelIndex < uniqueModels.size()) ? uniqueModels[soldierModelIndex].attachBoneIdx : -2);
+                }
             }
         }
 
@@ -5300,7 +5499,6 @@ int main(int argc, char *argv[])
             else if (!g_uiUnitRoster.empty())
             {
                 feetY = 0.73f;
-
                 const int n = (int)g_uiUnitRoster.size(), c = ms.cursor;
                 const float nf = (float)n;
                 if (!s_ringWas) s_ringRot = (float)c;
@@ -5311,7 +5509,6 @@ int main(int argc, char *argv[])
                 s_ringRot += rd * fminf(1.0f, 7.0f * deltaSec);
                 while (s_ringRot < 0.0f) s_ringRot += nf;
                 while (s_ringRot >= nf) s_ringRot -= nf;
-
                 const float ringR = fminf(0.75f, 0.15f * (float)n);
                 for (int i = 0; i < n; ++i)
                 {
@@ -5324,7 +5521,6 @@ int main(int argc, char *argv[])
                     shown.push_back(mu);
                 }
             }
-
             const float tanWorld = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f);
             const float tanV = tanf(g_menuUnitFovDeg * 0.5f * 3.14159265f / 180.0f);
             const float kD = tanWorld / tanV;
@@ -5341,7 +5537,6 @@ int main(int argc, char *argv[])
                 if (bm == g_classBodyModel.end() || bm->second == MODEL_LOAD_FAILED || bm->second >= uniqueModels.size()) continue;
                 ModelData& umd = uniqueModels[bm->second];
                 if (umd.bindBones.Size() == 0) continue;
-
                 std::string charType;
                 for (const PlacedInstance& pp : placed) if (pp.unitClass == mu.cls) { charType = pp.animCharacterType; break; }
                 const int wt = g_bazookaBodyModels.count(bm->second) ? AWT_BAZOOKA : AWT_RIFLE;
@@ -5363,7 +5558,6 @@ int main(int argc, char *argv[])
                                        camPos.m_Z + cf.m_Z * mu.D + cr.m_Z * lat + cu.m_Z * vert);
                 upi.rotation = ModelQuatFromFacingYaw(camYaw + 3.14159265f + 0.45f);
                 {
-
                     const float ax = cu.m_Z, ay = 0.0f, az = -cu.m_X;
                     const float al = sqrtf(ax * ax + ay * ay + az * az);
                     const float cosA = fmaxf(-1.0f, fminf(1.0f, cu.m_Y));
@@ -5374,7 +5568,6 @@ int main(int argc, char *argv[])
                     }
                 }
                 upi.team = soldier.team;
-
                 upi.menuLocked = (ms.id == UI_SCREEN_UNIT) && UiUnitClassLocked(mu.cls);
                 placed.push_back(upi); ++menuUnitsAppended;
                 auto wq = g_unitClassWeapon.find(mu.cls);
@@ -5402,7 +5595,6 @@ int main(int argc, char *argv[])
         if (firstFrame) logLoadTiming("M532 first frame - all instances drawn");
         struct HudCtx { decltype(camPitch)& camPitch_; decltype(camPos)& camPos_; decltype(camYaw)& camYaw_; decltype(currentFPS)& currentFPS_; decltype(deltaSec)& deltaSec_; decltype(phaseT0)& phaseT0_; decltype(placed)& placed_; decltype(soldier)& soldier_; decltype(soldierControlMode)& soldierControlMode_; decltype(uniqueModels)& uniqueModels_; decltype(usOverlay)& usOverlay_; };
         HudCtx hudCtx{ camPitch, camPos, camYaw, currentFPS, deltaSec, phaseT0, placed, soldier, soldierControlMode, uniqueModels, usOverlay };
-
         g_hudHiddenForPopup = UiTop() && UiTop()->id == UI_SCREEN_OBJECTIVE && !g_campPopupOld;
         DrawHudPhase(hudCtx);
         SpkMark(6);
@@ -5415,7 +5607,6 @@ int main(int argc, char *argv[])
         if (!g_shotRequest.empty()) { SaveScreenshotTGA(g_shotRequest); g_shotRequest.clear(); }
         if (g_lsMem) LoadScreenStop();
         {
-
             const uint64_t now = sceKernelGetProcessTimeWide();
             if (!g_fpsCap30 || g_capVblankUs == 0 || now > g_capVblankUs + 33333u) g_capVblankUs = now;
             else if (now < g_capVblankUs) sceKernelDelayThread((SceUInt)(g_capVblankUs - now));
@@ -5430,7 +5621,6 @@ int main(int argc, char *argv[])
         usFrameTotal += sceKernelGetProcessTimeWide() - frameT0;
         {
             const uint64_t fus = sceKernelGetProcessTimeWide() - frameT0;
-
             if (g_spkFrameDbg && !firstFrame)
             {
                 static uint32_t s_spkFrameNo = 0;
@@ -5450,6 +5640,17 @@ int main(int argc, char *argv[])
                     (g_spkAiPart[1] - g_spkAiPart[0]) / 1000.0f, (g_spkAiPart[2] - g_spkAiPart[1]) / 1000.0f,
                     (g_spkMark[2] - g_spkAiPart[2]) / 1000.0f, (g_spkAiPart[3] - g_spkAiPart[1]) / 1000.0f,
                     (g_spkAiPart[4] - g_spkAiPart[3]) / 1000.0f, (g_spkAiPart[2] - g_spkAiPart[4]) / 1000.0f);
+                if (g_vehPerfDbg)
+                {
+                    checkpointf("VEHPERF f=%u live=%u bodies=%u built=%u xfn=%u aabb=%u tris=%u build=%.3f dyn=%.3f dynB=%u dynTris=%u dynQ=%u dynCand=%u dynPick=%u",
+                        (unsigned)s_spkFrameNo, (unsigned)g_vehHullLive, (unsigned)g_vehHullBodies, (unsigned)g_vehHullRebuilds,
+                        (unsigned)g_vehHullXfN, (unsigned)g_vehHullAabbs, (unsigned)g_vehHullTris,
+                        g_vehHullUs / 1000.0f, rsc::DynUs() / 1000.0f, (unsigned)rsc::DynBodiesTested(), (unsigned)rsc::DynTrisTested(),
+                        (unsigned)rsc::DynQueries(), (unsigned)rsc::DynCandidates(), (unsigned)rsc::DynPicks());
+                    g_vehHullUs = 0; rsc::DynUs() = 0; rsc::DynBodiesTested() = 0; rsc::DynTrisTested() = 0;
+                    rsc::DynQueries() = 0; rsc::DynCandidates() = 0; rsc::DynPicks() = 0;
+                    g_vehHullRebuilds = 0; g_vehHullXfN = 0; g_vehHullAabbs = 0;
+                }
             }
             if (fus > 48000 && !firstFrame)
                 checkpointf("M455 SPIKE frame %.0f ms: periodic %.1f anim %.1f inst %.1f overlay %.1f swap %.1f soldier %.1f ai %.1f aicombat %.1f coll %.1f | ui %d",
@@ -5494,7 +5695,6 @@ int main(int argc, char *argv[])
             checkpoint("checkpoint: first frame - vglSwapBuffers returned, frame complete");
             logLoadTiming("first frame complete - real total load time");
             firstFrame = false;
-
             UiOpenFactionSelect();
         }
     }

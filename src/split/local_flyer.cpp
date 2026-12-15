@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "local_flyer.h"
 #include "engine_sound.h"
@@ -66,7 +65,6 @@ void UpdateLocalFlyer(size_t n, AIUnitState& au, PlacedInstance& pi, std::vector
     if (md < 0.5f) speed = 0.0f;
     if (md > 0.001f) { mx /= md; mz /= md; }
     float step = fminf(md, speed * dt);
-
     if (step > 0.0f)
     {
         float hd = 0.0f; Vector3 hp;
@@ -128,7 +126,6 @@ void UpdateLocalFlyer(size_t n, AIUnitState& au, PlacedInstance& pi, std::vector
 bool g_retailNav = true;
 uint32_t g_rnStuckEvents = 0, g_rnBlockedEvents = 0, g_rnArrivals = 0;
 uint32_t g_rwStarts = 0, g_rwDone = 0, g_rwTimeouts = 0;
-
 void RandomWalkPick(AIUnitState& au)
 {
     for (int k = 0; k < 20; ++k)
@@ -142,7 +139,6 @@ void RandomWalkPick(AIUnitState& au)
 }
 void RetailNavFail(AIUnitState& au, int hub, const char* why)
 {
-
     (void)hub;
     if (au.pcTrace) checkpointf("M503 trace u%u: path failed (%s) at idx %u/%u hub %d wp=(%.1f,%.1f)", (unsigned)(&au - g_aiUnits.data()), why,
         (unsigned)au.navPathIndex, (unsigned)au.navPath.size(), hub, au.rnX, au.rnZ);
@@ -151,7 +147,6 @@ void RetailNavFail(AIUnitState& au, int hub, const char* why)
     au.rnAnchorSec = 0.0f; au.rnBestD2 = 1e30f; au.rnBestSec = 0.0f;
     au.rnLeg.clear(); au.rnLegIdx = 0;
 }
-
 bool CaptureAgentIgnoresCombat(const AIUnitState& au, const std::vector<PlacedInstance>& placedRef, const Vector3& playerPos)
 {
     if (au.targetIsDefend || au.cachedTargetCpIndex < 0 || (size_t)au.cachedTargetCpIndex >= g_commandPosts.size()) return false;
@@ -209,15 +204,18 @@ void UpdateSaberAmbient()
     }
 }
 
-int AiEngageMode(int styleN, float dist, float range)
+int AiEngageMode(int styleN, float dist, float range, float openRadius)
 {
     static const int kW[2][4] = { { 2, 2, 1, 1 }, { 1, 1, 5, 1 } };
     const int* w = kW[AiDifficultyLevel() >= 3 ? 1 : 0];
-    const float space = 0.0f;
-    const bool ok[4] = { true, true, space > 10.0f, space > 5.0f };
-    int total = 0; for (int i = 0; i < 4; ++i) if (ok[i]) total += w[i];
-    int r = styleN % total, mode = 3;
-    for (int i = 0; i < 4; ++i) { if (r < w[i] && ok[i]) { mode = 2 + i; break; } r -= w[i]; if (r < 0) break; }
+    if (g_aiOpenRadOldDbg) openRadius = 0.0f;
+    int total = 0;
+    if (openRadius > -1.0f) total = w[0] + w[1];
+    if (openRadius > 10.0f) total += w[2];
+    if (openRadius > 5.0f) total += w[3];
+    if (total <= 0) return 3;
+    int r = styleN % total, mode = 2;
+    for (int i = 0; i < 4; ++i) { r -= w[i]; if (r < 0) { mode = 2 + i; break; } }
     if (mode == 2 && dist > range) mode = 3;
     return mode;
 }
@@ -249,7 +247,6 @@ float g_squadHoldSec = 0.0f;
 bool  g_squadHoldDone = false;
 int   g_squadCap = 1;
 uint32_t g_autoFollowJoins = 0;
-
 bool  g_dmHuntOldDbg = false;
 uint32_t g_dmHuntOrders = 0, g_dmHuntEnds = 0;
 bool  g_dmHuntTrace = false;

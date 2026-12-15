@@ -1,5 +1,10 @@
 
 static bool ShellMissionBuilt(const std::string& m);
+static bool GcBattleAnnounceShown();
+static bool GcBattleAllowBack();
+static bool GcCardShown();
+static void GcCardEnter();
+static void GcBattleAnnounceInput(uint32_t pressed);
 static void GcVoiceProbe();
 static void GcBuyReplaceAnswer(bool yes);
 static void GcBuyUnload();
@@ -17,6 +22,8 @@ struct GcResultView { bool show = false; std::string planet; int winner = 0, att
 static GcResultView g_gcResult;
 static bool g_gcSummaryTest = false;
 static bool g_gcVoiceOldDbg = false;
+static bool g_gcCardHoldOldDbg = false;
+static std::string g_gcCardInject;
 static bool g_gcMusicOldDbg = false;
 static bool g_gcSummaryShown = false;
 static const char* const kGcConfigs[4] = { "all", "cis", "rep", "imp" };
@@ -38,7 +45,6 @@ static void GcShellPrepare(Level* shell, std::vector<std::string>& keys, unsigne
         for (const auto& sm : t.second.spaceMission) for (const std::string& m : sm.second) if (!ShellMissionBuilt(m)) missing += " " + m;
         if (!missing.empty()) checkpointf("GALCON4 scenario %s: missions not in the built list:%s", t.first.c_str(), missing.c_str());
     }
-
     for (const auto& t : g_gcTemplates)
     {
         std::string pm, sm;
@@ -48,14 +54,13 @@ static void GcShellPrepare(Level* shell, std::vector<std::string>& keys, unsigne
             for (const std::string& m : kv.second) sm += " " + kv.first + ":" + m;
         checkpointf("GALCON4 scenario %s missions: planet%s; space%s", t.first.c_str(), pm.c_str(), sm.c_str());
     }
-
     if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r"))
     {
         char at[512] = {}; const size_t na = fread(at, 1, sizeof(at) - 1, af); at[na] = 0; fclose(af);
         g_gcSummaryTest = strstr(at, "gcsummarytest") != nullptr;
         g_gcVoiceOldDbg = strstr(at, "gcvoiceold") != nullptr;
+        g_gcCardHoldOldDbg = strstr(at, "gcholdold") != nullptr;
         g_gcMusicOldDbg = strstr(at, "gcloadscrold") != nullptr;
-
         if (strstr(at, "gcmode2") != nullptr)
         {
             unsigned added = 0;
@@ -110,6 +115,24 @@ static void GcShellPrepare(Level* shell, std::vector<std::string>& keys, unsigne
                 }
             }
         }
+        if (const char* gc = strstr(at, "gccard="))
+        {
+            std::string bonus;
+            for (const char* c = gc + 7; *c && *c != ' ' && *c != '\r' && *c != '\n' && *c != '\t'; ++c) bonus += *c;
+            std::string sc = "rep";
+            if (const char* ga = strstr(at, "gcauto=")) sc.assign(ga + 7, 3);
+            auto it = g_gcTemplates.find(sc);
+            int idx = -1;
+            for (size_t i = 0; i < g_gcCatalog.techs.size(); ++i) if (g_gcCatalog.techs[i].bonus == bonus) idx = (int)i;
+            if (it != g_gcTemplates.end() && idx >= 0)
+            {
+                const int t = it->second.humanTeam >= 1 ? it->second.humanTeam : 1;
+                it->second.techUsing[t][0] = idx + 1;
+                g_gcCardInject = bonus;
+                checkpointf("GCBONUSVO test: scenario %s, team %d holds the \"%s\" card (tech %d)", sc.c_str(), t, bonus.c_str(), idx + 1);
+            }
+            else checkpointf("GCBONUSVO test: gccard \"%s\" - %s", bonus.c_str(), idx < 0 ? "no such bonus in the shipped tech table" : "no such scenario");
+        }
     }
     checkpointf("GALCON4: %u scenario(s) ready, catalog %u units / %u techs", (unsigned)g_gcTemplates.size(),
                 (unsigned)g_gcCatalog.unitTypes.size(), (unsigned)g_gcCatalog.techs.size());
@@ -122,7 +145,9 @@ static void GcShellPrepare(Level* shell, std::vector<std::string>& keys, unsigne
                            "ifs.freeform.purchase.military.recruited", "ifs.freeform.purchase.tech.apply", "ifs.freeform.battleresult",
                            "ifs.freeform.overview.planetsowned", "ifs.freeform.overview.fleetsowned", "ifs.freeform.purchase.navy.build",
                            "common.quit", "common.back", "ifs.freeform.result.victory", "ifs.freeform.result.defeat",
-                           "ifs.freeform.result.creditadd" })
+                           "ifs.freeform.result.creditadd",
+                           "ifs.freeform.victorycredits", "ifs.freeform.turncredits", "ifs.freeform.result.total",
+                           "ifs.freeform.result.planets", "ifs.freeform.result.creditequal" })
         keys.push_back(k);
     for (const char* c : { "all", "cis", "rep", "imp" }) keys.push_back(std::string("ifs.freeform.victory.") + c);
     for (const auto& t : g_gcTemplates)
@@ -135,13 +160,13 @@ static void GcShellPrepare(Level* shell, std::vector<std::string>& keys, unsigne
         for (int k = 1; k <= 2; ++k)
         {
             keys.push_back("common.sides." + t.second.teamCode[k] + ".name");
+            keys.push_back("ifs.freeform.base." + t.second.teamCode[k]);
             for (const std::string& u : g_gcCatalog.unitTypes) keys.push_back("ifs.freeform.purchase.military.sides." + t.second.teamCode[k] + "." + u);
         }
     }
     for (const GcTech& tc : g_gcCatalog.techs) { keys.push_back("ifs.freeform.purchase.tech." + tc.name + ".enhancement"); keys.push_back("ifs.freeform.purchase.tech." + tc.name + ".enhanceinfo"); }
     for (const char* k : { "ifs.freeform.purchase.tech.replace", "ifs.freeform.purchase.tech.apply", "ifs.freeform.purchase.military.recruit",
                            "ifs.freeform.purchase.military.recruited", "ifs.freeform.navigation.move", "common.yes", "common.no", "common.back" }) keys.push_back(k);
-
     for (const char* t : { "planetgraphic_halo", "planetgraphic_cursor", "lane_selected", "star_flare" }) GrabLvlTexture(shell, t);
     for (const char* c : { "all", "cis", "rep", "imp" })
         for (const char* f : { "seal_%s", "%s_fleet_normal_icon", "%s_fleet_normal_stroke" }) { char b[64]; snprintf(b, sizeof(b), f, c); GrabLvlTexture(shell, b); }
@@ -164,7 +189,6 @@ static std::string GcPlanetName(const GcState& s, const std::string& p, bool bar
         const std::string base = p.substr(0, p.size() - 5);
         return LocString(("planetname." + base).c_str(), base.c_str());
     }
-
     std::string s2 = bare ? "" : "Space:";
     auto d = s.dest.find(p);
     if (d != s.dest.end()) { int n = 0; for (const std::string& q : d->second) if (!GcIsWaypoint(s, q) && q != except) { s2 += (n++ ? " / " : (bare ? "" : " ")) + LocString(("planetname." + q).c_str(), q.c_str()); } }
@@ -181,30 +205,45 @@ static std::string GcUnitName(const GcState& s, int team, const std::string& u)
     auto it = g_gcCatalog.unitName.find(s.teamCode[team] + "." + u);
     return it == g_gcCatalog.unitName.end() ? u : LocString(it->second.c_str(), u.c_str());
 }
-
 static std::string GcTechName(const GcTech& t) { return LocString(("ifs.freeform.purchase.tech." + t.name + ".enhancement").c_str(), t.name.c_str()); }
-
+static bool GcFmtOld()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "gcfmtold")) s = 1; } }
+    return s == 1;
+}
+static std::string GcUsprintf(const std::string& fmt, const std::vector<std::string>& args)
+{
+    const bool old = GcFmtOld();
+    std::string out; size_t next = 0;
+    for (size_t i = 0; i < fmt.size(); ++i)
+    {
+        if (fmt[i] != '%' || i + 1 >= fmt.size()) { out += fmt[i]; continue; }
+        const char c = fmt[i + 1];
+        if (c == '%') { out += '%'; ++i; continue; }
+        if (c != 's' && c != 'd' && c != 'f' && c != 'c') { out += fmt[i]; continue; }
+        out += next < args.size() ? args[next] : std::string();
+        ++next; ++i;
+        if (old) while (i + 1 < fmt.size() && fmt[i + 1] >= '0' && fmt[i + 1] <= '9') ++i;
+    }
+    return out;
+}
 static std::string GcFmt(const char* key, const char* fallback, const std::string& arg)
 {
-    std::string f = LocString(key, fallback);
-    const size_t p = f.find("%s");
-    if (p == std::string::npos) return f + " " + arg;
-    size_t e = p + 2; while (e < f.size() && f[e] >= '0' && f[e] <= '9') ++e;
-    return f.substr(0, p) + arg + f.substr(e);
+    return GcUsprintf(LocString(key, fallback), { arg });
 }
-static std::string GcCredits(int n) { return GcFmt("ifs.freeform.credits", "%s Credits", std::to_string(n)); }
-
+static std::string GcCredits(int n) { return GcFmt("ifs.freeform.credits", "%s0 Credits", std::to_string(n)); }
+static bool GcGlyphOld()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "gcglyphold")) s = 1; } }
+    return s == 1;
+}
+static const char* GcGlyphL() { return GcGlyphOld() ? "{btnl1}" : "{btn_l1}"; }
+static const char* GcGlyphR() { return GcGlyphOld() ? "{btnr1}" : "{btn_r1}"; }
 static std::string GcFmt2(const char* key, const char* fallback, const std::string& a, const std::string& b)
 {
-    std::string f = LocString(key, fallback);
-    for (const std::string* arg : { &a, &b })
-    {
-        const size_t p = f.find("%s");
-        if (p == std::string::npos) break;
-        size_t e = p + 2; while (e < f.size() && f[e] >= '0' && f[e] <= '9') ++e;
-        f = f.substr(0, p) + *arg + f.substr(e);
-    }
-    return f;
+    return GcUsprintf(LocString(key, fallback), { a, b });
 }
 static std::string GcNoColon(std::string s) { while (!s.empty() && (s.back() == ':' || s.back() == ' ')) s.pop_back(); return s; }
 static int GcCountPlanets(const GcState& s, int team) { int n = 0; for (const auto& kv : s.planetTeam) if (kv.second == team) ++n; return n; }
@@ -222,7 +261,6 @@ struct GcVoiceState
     bool valid = false;
 };
 static GcVoiceState g_gcVoice;
-
 static void GcVoiceParseBody(const uint8_t* p, size_t n, std::map<uint32_t, std::vector<uint32_t>>& out)
 {
     const uint32_t hName = GcVoiceHash("Name"), hSeg = GcVoiceHash("Segment");
@@ -281,7 +319,6 @@ static bool GcVoiceLoad()
     g_gcVoice.buf.resize((64 * 1024 / blk) * blk);
     g_gcVoice.stream->SetFileReader(&g_gcVoice.reader);
     g_gcVoice.stream->SetFileStreamBuffer(g_gcVoice.buf.data(), g_gcVoice.buf.size());
-
     if (FILE* f = fopen(path.c_str(), "rb"))
     {
         std::vector<uint8_t> file;
@@ -330,7 +367,6 @@ static void GcVoiceUnload()
     g_gcVoice.clipIndex = -1;
     g_gcVoice.valid = false;
 }
-
 static void GcVoiceEvent(const char* what, const std::string& cue)
 {
     if (cue.empty()) return;
@@ -377,12 +413,10 @@ static void GcVoiceEvent(const char* what, const std::string& cue)
     const int idx = g_gcVoice.clipIndex;
     const unsigned played = (unsigned)g_soundClips[(size_t)idx].pcm.size();
     sceKernelUnlockMutex(g_audioMutex, 1);
-
     PlaySoundClip(idx, 1.0f, SOUND_OWNER_VO);
     checkpointf("GCVOICE: %s -> \"%s\" stream \"gal_vo_slow\" segment #%08x playing (%u samples, %.2fs @ %uHz)",
                 what, cue.c_str(), seg, played, (double)played / (double)AUDIO_OUT_RATE, (unsigned)AUDIO_OUT_RATE);
 }
-
 static std::string GcVoiceCue(const GcState& g, const char* kind, const std::string& a = std::string(), const std::string& b = std::string())
 {
     std::string cue = std::string("mtg_") + g.teamCode[g.humanTeam] + "_" + kind;
@@ -390,7 +424,6 @@ static std::string GcVoiceCue(const GcState& g, const char* kind, const std::str
     if (!b.empty()) cue += "_" + b;
     return cue;
 }
-
 static std::string GcVoiceUnitName(const std::string& type)
 {
     static const std::map<std::string, std::string> m = {
@@ -399,13 +432,11 @@ static std::string GcVoiceUnitName(const std::string& type)
     const auto it = m.find(type);
     return it == m.end() ? type : it->second;
 }
-
 static void GcVoiceFleetBroke(const GcState& g, int me)
 {
     if (g.resources[me] < GcFleetCost(g, me)) GcVoiceEvent("fleet build broke", GcVoiceCue(g, "fleet_broke_us"));
     else GcVoiceEvent("fleet build blocked", GcVoiceCue(g, "fleet_cannot_build_us"));
 }
-
 static void GcVoiceProbe()
 {
     if (g_gcTemplates.count("rep") == 0) { checkpoint("GCVOICE probe: no rep scenario"); return; }
@@ -490,7 +521,6 @@ static UiScreenState GcBuildYesNo(const std::string& tag, const std::string& que
     s.rows.push_back(GcRow(LocString("common.yes", "Yes"), yesKey));
     return s;
 }
-
 static const int GC_SLOTS = 8;
 static std::string GcSlotLabel(const GcState& g) { return GcSideName(g, g.humanTeam) + " - " + LocString("ifs.freeform.turn", "Turn") + " " + std::to_string(g.turn); }
 static UiScreenState GcBuildSaveList(bool saving)
@@ -524,7 +554,6 @@ static UiScreenState GcBuildRoot()
     }
     return s;
 }
-
 static bool GcMenuOld()
 {
     static int s = -1;
@@ -577,7 +606,7 @@ static UiScreenState GcBuildMoveTo(const std::string& from)
         {
             std::string det;
             auto f = g.planetFleet.find(to);
-            if (f != g.planetFleet.end() && f->second == 3 - me) det = GcFmt("ifs.freeform.fleetbattle", "Space battle at %s", GcPlanetName(g, to, true));
+            if (f != g.planetFleet.end() && f->second == 3 - me) det = GcFmt("ifs.freeform.fleetbattle", "Space Battle over %s", GcPlanetName(g, to, true));
             else if (g.planetTeam.count(to) && g.planetTeam.at(to) == 3 - me) det = GcFmt("ifs.freeform.planetbattle", "Battle on %s", GcPlanetName(g, to));
             UiRow r = GcRow(GcPlanetName(g, to, false, from), "to:" + to, det, GcCanMove(g, me, from, to));
             r.enemy = !det.empty();
@@ -629,7 +658,6 @@ static UiScreenState GcBuildTech()
     }
     return s;
 }
-
 static void GcOpenUnitsTab() { GcVoiceEvent("units screen", GcVoiceCue(g_gc, "unit_select")); UiPush(GcBuildUnits()); }
 static void GcOpenTechTab() { GcVoiceEvent("bonus screen", GcVoiceCue(g_gc, "tech_select_card")); UiPush(GcBuildTech()); }
 static UiScreenState GcBuildOverview()
@@ -649,7 +677,6 @@ static UiScreenState GcBuildOverview()
         if (GcIsWaypoint(g, f.first)) { UiRow r = GcRow(GcPlanetName(g, f.first), "info", GcSideName(g, f.second) + "  fleet"); r.enemy = f.second == 3 - me; s.rows.push_back(r); }
     return s;
 }
-
 static std::vector<std::string> GcBuiltModes(const GcState& g, const std::string& p)
 {
     std::vector<std::string> out;
@@ -672,7 +699,6 @@ static std::vector<std::string> GcBuiltModes(const GcState& g, const std::string
     }
     return out;
 }
-
 static std::string GcPickModeMission(const GcState& g, const std::string& p, const std::string& mode, unsigned rnd)
 {
     const std::string m = GcBattleMission(g, p, rnd, mode);
@@ -695,14 +721,13 @@ static UiScreenState GcBuildMode(const std::string& p, const std::vector<std::st
     s.rows.push_back(GcRow(LocString("common.quit", "Quit"), "quit"));
     return s;
 }
-
 static int g_gcBattleStage = 0;
 static UiScreenState GcBuildBattle()
 {
     g_gcBattleStage = 0;
     const GcState& g = g_gc; const int me = g.humanTeam;
     const bool space = g.planetFleet.count(g.pendingPlanet) && g.planetFleet.at(g.pendingPlanet) == 0;
-    UiScreenState s = GcScreen("battle", space ? GcFmt("ifs.freeform.fleetbattle", "Space battle at %s", GcPlanetName(g, g.pendingPlanet, true))
+    UiScreenState s = GcScreen("battle", space ? GcFmt("ifs.freeform.fleetbattle", "Space Battle over %s", GcPlanetName(g, g.pendingPlanet, true))
                                                : GcFmt("ifs.freeform.planetbattle", "Battle on %s", GcPlanetName(g, g.pendingPlanet)));
     s.noBack = true;
     s.prompt = LocString("ifs.freeform.pickbonus", "Choose Bonus");
@@ -710,7 +735,6 @@ static UiScreenState GcBuildBattle()
     for (int k = 0; k < 3; ++k)
         if (g.techUsing[me][k] > 0) s.rows.push_back(GcRow(GcTechName(g_gcCatalog.techs[(size_t)g.techUsing[me][k] - 1]), "card:" + std::to_string(k)));
     s.rows.push_back(GcRow(LocString("ifs.freeform.skipbonus", "No Bonus"), "card:-1"));
-
     s.rows.push_back(GcRow(LocString("common.quit", "Quit"), "quit"));
     return s;
 }
@@ -733,7 +757,7 @@ static UiScreenState GcBuildResult()
     {
         UiRow r = GcRow(GcSideName(g, t) + ": " + LocString(g_gcResult.winner == t ? "ifs.freeform.result.victory" : "ifs.freeform.result.defeat",
                                                             g_gcResult.winner == t ? "Victory" : "Defeat"), "info",
-                        GcFmt("ifs.freeform.result.creditadd", "+%s", std::to_string(g_gcResult.gain[t])));
+                        GcFmt("ifs.freeform.result.creditadd", "%s0 Credits", std::to_string(g_gcResult.gain[t])));
         r.enemy = (t != g.humanTeam);
         s.rows.push_back(r);
     }
@@ -748,7 +772,6 @@ static UiScreenState GcBuildSummary(bool allowBack)
     s.noBack = !allowBack;
     s.prompt = LocString("ifs.freeform.overview.name", "Galaxy Overview");
     const int planets = GcCountPlanetsInPlay(g), owned = GcCountPlanets(g, me), fleets = GcFleetCount(g, me);
-
     s.rows.push_back(GcRow(GcFmt2("ifs.freeform.overview.planetsowned", "Planets Controlled: %s / %s",
                                   std::to_string(owned), std::to_string(planets)), "info", std::string(), false));
     s.rows.push_back(GcRow(GcFmt2("ifs.freeform.overview.fleetsowned", "Fleets Deployed: %s / %s", std::to_string(fleets), "4"),
@@ -760,7 +783,6 @@ static UiScreenState GcBuildSummary(bool allowBack)
 static std::string g_gcLaunchMission;
 static void GcOpenTurnOrBattle();
 static void GalOnTurnStart();
-
 static GcState g_gcUndoState;
 static bool g_gcUndoValid = false;
 static void GcNoteUndo() { g_gcUndoState = g_gc; g_gcUndoValid = true; }
@@ -770,42 +792,47 @@ static void GcVoiceBattleEnter(const GcState& g)
     const bool space = g.planetFleet.count(g.pendingPlanet) && g.planetFleet.at(g.pendingPlanet) == 0;
     if (space) GcVoiceEvent("battle screen (fleet)", GcVoiceCue(g, "fleet_attacking", "us"));
     else GcVoiceEvent("battle screen (planet)", GcVoiceCue(g, "planet_attacking", g.pendingPlanet, "us"));
-
 }
 
 static void GcBeginBattle(const std::string& p, const std::string& mode)
 {
     GcState& g = g_gc;
+    if (!g_gcCardInject.empty())
+    {
+        for (size_t i = 0; i < g_gcCatalog.techs.size(); ++i)
+            if (g_gcCatalog.techs[i].bonus == g_gcCardInject) { g.techUsing[g.humanTeam][0] = (int)i + 1; break; }
+        checkpointf("GCBONUSVO test: the human's hand now has \"%s\" (card slot 0)", g_gcCardInject.c_str());
+        g_gcCardInject.clear();
+    }
     g.pendingPlanet = p;
     g.pendingMode = mode.empty() ? "con" : mode;
     g.pendingAttacker = g.activeTeam;
-    g.pendingMission = GcPickModeMission(g, p, g.pendingMode, (unsigned)(GcRand01(g_gcRnd) * 65536.0f));
+    if (g.pendingMission.empty() || !ShellMissionBuilt(g.pendingMission))
+        g.pendingMission = GcPickModeMission(g, p, g.pendingMode, (unsigned)(GcRand01(g_gcRnd) * 65536.0f));
     GcAiPickBonus(g, 3 - g.humanTeam, g.pendingMission, g_gcRnd);
     GcSave(g);
     if (g_gal.loaded) { GalSelect(p); GalSetZoom(2); GalMoveCameraTo(p + "_camera"); }
     checkpointf("GALCON4 battle: %s at %s, attacker team %d, mode %s, mission %s, AI bonus \"%s\"", GcFleetBattle(g, p) ? "space" : "planet",
                 p.c_str(), g.pendingAttacker, g.pendingMode.c_str(), g.pendingMission.c_str(), g.activeBonus[3 - g.humanTeam].c_str());
-    {
-        GcVoiceBattleEnter(g);
-    }
+    GcPopAll();
+    UiPush(GcBuildBattle());
+    GcCardEnter();
+}
+static void GcBeginBattleAnnounce(const std::string& p)
+{
+    GcState& g = g_gc;
+    g.pendingPlanet = p;
+    g.pendingMode.clear();
+    g.pendingMission.clear();
+    g.pendingAttacker = g.activeTeam;
+    GcSave(g);
+    if (g_gal.loaded) { GalSelect(p); GalSetZoom(2); GalMoveCameraTo(p + "_camera"); }
+    checkpointf("GALCON4 announce: %s at %s, attacker team %d, %u built mode(s)", GcFleetBattle(g, p) ? "space" : "planet",
+                p.c_str(), g.pendingAttacker, (unsigned)GcBuiltModes(g, p).size());
+    GcVoiceBattleEnter(g);
     GcPopAll();
     UiPush(GcBuildBattle());
 }
-
-static void GcBeginBattleChoose(const std::string& p)
-{
-    GcState& g = g_gc;
-    const std::vector<std::string> modes = GcBuiltModes(g, p);
-    if (modes.size() <= 1) { GcBeginBattle(p, modes.empty() ? std::string("con") : modes[0]); return; }
-    g.pendingPlanet = p;
-    g.pendingMode.clear();
-    g.pendingAttacker = g.activeTeam;
-    checkpointf("GALCON4 mode screen: %s at %s has %u built modes", GcFleetBattle(g, p) ? "space battle" : "battle", p.c_str(), (unsigned)modes.size());
-    if (g_gal.loaded) { GalSelect(p); GalSetZoom(2); GalMoveCameraTo(p + "_camera"); }
-    GcPopAll();
-    UiPush(GcBuildMode(p, modes));
-}
-
 static void GcLaunchBattle()
 {
     GcState& g = g_gc;
@@ -831,7 +858,6 @@ static void GcLaunchBattle()
     checkpointf("GALCON4 launch %s (player %s, bonus \"%s\")", g.pendingMission.c_str(), g.teamCode[g.humanTeam].c_str(), g.activeBonus[g.humanTeam].c_str());
     GcPopAll();
 }
-
 struct GcAiShow { int stage = 0; float t = 0.0f; int ai = 0; std::string built, from, to; GcState after; unsigned rnd = 0; };
 static GcAiShow g_gcAiShow;
 static bool g_gcAutoAccept = false;
@@ -860,12 +886,11 @@ static void GcRunAiTurn()
     GcState& g = g_gc;
     const int ai = g.activeTeam;
     const std::string to = GcAiTurn(g, g_gcRnd);
-    if (!to.empty() && GcBattlePending(g, to)) { g_gcNote = GcSideName(g, ai) + " -> " + GcPlanetName(g, to); GcBeginBattleChoose(to); return; }
+    if (!to.empty() && GcBattlePending(g, to)) { g_gcNote = GcSideName(g, ai) + " -> " + GcPlanetName(g, to); GcBeginBattleAnnounce(to); return; }
     g_gcNote = to.empty() ? std::string() : GcSideName(g, ai) + " -> " + GcPlanetName(g, to);
     GcNextTurn(g);
     GcOpenTurnOrBattle();
 }
-
 static void GcOpenTurnOrBattle()
 {
     GcState& g = g_gc;
@@ -878,7 +903,6 @@ static void GcOpenTurnOrBattle()
 #endif
     if (g.winner)
     {
-
         GcSave(g);
         IgmQueue("shell.mvs", ("gcwin" + g.teamCode[g.winner] + "1").c_str());
         UiPush(GcBuildEnd());
@@ -890,6 +914,144 @@ static void GcOpenTurnOrBattle()
     if (g_gal.loaded) { UiScreenState gs = GcScreen("galaxy", ""); gs.noBack = true; UiPush(gs); GalOnTurnStart(); }
     else UiPush(GcBuildTurn());
 }
+static bool GcCancelProofOn()
+{
+    static int s = -1;
+    if (s < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s = strstr(b, "gccancelproof") ? 1 : 0; }
+    return s == 1;
+}
+static std::string GcProofFleets(const GcState& g)
+{
+    std::string s;
+    for (const auto& f : g.planetFleet) s += (s.empty() ? "" : " ") + f.first + "=" + (f.second == 0 ? std::string("meeting") : std::to_string(f.second));
+    return s.empty() ? std::string("none") : s;
+}
+static int GcProofTeam(const GcState& g, const std::string& p) { auto it = g.planetTeam.find(p); return it == g.planetTeam.end() ? 0 : it->second; }
+struct GcCancelProof { int phase = 0; float next = 0.0f; std::string from, to; GcState before; };
+static GcCancelProof g_gcp;
+static uint32_t GcCancelProofFrame(float clock)
+{
+    if (!GcCancelProofOn()) return 0;
+    UiScreenState* top = UiTop();
+    if (top == nullptr || top->id != UI_SCREEN_GC) return 0;
+    const int me = g_gc.humanTeam;
+    auto fail = [](const char* what) { checkpointf("GCCANCELPROOF FAIL: %s - stopped", what); g_gcp.phase = 99; };
+    if (g_gcp.phase == 99) return 0;
+    if (g_gcp.phase == 0 && clock >= g_gcp.next && (top->tag == "turn" || top->tag == "galaxy"))
+    {
+        std::string home; bool homeOk = true;
+        for (int t = 1; t <= 2; ++t)
+        {
+            auto f = g_gc.planetFleet.find(g_gc.planetBase[t]);
+            const bool ok = f != g_gc.planetFleet.end() && f->second == t;
+            homeOk = homeOk && ok;
+            home += std::string(home.empty() ? "" : ", ") + "team " + std::to_string(t) + " fleet at " +
+                    (f == g_gc.planetFleet.end() ? std::string("none") : f->first) + " (base " + g_gc.planetBase[t] + ") " + (ok ? "PASS" : "FAIL");
+        }
+        checkpointf("GCCANCELPROOF GCHOME: %s - %s", home.c_str(), homeOk ? "PASS" : "FAIL");
+        std::string from, to; bool picked = false;
+        for (const auto& f : g_gc.planetFleet)
+        {
+            if (picked || f.second != me) continue;
+            auto d = g_gc.dest.find(f.first);
+            if (d == g_gc.dest.end()) continue;
+            std::string fallback;
+            for (const std::string& p : d->second)
+                if (GcProofTeam(g_gc, p) == 3 - me)
+                {
+                    if (!g_gc.planetFleet.count(p)) { from = f.first; to = p; picked = true; break; }
+                    if (fallback.empty()) fallback = p;
+                }
+            if (!picked && !fallback.empty()) { from = f.first; to = fallback; picked = true; }
+        }
+        if (!picked) { fail("no own fleet has an enemy planet next to it"); return 0; }
+        if (!g_gal.loaded) { fail("gal1.lvl is not loaded (the 3D fleet screen the pad path needs)"); return 0; }
+        g_gcp.before = g_gc; g_gcp.from = from; g_gcp.to = to;
+        checkpointf("GCCANCELPROOF before: team %d fleet %s -> %s (owner team %d); turn %d, credits %d/%d, fleets [%s]",
+                    me, from.c_str(), to.c_str(), GcProofTeam(g_gc, to), g_gc.turn, g_gc.resources[1], g_gc.resources[2], GcProofFleets(g_gc).c_str());
+        g_gcp.phase = 1; g_gcp.next = clock + 0.2f;
+        return 0;
+    }
+    if ((g_gcp.phase == 1 || g_gcp.phase == 5) && clock >= g_gcp.next)
+    {
+        if (top->tag != "galaxy") { if (clock > g_gcp.next + 5.0f) fail("the fleet screen did not come back"); return 0; }
+        g_gal.selected = g_gcp.from; g_gal.next = g_gcp.to; g_gal.fleetSelected = true;
+        checkpointf("GCCANCELPROOF move (%s): CROSS on the fleet screen, fleet %s selected, next planet %s",
+                    g_gcp.phase == 1 ? "first attack" : "attack again", g_gcp.from.c_str(), g_gcp.to.c_str());
+        g_gcp.phase += 1; g_gcp.next = clock + 1.0f;
+        return SCE_CTRL_CROSS;
+    }
+    if ((g_gcp.phase == 2 || g_gcp.phase == 6) && clock >= g_gcp.next)
+    {
+        if (top->tag == "mode") { fail("the mode screen came first (retail's Input_Back is empty there) - not the announce"); return 0; }
+        if (!GcBattleAnnounceShown()) { if (clock > g_gcp.next + 5.0f) fail("the battle announcement was not reached"); return 0; }
+        std::string rows; for (const UiRow& r : top->rows) rows += " [" + r.label + " | " + r.key + (r.selectable ? "" : " (dim)") + "]";
+        checkpointf("GCCANCELPROOF announce (%s): \"%s\" / \"%s\" rows%s - Cancel Attack offered %s",
+                    g_gcp.phase == 2 ? "first attack" : "attack again", top->title.c_str(), top->prompt.c_str(), rows.c_str(),
+                    GcBattleAllowBack() ? "YES" : "NO");
+        g_gcp.phase += 1; g_gcp.next = clock + 0.3f;
+        return 0;
+    }
+    if (g_gcp.phase == 3 && clock >= g_gcp.next)
+    {
+        if (!GcBattleAnnounceShown()) { if (clock > g_gcp.next + 5.0f) fail("the announcement left before Cancel"); return 0; }
+        checkpoint("GCCANCELPROOF cancel: CIRCLE (ifs_freeform_battle Input_Back) on the announcement");
+        g_gcp.phase = 4; g_gcp.next = clock + 0.5f;
+        return SCE_CTRL_CIRCLE;
+    }
+    if (g_gcp.phase == 4 && clock >= g_gcp.next)
+    {
+        if (top->tag != "turn" && top->tag != "galaxy") { if (clock > g_gcp.next + 5.0f) fail("the fleet screen did not come back after Cancel"); return 0; }
+        const GcState& b = g_gcp.before;
+        const bool turnOk = g_gc.turn == b.turn && g_gc.activeTeam == b.activeTeam;
+        const bool credOk = g_gc.resources[1] == b.resources[1] && g_gc.resources[2] == b.resources[2];
+        const bool fleetOk = g_gc.planetFleet == b.planetFleet;
+        const bool ownerOk = GcProofTeam(g_gc, g_gcp.to) == GcProofTeam(b, g_gcp.to);
+        const bool pendOk = g_gc.pendingPlanet.empty();
+        const std::string bonusCur = g_gc.activeBonus[1] + "/" + g_gc.activeBonus[2], bonusBefore = b.activeBonus[1] + "/" + b.activeBonus[2];
+        const bool bonusOk = bonusCur == bonusBefore;
+        const bool same = turnOk && credOk && fleetOk && ownerOk && pendOk && bonusOk;
+        checkpointf("GCCANCELPROOF restored: turn %d=%d %s, credits %d/%d vs %d/%d %s, fleets [%s] vs [%s] %s, %s owner team %d vs %d %s, pending \"%s\" %s, bonuses \"%s\" vs \"%s\" %s -> %s",
+                    g_gc.turn, b.turn, turnOk ? "PASS" : "FAIL",
+                    g_gc.resources[1], g_gc.resources[2], b.resources[1], b.resources[2], credOk ? "PASS" : "FAIL",
+                    GcProofFleets(g_gc).c_str(), GcProofFleets(b).c_str(), fleetOk ? "PASS" : "FAIL",
+                    g_gcp.to.c_str(), GcProofTeam(g_gc, g_gcp.to), GcProofTeam(b, g_gcp.to), ownerOk ? "PASS" : "FAIL",
+                    g_gc.pendingPlanet.c_str(), pendOk ? "PASS" : "FAIL", bonusCur.c_str(), bonusBefore.c_str(), bonusOk ? "PASS" : "FAIL", same ? "PASS" : "FAIL");
+        g_gcp.phase = 5; g_gcp.next = clock + 0.2f;
+        return 0;
+    }
+    if (g_gcp.phase == 7 && clock >= g_gcp.next)
+    {
+        if (!GcBattleAnnounceShown()) { if (clock > g_gcp.next + 5.0f) fail("the second announcement left before Accept"); return 0; }
+        {
+            std::string rows; for (const UiRow& r : top->rows) rows += " [" + r.label + " | " + r.key + (r.selectable ? "" : " (dim)") + "]";
+            checkpointf("GCCANCELPROOF card stage: \"%s\" / \"%s\" rows%s (ifs_freeform_battle_card)", top->title.c_str(), top->prompt.c_str(), rows.c_str());
+        }
+        checkpoint("GCCANCELPROOF accept: CROSS on the announcement (ifs.freeform_battle Input_Accept)");
+        g_gcp.phase = 8; g_gcp.next = clock;
+        return SCE_CTRL_CROSS;
+    }
+    if (g_gcp.phase == 8 && clock >= g_gcp.next)
+    {
+        if (GcCardShown()) { checkpoint("GCCANCELPROOF card stage shown: the screen is open (stage 1)"); g_gcp.phase = 9; return 0; }
+        if (top->tag == "mode") { checkpoint("GCCANCELPROOF mode screen: after the announcement (ifs_freeform_battle_mode)"); g_gcp.phase = 10; g_gcp.next = clock + 0.3f; return 0; }
+        g_gcp.phase = 9;
+        return 0;
+    }
+    if (g_gcp.phase == 10 && clock >= g_gcp.next && top->tag == "mode")
+    {
+        checkpointf("GCCANCELPROOF mode accept: CROSS on \"%s\" (ifs_freeform_battle_mode Input_Accept)", top->rows.empty() ? "?" : top->rows.front().label.c_str());
+        g_gcp.phase = 11; g_gcp.next = clock + 0.3f;
+        return SCE_CTRL_CROSS;
+    }
+    if (g_gcp.phase == 11 && clock >= g_gcp.next)
+    {
+        if (GcCardShown()) { checkpoint("GCCANCELPROOF card stage shown: the screen is open (stage 1)"); g_gcp.phase = 9; }
+        else if (clock > g_gcp.next + 5.0f) fail("the card stage was not reached after the mode");
+    }
+    return 0;
+}
+
 static void GcEndHumanTurn()
 {
     g_gcUndoValid = false;
@@ -897,7 +1059,6 @@ static void GcEndHumanTurn()
     GcNextTurn(g_gc);
     GcOpenTurnOrBattle();
 }
-
 static bool GcSummaryAllowBack()
 {
     UiScreenState* top = UiTop();
@@ -906,14 +1067,12 @@ static bool GcSummaryAllowBack()
 static void GcShowSummary()
 {
     const bool allowBack = GcSummaryAllowBack();
-
     if (g_gal.loaded) { GalSetZoom(0); GalSnap(); }
     UiPush(GcBuildSummary(allowBack));
     checkpointf("GALCON4 summary: team %d, planets %d / %d, fleets %d, back %s", g_gc.humanTeam,
                 GcCountPlanets(g_gc, g_gc.humanTeam), GcCountPlanetsInPlay(g_gc), GcFleetCount(g_gc, g_gc.humanTeam),
                 allowBack ? "yes" : "no");
 }
-
 static void GcMusicStopForLoad()
 {
     if (g_gcMusicOldDbg) return;
@@ -924,7 +1083,6 @@ static void GcMusicStartForMode()
 {
     if (g_gcMusicOldDbg) return;
     if (g_music.valid && g_musicStreamName == "gal_music") return;
-
     const bool ok = MusicSwitchTo(std::string(GAME_DATA_ROOT) + "sound/gal.lvl", "gal_music",
                                   std::vector<std::string>{ "#fd90d476" }, false, 1.0f, "GC mode music");
     checkpointf("GCLOADSCR: GC music %s - \"metagame_menu_music\": sound/gal.lvl stream \"gal_music\", segment 0xfd90d476, looping, gain 1.0",
@@ -940,10 +1098,8 @@ static void GcMusicBackToShell()
 static void GcStartGame(const GcState& st)
 {
     g_gc = st;
-
     const uint64_t t0 = sceKernelGetProcessTimeWide();
     const bool firstLoad = !g_gal.loaded;
-
     if (firstLoad && !g_lsMem) { GcMusicStopForLoad(); LoadScreenBegin("gal_con", "gal_con", ""); }
     GalLoad();
     const uint64_t t1 = sceKernelGetProcessTimeWide();
@@ -960,7 +1116,6 @@ static void GcStartGame(const GcState& st)
     {
         g_gcResult.show = false; GcPopAll(); UiPush(GcBuildResult());
         if (g_gal.loaded) { GalSelect(g_gcResult.planet); GalSetZoom(2); GalMoveCameraTo(g_gcResult.planet + "_camera"); GalSnap(); }
-
         const bool space = GcIsWaypoint(g_gc, g_gcResult.planet);
         const bool humanWon = g_gcResult.winner == g_gc.humanTeam;
         const bool defended = humanWon && g_gcResult.attacker != g_gc.humanTeam;
@@ -978,7 +1133,6 @@ static bool GcShellResume()
     if (!g_gcTemplatesBuilt) return false;
     GcState s;
     if (!GcLoad(s) || s.pendingPlanet.empty()) return false;
-
     const bool returning = FileExists(GC_RETURN_PATH) || FileExists(GC_RESULT_PATH);
     sceIoRemove(GC_RETURN_PATH);
     if (!returning) { checkpointf("GALCON4 resume: a battle at %s is pending, but this boot is not its return - menus", s.pendingPlanet.c_str()); return false; }
@@ -1010,6 +1164,26 @@ static bool GcShellResume()
     return true;
 }
 
+static float g_gcCardHold = -1.0f;
+static uint64_t g_gcCardHoldStartUs = 0;
+static bool g_gcCardDone = false;
+static bool GcCardHoldActive() { return g_gcCardHold >= 0.0f; }
+static void GcCardHoldAbort() { if (g_gcCardHold > 0.0f) { checkpointf("GCBONUSVO: the %.2f s card hold aborted by Accept (retail displayTimer = 0)", g_gcCardHold); g_gcCardHold = 0.0f; } }
+static bool GcCardHoldTick(float dt, std::string& out)
+{
+    if (g_gcCardHold < 0.0f) return false;
+    g_gcCardHold -= dt;
+    if (g_gcCardHold > 0.0f) return false;
+    g_gcCardHold = -1.0f;
+    checkpointf("GCBONUSVO: the card hold ended after %.2f s - loading the battle now (the line has played)",
+                (double)(sceKernelGetProcessTimeWide() - g_gcCardHoldStartUs) / 1e6);
+    GcLaunchBattle();
+    out = g_gcLaunchMission;
+    g_gcLaunchMission.clear();
+    g_gcCardDone = true;
+    if (out.empty()) { GcNextTurn(g_gc); GcOpenTurnOrBattle(); return false; }
+    return true;
+}
 static std::string GcShellAction(int row)
 {
     UiScreenState* top = UiTop();
@@ -1032,7 +1206,6 @@ static std::string GcShellAction(int row)
         if (!after("prof:pick:").empty()) { ProfileSelect(atoi(after("prof:pick:").c_str())); SaveDebugOptions(); while (UiIsActive()) UiPop(); g_shellRequest = 1; return std::string(); }
         if (key == "prof:create")
         {
-
             if (!g_profileNoIme) { ProfileUiOpenKeyboard(); return std::string(); }
             std::string name = ProfileUniqueDefaultName();
             if (ProfileNameTaken(name)) { UiPush(GcBuildYesNo("profdup", LocString("ifs.Profile.dupname", "Entered name is already in use"), "prof:dupok", "prof:dupok")); return std::string(); }
@@ -1053,7 +1226,6 @@ static std::string GcShellAction(int row)
         if (!after("prof:del:").empty()) { UiPush(GcBuildYesNo("profdelask", LocString("ifs.Profile.confirm_delete", "Are you sure you want to delete this profile?"), "prof:delyes:" + after("prof:del:"), "prof:delno")); return std::string(); }
         if (key == "prof:delno") { UiPop(); return std::string(); }
         if (!after("prof:delyes:").empty()) { ProfileDelete(atoi(after("prof:delyes:").c_str())); while (UiIsActive()) UiPop(); UiPush(GcBuildProfiles()); return std::string(); }
-
         if (key == "rote:train") { ProfileSetTrainingDone(); while (UiIsActive()) UiPop(); return "geo1c_c"; }
         if (key == "rote:skip") { ProfileSetTrainingDone(); while (UiIsActive()) UiPop(); g_shellRequest = 2; return std::string(); }
         return std::string();
@@ -1069,7 +1241,7 @@ static std::string GcShellAction(int row)
     else if (key == "newturn") GcEndHumanTurn();
     else if (key == "end") GcShowSummary();
     else if (key == "quit") { GcSave(g); GcPopAll(); GalUnload(); GcVoiceUnload(); GcBuyUnload(); GcMusicBackToShell(); }
-    else if (key == "done") { sceIoRemove(GcResumePath().c_str()); GcPopAll(); GalUnload(); GcVoiceUnload(); GcBuyUnload(); GcMusicBackToShell(); }
+    else if (key == "done") { GcClearMetagame(); checkpoint("GALCON end: Done - metagame cleared (ifs_freeform_end 124-131, T1d ScriptCB_ClearMetagameState 0x0058a1e0); no finished game is offered as Resume"); GcPopAll(); GalUnload(); GcVoiceUnload(); GcBuyUnload(); GcMusicBackToShell(); }
     else if (key == "replace:yes" || key == "replace:no") GcBuyReplaceAnswer(key == "replace:yes");
     else if (key == "resultdone") GcOpenTurnOrBattle();
     else if (!after("from:").empty()) UiPush(GcBuildMoveTo(after("from:")));
@@ -1081,7 +1253,7 @@ static std::string GcShellAction(int row)
         GcMoveFleet(g, me, from, to);
         checkpointf("GALCON4 human team %d moves %s -> %s", me, from.c_str(), to.c_str());
         GcVoiceEvent("fleet move", GcVoiceCue(g, "fleet_move"));
-        if (GcBattlePending(g, to)) GcBeginBattleChoose(to);
+        if (GcBattlePending(g, to)) GcBeginBattleAnnounce(to);
         else GcShowSummary();
     }
     else if (!after("at:").empty())
@@ -1110,17 +1282,30 @@ static std::string GcShellAction(int row)
     }
     else if (!after("card:").empty())
     {
+        if (GcCardHoldActive()) return std::string();
         const int k = atoi(after("card:").c_str());
+        float hold = 0.5f;
         if (k >= 0 && k < 3 && g.techUsing[me][k] > 0)
         {
             g.activeBonus[me] = g_gcCatalog.techs[(size_t)g.techUsing[me][k] - 1].bonus;
             g.techUsing[me][k] = 0;
             GcVoiceEvent("bonus card played", GcVoiceCue(g, "bonus_played", g.activeBonus[me], "us"));
+            hold = 3.0f;
         }
         else if (k >= 0) GcVoiceEvent("bonus card cannot play", GcVoiceCue(g, "bonus_cannot_play"));
-        GcLaunchBattle();
-        if (!g_gcLaunchMission.empty()) { std::string m; m.swap(g_gcLaunchMission); return m; }
-        GcNextTurn(g); GcOpenTurnOrBattle();
+        g_gcCardHold = hold;
+        g_gcCardHoldStartUs = sceKernelGetProcessTimeWide();
+        if (g_gcCardHoldOldDbg)
+        {
+            g_gcCardHold = -1.0f;
+            checkpointf("GCBONUSVO: gcholdold - the card launch is immediate (the old rule)");
+            GcLaunchBattle();
+            if (!g_gcLaunchMission.empty()) { std::string m; m.swap(g_gcLaunchMission); return m; }
+            GcNextTurn(g); GcOpenTurnOrBattle();
+            return std::string();
+        }
+        checkpointf("GCBONUSVO: card \"%s\" accepted - the battle loads in %.1f s (T1 ifs_freeform_battle_card AcceptBonus displayTimer)", k >= 0 ? "played" : "none", hold);
+        return std::string();
     }
     return std::string();
 }
@@ -1132,20 +1317,24 @@ static std::string GcAutotestPick()
     if (top->tag == "turn" || top->tag == "galaxy")
     {
         GcState& g = g_gc;
-
         if (g_gcSummaryTest && !g_gcSummaryShown) { g_gcSummaryShown = true; GcShowSummary(); return std::string(); }
         const std::string to = GcAiTurn(g, g_gcRnd);
-        if (!to.empty() && GcBattlePending(g, to)) { GcBeginBattleChoose(to); return std::string(); }
+        if (!to.empty() && GcBattlePending(g, to)) { GcBeginBattleAnnounce(to); return std::string(); }
         GcEndHumanTurn();
         return std::string();
     }
-    if (top->tag == "battle") return top->rows.empty() ? std::string() : top->rows.front().key;
+    if (top->tag == "battle")
+    {
+        if (g_gcBattleStage == 0) { GcBattleAnnounceInput(SCE_CTRL_CROSS); return std::string(); }
+        return top->rows.empty() ? std::string() : top->rows.front().key;
+    }
     if (top->tag == "mode") return top->rows.empty() ? std::string() : top->rows.front().key;
     if (top->tag == "result") return "resultdone";
     if (top->tag == "summary") return "newturn";
     return std::string();
 }
-
+static std::string GcGalaxyKeyLine();
+static std::vector<std::string> GcGalaxyInfoLines();
 static void GcLogAllScreens()
 {
     auto dump = [](const UiScreenState& s) {
@@ -1155,7 +1344,6 @@ static void GcLogAllScreens()
     dump(GcBuildRoot()); dump(GcBuildTurn()); dump(GcBuildMoveFrom());
     for (const auto& f : g_gc.planetFleet) if (f.second == g_gc.humanTeam) { dump(GcBuildMoveTo(f.first)); break; }
     dump(GcBuildBuild()); dump(GcBuildUnits()); dump(GcBuildTech()); dump(GcBuildOverview());
-
     {
         bool dumped = false;
         for (const auto& pm : g_gc.planetMission)
@@ -1182,11 +1370,17 @@ static void GcLogAllScreens()
         }
         if (!dumped) checkpoint("GALCON4 modes: no planet lists more than one built mode");
     }
-
     dump(GcBuildSummary(GcSummaryAllowBack()));
     checkpointf("GALCON4 summary state: planets in play %d, team1 %d / team2 %d; fleets team1 %d / team2 %d; back %s",
                 GcCountPlanetsInPlay(g_gc), GcCountPlanets(g_gc, 1), GcCountPlanets(g_gc, 2),
                 GcFleetCount(g_gc, 1), GcFleetCount(g_gc, 2), GcSummaryAllowBack() ? "yes" : "no");
+    checkpointf("GALCON4 hud keys: \"%s\"", GcGalaxyKeyLine().c_str());
+    {
+        const std::vector<std::string> info = GcGalaxyInfoLines();
+        std::string all;
+        for (const std::string& l : info) all += " [" + l + "]";
+        checkpointf("GALCON4 hud info: %s", info.empty() ? "(planet has no owner - the script blanks the text)" : all.c_str());
+    }
 }
 static void GcLogKeys()
 {
@@ -1198,7 +1392,6 @@ static void GcLogKeys()
 static bool g_galMovePressed = false;
 static int  g_galZoomLevel = 1;
 static bool g_galFocusScreen = false;
-
 static std::string GalSuggestedMove(const std::string& from)
 {
     const std::map<std::string, float> w = GcAiWeights(g_gc, g_gc.humanTeam);
@@ -1215,7 +1408,6 @@ static std::string GalSuggestedMove(const std::string& from)
 }
 static void GalOnTurnStart()
 {
-
     std::string start = g_gc.planetBase[g_gc.humanTeam];
     for (const auto& f : g_gc.planetFleet) if (f.second == g_gc.humanTeam) { start = f.first; break; }
     const std::string& lf = g_gc.lastFleet[g_gc.humanTeam];
@@ -1224,7 +1416,6 @@ static void GalOnTurnStart()
     g_gal.fleetSelected = false; g_galFocusScreen = false;
     GalSetZoom(g_galZoomLevel); GalSnap();
 }
-
 static std::string GalActionHint()
 {
     const int me = g_gc.humanTeam; const std::string& p = g_gal.selected;
@@ -1234,11 +1425,9 @@ static std::string GalActionHint()
     if (g_gc.planetTeam.count(p) && g_gc.planetTeam.at(p) == me) return GcFmt("ifs.freeform.fleet.build", "Build a fleet over %s", GcPlanetName(g_gc, p, true)) + "  (" + GcCredits(GcFleetCost(g_gc, me)) + ")";
     return std::string();
 }
-
 static std::string GcGalaxyInput(const SceCtrlData& pad, uint32_t pressed)
 {
     GcState& g = g_gc; const int me = g.humanTeam;
-
     if (!(pad.buttons & SCE_CTRL_UP)) pressed &= ~SCE_CTRL_UP;
     if (!(pad.buttons & SCE_CTRL_DOWN)) pressed &= ~SCE_CTRL_DOWN;
     {
@@ -1246,7 +1435,6 @@ static std::string GcGalaxyInput(const SceCtrlData& pad, uint32_t pressed)
         const bool ownFleet = g.planetFleet.count(sp) && g.planetFleet.at(sp) == me;
         g_gal.buildHere = !ownFleet && g.planetTeam.count(sp) && g.planetTeam.at(sp) == me && g.resources[me] >= GcFleetCost(g, me);
     }
-
     const float x = ((float)pad.lx - 128.0f) / 128.0f, y = ((float)pad.ly - 128.0f) / 128.0f;
     const float mag = x * x + y * y;
     if (g_galMovePressed) { if (mag < 0.01f) g_galMovePressed = false; }
@@ -1262,7 +1450,6 @@ static std::string GcGalaxyInput(const SceCtrlData& pad, uint32_t pressed)
             else
             {
                 GalSelect(p);
-
                 if (!GcIsWaypoint(g, p) && g.planetTeam.count(p) && g.planetTeam.at(p) == me)
                     GcVoiceEvent("planet name", GcVoiceCue(g, "planet_name", p));
             }
@@ -1295,7 +1482,7 @@ static std::string GcGalaxyInput(const SceCtrlData& pad, uint32_t pressed)
                 GalSelect(next);
                 checkpointf("GALVIEW human team %d moves %s -> %s", me, start.c_str(), next.c_str());
                 GcVoiceEvent("fleet move", GcVoiceCue(g, "fleet_move"));
-                if (GcBattlePending(g, next)) GcBeginBattleChoose(next); else GcShowSummary();
+                if (GcBattlePending(g, next)) GcBeginBattleAnnounce(next); else GcShowSummary();
             }
             else { PlayUiSoundEffect(UI_SFX_ERROR); GcVoiceEvent("fleet move blocked", GcVoiceCue(g, "fleet_cannot_move_us")); }
         }
@@ -1328,7 +1515,25 @@ static bool GcGalaxyShown()
     for (const UiScreenState& s : g_uiStack) if (s.id == UI_SCREEN_GC && s.tag != "root") return true;
     return false;
 }
-
+static std::string GcGalaxyKeyLine()
+{
+    return std::string("{btnmisc} ") + LocString("ifs.freeform.endturn", "End Turn") + "    " + GcGlyphL() + " " + LocString("ifs.freeform.navigation.bonus", "Bonus")
+         + "    " + GcGlyphR() + " " + LocString("ifs.freeform.navigation.units", "Units") + "    {btn_start} " + LocString("common.quit", "Menu");
+}
+static std::vector<std::string> GcGalaxyInfoLines()
+{
+    const GcState& g = g_gc;
+    std::vector<std::string> out;
+    const std::string& p = g_gal.fleetSelected ? g_gal.next : g_gal.selected;
+    auto t = g.planetTeam.find(p);
+    if (t == g.planetTeam.end() || t->second <= 0) return out;
+    auto v = g.value.find(p);
+    const GcPlanetValue pv = v == g.value.end() ? GcPlanetValue{} : v->second;
+    out.push_back(GcFmt("ifs.freeform.victorycredits", "Victory Resources: %s0 Credits", std::to_string(pv.victory)));
+    out.push_back(GcFmt("ifs.freeform.turncredits", "Planetary Bonus: %s0 Credits", std::to_string(pv.turn)));
+    if (p == g.planetBase[t->second]) out.push_back(LocString(("ifs.freeform.base." + g.teamCode[t->second]).c_str(), GcSideName(g, t->second)));
+    return out;
+}
 static void GcGalaxyHud()
 {
     const GcState& g = g_gc; const int me = g.humanTeam;
@@ -1340,14 +1545,22 @@ static void GcGalaxyHud()
     const std::string& p = g_gal.fleetSelected ? g_gal.next : g_gal.selected;
     const int team = g.planetTeam.count(p) ? g.planetTeam.at(p) : 0;
     float pr, pg, pb; GalTeamColor(team, pr, pg, pb);
-
     const std::string pname = GcIsWaypoint(g, p) ? std::string() : GcPlanetName(g, p, true);
     if (!pname.empty()) DrawRealText(g_uiFont, pname.c_str(), 24.0f, (float)SCREEN_H - 92.0f, 0.75f, pr / 255.0f, pg / 255.0f, pb / 255.0f, 1.0f);
     if (team > 0) DrawRealText(g_uiFont, GcSideName(g, team).c_str(), 24.0f, (float)SCREEN_H - 68.0f, 0.55f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f);
+    {
+        const std::vector<std::string> info = GcGalaxyInfoLines();
+        float y = (float)SCREEN_H - 110.0f - 18.0f * (float)(info.empty() ? 0 : info.size() - 1);
+        for (const std::string& line : info)
+        {
+            const float w = RealTextWidth(g_uiFont, line.c_str(), 0.5f);
+            DrawRealText(g_uiFont, line.c_str(), 0.5f * ((float)SCREEN_W - w), y, 0.5f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f);
+            y += 18.0f;
+        }
+    }
     const std::string hint = GalActionHint();
     if (!hint.empty()) DrawRealText(g_uiFont, ("{btna} " + hint).c_str(), 24.0f, (float)SCREEN_H - 40.0f, 0.55f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f);
-    const std::string keys = std::string("{btnmisc} ") + LocString("ifs.freeform.endturn", "End Turn") + "    {btnl1} " + LocString("ifs.freeform.navigation.bonus", "Bonus")
-                           + "    {btnr1} " + LocString("ifs.freeform.navigation.units", "Units") + "    {btn_start} " + LocString("common.quit", "Menu");
+    const std::string keys = GcGalaxyKeyLine();
     const float kw = RealTextWidth(g_uiFont, keys.c_str(), 0.5f);
     DrawRealText(g_uiFont, keys.c_str(), (float)SCREEN_W - kw - 20.0f, (float)SCREEN_H - 18.0f, 0.5f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.8f);
     UiEndOverlay();
@@ -1358,12 +1571,17 @@ static void GcAiFinish()
 {
     GcAiShow& a = g_gcAiShow;
     GcState& g = g_gc;
-    if (!a.to.empty() && GcBattlePending(g, a.to)) { g_gcNote = GcSideName(g, a.ai) + " -> " + GcPlanetName(g, a.to, true); GcBeginBattleChoose(a.to); return; }
+    if (!a.to.empty() && GcBattlePending(g, a.to)) { g_gcNote = GcSideName(g, a.ai) + " -> " + GcPlanetName(g, a.to, true); GcBeginBattleAnnounce(a.to); return; }
     g_gcNote = a.to.empty() ? std::string() : GcSideName(g, a.ai) + " -> " + GcPlanetName(g, a.to, true);
     GcNextTurn(g);
     GcOpenTurnOrBattle();
 }
-
+static bool GcAiWaitOld()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "gcaiwaitold")) s = 1; } }
+    return s == 1;
+}
 static void GcAiShowTick(float dt, uint32_t pressed)
 {
     GcAiShow& a = g_gcAiShow;
@@ -1378,7 +1596,9 @@ static void GcAiShowTick(float dt, uint32_t pressed)
         case 3:
             if (a.t >= 2.0f) { g_gc = a.after; g_gcRnd = a.rnd; GalSelect(a.to); a.stage = 5; a.t = 0; } break;
         case 4: GcAiFinish(); return;
-        case 5: if ((pressed & SCE_CTRL_CROSS) || (g_gcAutoAccept && a.t >= 1.0f)) { PlayUiSoundEffect(UI_SFX_CONFIRM); GcAiFinish(); } break;
+        case 5: {
+            if ((pressed & SCE_CTRL_CROSS) || (!GcAiWaitOld() && a.t >= 1.0f)) { PlayUiSoundEffect(UI_SFX_CONFIRM); GcAiFinish(); }
+            break; }
     }
 }
 static void GcAiHud()

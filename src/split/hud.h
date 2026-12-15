@@ -1,6 +1,5 @@
 
 enum { SPACE_TEAM_ATT = 1, SPACE_TEAM_DEF = 2 };
-
 static const std::string& SpaceHudSystemImage(const CriticalSystemState& s)
 {
     return (s.team == SPACE_TEAM_ATT) ? g_spaceHudCrit[1] : g_spaceHudCrit[2];
@@ -12,12 +11,10 @@ static const char* SpaceHudSystemSlot(const CriticalSystemState& s, int playerTe
 static void DrawSpaceAssaultHud()
 {
     if (!g_spaceAssaultOn || g_criticalSystems.empty()) return;
-
     if (g_playerTeamForScripts != 1 && g_playerTeamForScripts != 2) return;
     const int pt = g_playerTeamForScripts;
     const int et = (pt == 1) ? 2 : 1;
     const float x0 = 0.731210f, y0 = 0.075674f, gw = 0.200751f, gh = 0.201064f, half = gw * 0.5f;
-
     const int artFriendly = (pt == SPACE_TEAM_ATT) ? 1 : 2;
     const int artEnemy = (artFriendly == 1) ? 2 : 1;
     auto texOf = [](const std::string& n) -> GLuint { return n.empty() ? 0 : LvlTex(n.c_str()); };
@@ -37,7 +34,6 @@ static void DrawSpaceAssaultHud()
                         g_spaceHudShip[artEnemy].c_str(), LvlTex(g_spaceHudShip[artEnemy].c_str()),
                         LvlTex(g_spaceHudShield[artFriendly].c_str()), LvlTex(g_spaceHudShield[artEnemy].c_str()),
                         LvlTex(g_spaceHudCrit[1].c_str()), LvlTex(g_spaceHudCrit[2].c_str()), (unsigned)g_criticalSystems.size());
-
             for (size_t i = 0; i < g_criticalSystems.size(); ++i)
             {
                 const CriticalSystemState& s = g_criticalSystems[i];
@@ -68,7 +64,6 @@ static void DrawSpaceAssaultHud()
         drawHalf(et, artEnemy, x0);
         drawHalf(pt, artFriendly, x0 + half);
     }
-
     for (size_t i = 0; i < g_criticalSystems.size(); ++i)
     {
         const CriticalSystemState& s = g_criticalSystems[i];
@@ -112,7 +107,6 @@ static int HudPickVehicleTarget(const Vector3& start, const Vector3& dir, float 
         const Vector3 c0 = QuatRotateVector(vpi.rotation, vmd.boundCenter);
         const Vector3 c(vpi.position.m_X + c0.m_X, vpi.position.m_Y + c0.m_Y, vpi.position.m_Z + c0.m_Z);
         const float radius = fmaxf(vmd.boundRadius, 0.5f);
-
         const float tx = c.m_X - start.m_X, ty = c.m_Y - start.m_Y, tz = c.m_Z - start.m_Z;
         const float along = tx * dir.m_X + ty * dir.m_Y + tz * dir.m_Z;
         if (along < 0.0f || along > radius + range) continue;
@@ -144,7 +138,6 @@ static bool HudTargetStillValid(int veh, const Vector3& start, const Vector3& di
                                 float* outPrio = nullptr, int playerVehicle = -1, size_t mePlaced = SIZE_MAX)
 {
     if (veh < 0 || (size_t)veh >= g_vehicles.size()) return false;
-
     if (veh == playerVehicle) return false;
     const VehicleState& v = g_vehicles[(size_t)veh];
     if ((!v.alive && !v.isTurret) || v.placedIndex >= placedRef.size()) return false;
@@ -175,7 +168,6 @@ static bool HudTargetStillValid(int veh, const Vector3& start, const Vector3& di
 
 struct HudSpaceTarget { int kind = 0; int index = -1; float prio = -1.0f; };
 struct HudSpaceReject { int kind = 0; int index = -1; float prio = 1e30f; size_t blockedBy = SIZE_MAX; };
-
 static std::string HudClassNameLabel(const std::string& cls)
 {
     std::string tn = cls;
@@ -184,7 +176,6 @@ static std::string HudClassNameLabel(const std::string& cls)
     for (char& c : tn) { if (c == '_') c = ' '; else c = (char)toupper((unsigned char)c); }
     return LocString(LocKeyForClass(cls, false), tn);
 }
-
 static bool HudTargetPrioOk(const Vector3& start, const Vector3& dir, float angleRad, float range,
                             const Vector3& c, float radius, float& outPrio)
 {
@@ -198,7 +189,6 @@ static bool HudTargetPrioOk(const Vector3& start, const Vector3& dir, float angl
     outPrio = off2 * 16.0f + along;
     return true;
 }
-
 static bool HudTargetLineClear(const Vector3& start, const Vector3& c, float radius,
                                const std::vector<ModelData>& models, const std::vector<PlacedInstance>& placedRef,
                                size_t ownerPlaced, size_t* outBlockedBy = nullptr, size_t mePlaced = SIZE_MAX)
@@ -311,14 +301,12 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
     const float tanH = tanV * (float)SCREEN_W / (float)SCREEN_H;
     const float w43Marker = zOld ? 1.0f : HudW43();
     const float rc = cosf(CamRollNow()), rs = sinf(CamRollNow());
-
     const float kSafe = 0.9f;
     const GLuint texHint = LvlTex("hud_target_hint_onscreen"), texLock = LvlTex("hud_target_onscreen"), texPtr = LvlTex("hud_target_pointer_solid");
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     ApplyPass(PASS_HUD_2D);
     glEnable(GL_TEXTURE_2D);
-
     auto quad = [&](GLuint tex, float px, float py, float x0, float y0, float x1, float y1, float rot, float sc,
                     float u0, float v0, float u1, float v1, float r, float g, float b, float a) {
         if (tex == 0) return;
@@ -341,7 +329,6 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
         const float dist = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
         const float z = d.m_X * cf.m_X + d.m_Y * cf.m_Y + d.m_Z * cf.m_Z;
         const float vx = d.m_X * cr.m_X + d.m_Y * cr.m_Y + d.m_Z * cr.m_Z, vy = d.m_X * cu.m_X + d.m_Y * cu.m_Y + d.m_Z * cu.m_Z;
-
         float nx = (vx * rc - vy * rs) / (fmaxf(fabsf(z), 0.01f) * tanH), ny = (vx * rs + vy * rc) / (fmaxf(fabsf(z), 0.01f) * tanV);
         if (z < 0.0f) { nx = -nx; ny = -ny; }
         bool off = false;
@@ -356,7 +343,6 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
         {
             if (off)
             {
-
                 float t2 = fmaxf(0.0f, fminf(1.0f, (dist - 100.0f) / 400.0f));
                 const float sc = 1.6f + (1.4f - 1.6f) * t2;
                 const float w = 0.05f * w43Marker * SCREEN_W, h = 0.06f * SCREEN_H;
@@ -377,14 +363,12 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
             ++drawn; continue;
         }
         if (off) continue;
-
         const float sc = (1.0f - ft) * 0.7f + 0.25f * ft;
         const float w = 0.05f * w43Marker * SCREEN_W, h = 0.06f * SCREEN_H;
         const float r = sl.friendly ? 0.0f : 175 / 255.0f, g = sl.friendly ? 86 / 255.0f : 0.0f, b = sl.friendly ? 213 / 255.0f : 0.0f;
         quad(texHint, sx, sy, -0.5f * w, -h, 0.5f * w, 0.0f, 0.0f, sc, 0, 0, 1, 1, r, g, b, sl.visible ? 1.0f : 0.4f);
         ++drawn;
     }
-
     struct LockInfo { bool on = false; std::string name, pilot; float frac = 0.0f, dist = 0.0f, r = 1, g = 1, b = 1; int dir = 0; };
     LockInfo li;
     const int lk = g_tmgr.lockedVeh;
@@ -412,7 +396,6 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
             const VehicleState& tv = g_vehicles[(size_t)lk];
             auto tdit = g_vehicleClassDefs.find(tv.cls);
             team = tv.team; li.name = HudClassNameLabel(tv.cls);
-
             if (!g_lockNameOld)
                 for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
                     if (g_aiUnits[ui].vehicle == lk && g_aiUnits[ui].vehicleSeat == 0)
@@ -420,13 +403,11 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
             li.frac = fmaxf(0.0f, tv.hitPoints) / fmaxf(1.0f, tdit != g_vehicleClassDefs.end() ? tdit->second.maxHealth : 1.0f);
         }
         li.frac = fmaxf(0.0f, fminf(1.0f, li.frac));
-
         if (team < 1)                       { li.r = 0.85f; li.g = 0.85f; li.b = 0.85f; }
         else if (IsHostile(g_tmgr.myTeam, team)) { li.r = 150 / 255.0f; li.g = 30 / 255.0f; li.b = 30 / 255.0f; }
         else                                { li.r = 1 / 255.0f; li.g = 86 / 255.0f; li.b = 213 / 255.0f; }
         li.on = true;
     }
-
     const float w43 = HudW43();
     const float kLk = g_lockHudOld ? 1.0f : 1.25f;
     const float gX = 0.771629f, gY = 0.741757f, gA = 0.5f;
@@ -434,7 +415,6 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
     auto Y = [&](float f) { return gY + f * kLk; };
     if (li.on && li.dir != 0)
     {
-
         const float pulse = 0.5f + 0.5f * cosf(MissionClockSec() * 0.75f * 6.2831853f);
         const float w = 0.05f * 0.59f * w43 * kLk * SCREEN_W, h = 0.05f * 0.59f * kLk * SCREEN_H;
         quad(LvlTex("player_icon"), X(-0.031620f), Y(0.109253f) * SCREEN_H, -0.5f * w, -0.5f * h, 0.5f * w, 0.5f * h,
@@ -447,11 +427,9 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
     glMatrixMode(GL_MODELVIEW);
     if (li.on)
     {
-
         const float bw = 0.293620f * w43 * kLk, bh = 0.042034f * 0.474493f * kLk, fw = 0.275464f * w43 * kLk, fh = 0.020224f * 0.474493f * kLk;
         DrawHudBar(g_hudBarTexId, X(0.0f) / SCREEN_W - bw * 0.5f, Y(0.036624f), bw, bh, 1.0f, 0.0f, 0.0f, 0.0f, gA, 0.0f, 0.5f, 1.0f, 1.0f);
         DrawHudBar(g_hudBarTexId, X(0.0f) / SCREEN_W - fw * 0.5f, Y(0.041337f), fw, fh, li.frac, li.r, li.g, li.b, gA, 0.0f, 0.5f, 1.0f, 1.0f);
-
         const float sc = g_lockHudOld ? 0.5f : 0.55f * kLk, cap = 0.0208f * sc / 0.6f;
         std::string up = li.name; for (char& ch : up) ch = (char)toupper((unsigned char)ch);
         const float tw = RealTextWidth(g_uiFont, up.c_str(), sc);
@@ -464,12 +442,10 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
             DrawHudText(pn.c_str(), X(0.011889f) - pw * 0.5f, (Y(0.061957f) + cap) * SCREEN_H, sc, 0.0f, 0.0f, 0.0f, gA);
             DrawHudText(pn.c_str(), X(0.007546f) - pw * 0.5f, (Y(0.057666f) + cap) * SCREEN_H, sc, 1.0f, 1.0f, 1.0f, gA);
         }
-
         char db[24]; snprintf(db, sizeof db, "%.0f", li.dist);
         DrawHudText(db, X(-0.011560f), (Y(0.094487f) + cap) * SCREEN_H, sc, 0.0f, 0.0f, 0.0f, gA);
         DrawHudText(db, X(-0.015466f), (Y(0.089712f) + cap) * SCREEN_H, sc, 1.0f, 1.0f, 1.0f, gA);
     }
-
     if ((size_t)g_playerVehicle < g_vehicles.size())
     {
         const VehicleState& pv = g_vehicles[(size_t)g_playerVehicle];
@@ -495,9 +471,64 @@ static void DrawTargetMgrHud(const Vector3& camPos, float camYaw, float camPitch
                     MissionClockSec(), n, vis, fr, drawn, g_tmgr.lockedVeh, (unsigned)g_tmgr.mask, g_tmgr.lockDist);
     }
 }
+static void DrawItemTimers(const Vector3& camPos, float camYaw, float camPitch, const std::vector<ModelData>& uniqueModels)
+{
+    if (g_itemTimerOld || g_missionOver) return;
+    const Vector3 cf = GetForward(camYaw, camPitch), cr = GetRight(camYaw);
+    const Vector3 cu(cr.m_Y * cf.m_Z - cr.m_Z * cf.m_Y, cr.m_Z * cf.m_X - cr.m_X * cf.m_Z, cr.m_X * cf.m_Y - cr.m_Y * cf.m_X);
+    const float tanV = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f);
+    const float tanH = tanV * (float)SCREEN_W / (float)SCREEN_H;
+    const float rc = cosf(CamRollNow()), rs = sinf(CamRollNow());
+    const float kTiny = 0.55f;
+    int drawn = 0, seen = 0;
+    for (const ActiveOrdnance& o : g_activeOrdnance)
+    {
+        if (drawn >= 8) break;
+        if (!o.stuck || o.weaponIndex < 0 || (size_t)o.weaponIndex >= g_weaponTable.size()) continue;
+        const WeaponStats& iw = g_weaponTable[(size_t)o.weaponIndex];
+        if (iw.ordClassLabel != "mine") continue;
+        if (!o.fromPlayer) continue;
+        if (!(o.lifeRemaining > 0.0f) || o.lifeRemaining > 1.0e6f) continue;
+        const size_t mi = iw.ordModelIndex;
+        if (mi >= uniqueModels.size() || uniqueModels[mi].boundRadius <= 0.0f) continue;
+        const Vector3 wp(o.pos.m_X, o.pos.m_Y + uniqueModels[mi].boundRadius * 1.2f, o.pos.m_Z);
+        const Vector3 d(wp.m_X - camPos.m_X, wp.m_Y - camPos.m_Y, wp.m_Z - camPos.m_Z);
+        const float z = d.m_X * cf.m_X + d.m_Y * cf.m_Y + d.m_Z * cf.m_Z;
+        if (z <= 0.0f) continue;
+        const float dist = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
+        float a = 1.0f;
+        if (dist > 20.0f) { const int ia = 255 - ((int)dist - 20) * 4; if (ia <= 0) continue; a = (float)ia / 255.0f; }
+        const float vx = d.m_X * cr.m_X + d.m_Y * cr.m_Y + d.m_Z * cr.m_Z, vy = d.m_X * cu.m_X + d.m_Y * cu.m_Y + d.m_Z * cu.m_Z;
+        const float nx = (vx * rc - vy * rs) / (z * tanH), ny = (vx * rs + vy * rc) / (z * tanV);
+        if (fabsf(nx) > 1.0f || fabsf(ny) > 1.0f) continue;
+        const float sx = (0.5f + 0.5f * nx) * SCREEN_W, sy = (0.5f - 0.5f * ny) * SCREEN_H;
+        char num[16]; snprintf(num, sizeof(num), "%d", (int)ceilf(o.lifeRemaining));
+        const float tw = RealTextWidth(g_uiFont, num, kTiny);
+        DrawHudText(num, sx - tw * 0.5f + 1.0f, sy + 1.0f, kTiny, 0.0f, 0.0f, 0.0f, a);
+        DrawHudText(num, sx - tw * 0.5f, sy, kTiny, 67.0f / 255.0f, 167.0f / 255.0f, 242.0f / 255.0f, a);
+        ++drawn; ++seen;
+        if (g_itemTimerLog)
+        {
+            static int s_itLast[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+            static uint32_t s_itId[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+            const int slot = drawn - 1;
+            if (s_itId[slot] != o.id || s_itLast[slot] != (int)ceilf(o.lifeRemaining))
+            {
+                s_itId[slot] = o.id; s_itLast[slot] = (int)ceilf(o.lifeRemaining);
+                checkpointf("ITEMTIMER \"%s\" id %u: \"%d\" at (%.1f,%.1f) screen, %.1f m, alpha %.2f, fuse %.2f s (T1d ItemTimerDisplay)",
+                            iw.name.c_str(), (unsigned)o.id, (int)ceilf(o.lifeRemaining), sx, sy, dist, a, o.lifeRemaining);
+            }
+        }
+    }
+    if (g_itemTimerLog && drawn > 0)
+    {
+        static float s_itClock = 0.0f;
+        if (MissionClockSec() - s_itClock >= 1.0f) { s_itClock = MissionClockSec(); checkpointf("ITEMTIMER t=%.1f: %d numeral(s) drawn", MissionClockSec(), drawn); }
+    }
+    (void)seen;
+}
 template <class C> static void DrawHudPhase(C& c)
 {
-
     auto& camPitch = c.camPitch_;
     auto& camPos = c.camPos_;
     auto& camYaw = c.camYaw_;
@@ -538,10 +569,8 @@ template <class C> static void DrawHudPhase(C& c)
             glUseProgram(0); glBindTexture(GL_TEXTURE_2D, 0);
             glViewport(0, 0, SCREEN_W, SCREEN_H);
         }
-
         ApplyPass(PASS_HUD_2D);
         if ((g_scopeView || (g_vehScope && g_playerVehicle >= 0)) && g_camZoomFactor > 1.0f) DrawScopeOverlay();
-
         if (g_largeMapOn && (g_missionOver || soldier.dying || UiIsActive())) g_largeMapOn = false;
         if (g_largeMapOn)
         {
@@ -555,10 +584,8 @@ template <class C> static void DrawHudPhase(C& c)
         }
 
         if (!g_shotRequestPreHud.empty()) { SaveScreenshotTGA(g_shotRequestPreHud); g_shotRequestPreHud.clear(); }
-
         if (soldierControlMode && !UiSpawnFlowActive())
         {
-
             if (g_playerDamageFlashT > 0.0f && !SpaceHitFxOldToken())
             {
                 const float f = (g_playerDamageFlashDur > 0.0f) ? (g_playerDamageFlashT / g_playerDamageFlashDur) : 0.0f;
@@ -566,12 +593,21 @@ template <class C> static void DrawHudPhase(C& c)
                 g_playerDamageFlashT -= deltaSec;
                 if (g_playerDamageFlashT <= 0.0f) { g_playerDamageFlashT = 0.0f; g_playerDamageFlashDur = 0.0f; g_playerDamageFlashAlpha = 0.0f; }
             }
-
             if (!soldier.dying && !g_missionOver) {
-
             const float HB_X = HUD_HEALTH_BAR_X, HB_Y = HUD_HEALTH_BAR_Y, HB_GROUP_ALPHA = HUD_BAR_GROUP_ALPHA;
+            static int s_heroBarOld = -1;
+            if (s_heroBarOld < 0) { s_heroBarOld = 0; char hb[512] = {}; if (FILE* hf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t hn = fread(hb, 1, sizeof(hb) - 1, hf); hb[hn] = 0; fclose(hf); if (strstr(hb, "hudbarold")) s_heroBarOld = 1; } }
+            const bool heroBarOnly = g_playerIsHero && s_heroBarOld == 0;
+            {
+                static bool s_hbLogged = false;
+                if (g_playerIsHero && !s_hbLogged)
+                {
+                    s_hbLogged = true;
+                    checkpointf("HEROBAR %s (T1d HUD::GameEvents::UpdateHealth healthDisable on a hero)", heroBarOnly ? "hero: normal healthbar HIDDEN, saber bar only" : "hudbarold: BOTH bars drawn");
+                }
+                else if (!g_playerIsHero) s_hbLogged = false;
+            }
             float healthFrac = (PlayerMaxHealthFor(soldier.isDroideka) > 0.0f) ? (soldier.health / PlayerMaxHealthFor(soldier.isDroideka)) : 0.0f;
-
             const VehicleClassDef* hudVeh = nullptr;
             if (g_playerVehicle >= 0)
             {
@@ -580,24 +616,24 @@ template <class C> static void DrawHudPhase(C& c)
             }
             if (hudVeh != nullptr && hudVeh->maxHealth > 0.0f)
                 healthFrac = fmaxf(0.0f, g_vehicles[(size_t)g_playerVehicle].hitPoints / hudVeh->maxHealth);
-
             const float kBarBig = 1.25f;
             const float kW43 = HudW43() * kBarBig;
             const float barAX = HB_X + HUD_HEALTH_BACKDROP_DX, barAY = HB_Y - 0.007543f;
             auto bx = [&](float x) { return barAX + (x - barAX) * kBarBig; };
             auto by = [&](float y) { return barAY + (y - barAY) * kBarBig; };
+            if (!heroBarOnly)
+            {
             DrawHudBar(g_hudBarTexId, bx(HB_X + HUD_HEALTH_BACKDROP_DX), by(HB_Y - 0.007543f), HUD_HEALTH_BACKDROP_W * kW43, 0.029295f * kBarBig,
                 1.0f, 0.0f, 0.0f, 0.0f, 0.600000f * HB_GROUP_ALPHA,
                 0.0f, 0.5f, 1.0f, 1.0f);
-
             {
-
                 float hc[3] = { 0.0f, 150.0f, 213.0f };
                 if (healthFrac < 0.3f) { hc[0] = 200.0f; hc[1] = 0.0f; hc[2] = 0.0f; }
                 else if (healthFrac < 0.6f) { hc[0] = 255.0f; hc[1] = 200.0f; hc[2] = 50.0f; }
                 DrawHudBar(g_hudBarTexId, bx(HB_X), by(HB_Y), 0.201996f * kW43, 0.014658f * kBarBig,
                     healthFrac, hc[0] / 255.0f, hc[1] * (231.0f / 255.0f) / 255.0f, hc[2] / 255.0f, HB_GROUP_ALPHA,
                     0.0f, 0.5f, 1.0f, 1.0f);
+            }
             }
 
             {
@@ -625,10 +661,8 @@ template <class C> static void DrawHudPhase(C& c)
             float energyFrac = (PlayerEnergyBarFor(soldier.isDroideka) > 0.0f) ? (soldier.energy / PlayerEnergyBarFor(soldier.isDroideka)) : 0.0f;
             if (hudVeh != nullptr && hudVeh->energyBar > 0.0f)
                 energyFrac = g_vehicles[(size_t)g_playerVehicle].boostEnergy / hudVeh->energyBar;
-
             DrawHudBar(g_hudBarTexId, bx(EB_X - 0.005518f), by(EB_Y - 0.003194f), 0.212315f * kW43, 0.016690f * kBarBig,
                 1.0f, 0.0f, 0.0f, 0.0f, 0.750000f * EB_GROUP_ALPHA);
-
             {
                 const bool low = energyFrac <= 0.25f;
                 DrawHudBar(g_hudBarTexId, bx(EB_X + 0.000031f), by(EB_Y + 0.000026f), 0.201996f * kW43, 0.007658f * kBarBig,
@@ -637,7 +671,6 @@ template <class C> static void DrawHudPhase(C& c)
 
             {
                 char ammoText[24];
-
                 {
                     auto slotTotal = [&](int slot) -> int {
                         if (slot < 0) return -1;
@@ -649,12 +682,10 @@ template <class C> static void DrawHudPhase(C& c)
                             total += soldier.slotReserve[(size_t)slot];
                         return total;
                     };
-
                     const float kAmmoScale = 0.78f;
                     char t[32];
 
                     {
-
                         const float pxPerUnit = 0.0271f * SCREEN_H * 1.45f, xm = 1.0f / 1.45f;
                         const float r0 = 5.1306f * pxPerUnit, r1 = 3.0875f * pxPerUnit;
                         if (g_hudWeaponBackdropModel[0] != (size_t)-1)
@@ -676,12 +707,10 @@ template <class C> static void DrawHudPhase(C& c)
                             if (sec == nullptr || w == nullptr) return;
                             if (sec->weaponAmmo <= 0 || w->roundsPerClip <= 0.0f)
                             {
-
                                 DrawHudWeaponModel(uniqueModels, g_hudInfiniteAmmoModel, cxF, cyF, 12.0f * (SCREEN_W / 960.0f), true);
                             }
                             else
                             {
-
                                 snprintf(t, sizeof(t), "%d", sec->weaponAmmo * (int)w->roundsPerClip);
                                 DrawHudText(t, tx * SCREEN_W, ty * SCREEN_H, kAmmoScale, 0.1f, 0.1f, 0.1f, 1.0f);
                             }
@@ -693,7 +722,6 @@ template <class C> static void DrawHudPhase(C& c)
                     else
                     {
                     const int primaryTotal = slotTotal(soldier.weaponSlot);
-
                     if (primaryTotal >= 0 && g_playerWeaponValid && g_playerWeapon.roundsPerClip <= 0.0f && g_hudInfiniteAmmoModel != (size_t)-1)
                         DrawHudWeaponModel(uniqueModels, g_hudInfiniteAmmoModel, 0.096f, 0.789f, 12.0f * (SCREEN_W / 960.0f), true);
                     else if (primaryTotal >= 0)
@@ -701,11 +729,9 @@ template <class C> static void DrawHudPhase(C& c)
                         snprintf(t, sizeof(t), "%d", primaryTotal);
                         DrawHudText(t, 0.0836f * SCREEN_W, 0.806f * SCREEN_H, kAmmoScale, 0.1f, 0.1f, 0.1f, 1.0f);
                     }
-
                     const int secTotal = slotTotal(soldier.offhandSlot);
                     if (secTotal >= 0)
                     {
-
                         const WeaponStats* ow = nullptr;
                         auto olit = g_unitClassLoadout.find(soldier.loadoutClass);
                         if (olit != g_unitClassLoadout.end() && soldier.offhandSlot >= 0
@@ -735,8 +761,36 @@ template <class C> static void DrawHudPhase(C& c)
                     s_iconsLogged = true;
                     checkpointf("SCORE HUD: icons stats_kills %u points %u", (unsigned)iconKills, (unsigned)iconPoints);
                 }
+                if (g_scoreTfDbg)
+                {
+                    static char s_tfLast[96] = {};
+                    GLfloat pj[16] = {}, mv[16] = {};
+                    glGetFloatv(GL_PROJECTION_MATRIX, pj);
+                    glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+                    char tf[96];
+                    snprintf(tf, sizeof(tf), "P[%.4f %.4f %.4f %.4f] M[%.4f %.4f %.4f %.4f]", pj[0], pj[5], pj[10], pj[15], mv[0], mv[5], mv[10], mv[15]);
+                    if (strcmp(tf, s_tfLast) != 0)
+                    {
+                        strcpy(s_tfLast, tf);
+                        auto screenOf = [&](float x, float y, float& sx, float& sy) {
+                            const float ex = mv[0] * x + mv[4] * y + mv[12], ey = mv[1] * x + mv[5] * y + mv[13];
+                            const float ez = mv[2] * x + mv[6] * y + mv[14], ew = mv[3] * x + mv[7] * y + mv[15];
+                            const float cx = pj[0] * ex + pj[4] * ey + pj[8] * ez + pj[12] * ew;
+                            const float cy = pj[1] * ex + pj[5] * ey + pj[9] * ez + pj[13] * ew;
+                            const float cw = pj[3] * ex + pj[7] * ey + pj[11] * ez + pj[15] * ew;
+                            sx = (0.5f + 0.5f * (cw != 0.0f ? cx / cw : 0.0f)) * SCREEN_W;
+                            sy = (0.5f - 0.5f * (cw != 0.0f ? cy / cw : 0.0f)) * SCREEN_H;
+                        };
+                        const float iconS2 = 0.042f * SCREEN_H, iconX2 = 0.058f * SCREEN_W, base2 = 0.487f * SCREEN_H;
+                        float ax, ay, bx, by;
+                        screenOf(iconX2, base2 - iconS2 * 0.82f, ax, ay);
+                        screenOf(iconX2 + iconS2, base2 - iconS2 * 0.82f + iconS2, bx, by);
+                        checkpointf("SCOREPOP icons: stats_kills %u points %u, kill icon inherited-matrices (%.1f,%.1f)-(%.1f,%.1f) px | own 2D block (%.1f,%.1f)-(%.1f,%.1f) px, screen %dx%d [%s] %s",
+                                    (unsigned)iconKills, (unsigned)iconPoints, ax, ay, bx, by, iconX2, base2 - iconS2 * 0.82f, iconX2 + iconS2,
+                                    base2 - iconS2 * 0.82f + iconS2, SCREEN_W, SCREEN_H, tf, g_uiBlitOldDbg ? "old rule: inherited matrices" : "own 2D block");
+                    }
+                }
                 g_scorePopup.t += deltaSec;
-
                 {
                     static int s_lastAwardPts = 0;
                     const int now = PlayerScoreTotal();
@@ -758,7 +812,6 @@ template <class C> static void DrawHudPhase(C& c)
                             if (hasAward && g_classPoints[cls] >= kAwardUnlockPoints)
                             {
                                 g_awardUnlocked[cls] = true;
-
                                 std::string label = "AWARD";
                                 for (size_t si = 0; si < lit->second.slotName.size(); ++si)
                                     if (IsAwardSlot(lit->second, si) && lit->second.slotWeapon[si] >= 0
@@ -773,7 +826,6 @@ template <class C> static void DrawHudPhase(C& c)
                                         else if (an.find("blaster") != std::string::npos) label = "TECHNICIAN";
                                         break;
                                     }
-
                                 std::string mkey = label;
                                 for (char& ch : mkey) ch = (char)tolower((unsigned char)ch);
                                 g_awardToast = LocString("game.awards.medal." + mkey, label);
@@ -790,9 +842,7 @@ template <class C> static void DrawHudPhase(C& c)
                 {
                     g_awardToastT += deltaSec;
                     const float ta = (g_awardToastT < 3.0f) ? 1.0f : fmaxf(0.0f, 1.0f - (g_awardToastT - 3.0f));
-
                     const float tw = RealTextWidth(g_uiFont, g_awardToast.c_str(), 0.8f);
-
                     const float tx = g_medalRightDbg ? SCREEN_W - tw - 0.035f * SCREEN_W : kFeedX * SCREEN_W;
                     const float ty = g_medalRightDbg ? SCREEN_H * 0.20f : kFeedY * SCREEN_H;
                     {
@@ -808,7 +858,6 @@ template <class C> static void DrawHudPhase(C& c)
                     DrawHudText(g_awardToast.c_str(), tx + 1.0f, ty + 1.0f, 0.8f, 0.0f, 0.0f, 0.0f, 0.7f * ta);
                     DrawHudText(g_awardToast.c_str(), tx, ty, 0.8f, 32.0f / 255.0f, 223.0f / 255.0f, 223.0f / 255.0f, ta);
                 }
-
                 {
                     static float s_bA = -1.0f, s_bRate = 0.0f;
                     if (g_boundsWarnT >= 0.0f && !soldier.dying)
@@ -825,7 +874,6 @@ template <class C> static void DrawHudPhase(C& c)
                     }
                     else s_bA = -1.0f;
                 }
-
                 {
                     const int killsNow = PlayerKillsTotal(), ptsNow = PlayerScoreTotal();
                     if (killsNow != g_scorePopup.lastKills || ptsNow != g_scorePopup.lastPoints)
@@ -856,7 +904,6 @@ template <class C> static void DrawHudPhase(C& c)
                     const float numX = 0.095f * SCREEN_W;
                     const float delX = numX + 0.048f * SCREEN_W;
                     char nb[32], db[32];
-
                     const float killBase = 0.487f * SCREEN_H, pointBase = 0.549f * SCREEN_H;
                     if (iconKills != 0) UiBlit(iconKills, iconX, killBase - iconS * 0.82f, iconS, iconS, 1, 1, 1, a);
                     if (iconPoints != 0) UiBlit(iconPoints, iconX, pointBase - iconS * 0.82f, iconS, iconS, 1, 1, 1, a);
@@ -882,7 +929,6 @@ template <class C> static void DrawHudPhase(C& c)
 
             int hudTgtVeh = -1;
             Vector3 hudLook = GetForward(soldier.yaw, soldier.pitch);
-
             Vector3 hudAimStart(soldier.position.m_X, soldier.position.m_Y + 1.5f, soldier.position.m_Z);
             if (g_playerVehicle >= 0) hudAimStart = camPos;
             else
@@ -892,9 +938,7 @@ template <class C> static void DrawHudPhase(C& c)
                 if (skip > 0.0f) hudAimStart = Vector3(camPos.m_X + hudLook.m_X * skip, camPos.m_Y + hudLook.m_Y * skip, camPos.m_Z + hudLook.m_Z * skip);
             }
             const bool hudFireDown = g_playerFireHeld;
-
             const size_t hudMePlaced = HudPlayerHullPlaced();
-
             const HudBarWeaponInfo hudBarW = HudBarWeapon(g_vehicles);
             const float hudLockAng = g_hudPickOldDbg
                 ? ((g_playerWeaponValid ? PlayerWeapon().lockOnAngle : 0.0f) * 0.017453292f)
@@ -904,7 +948,6 @@ template <class C> static void DrawHudPhase(C& c)
                 : ((hudBarW.range > 1.0f) ? hudBarW.range : 150.0f);
             if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
             {
-
                 const VehicleState& pv = g_vehicles[(size_t)g_playerVehicle];
                 auto pdit = g_vehicleClassDefs.find(pv.cls);
                 const int ppg = g_playerSeat - 1;
@@ -950,12 +993,10 @@ template <class C> static void DrawHudPhase(C& c)
                 }
                 else
                 {
-
                     static int s_hudHoldVeh = -1;
                     const float keepAng = hudLockAng + (hudFireDown ? 0.78539819f : 0.0f);
                     if (g_turbarLiveOldDbg)
                     {
-
                         if (s_hudHoldVeh >= 0)
                             if (!HudTargetStillValid(s_hudHoldVeh, hudAimStart, look, keepAng, hudPickRange, uniqueModels, placed, nullptr, g_hudPickOldDbg ? -999 : g_playerVehicle, hudMePlaced))
                                 s_hudHoldVeh = -1;
@@ -965,12 +1006,10 @@ template <class C> static void DrawHudPhase(C& c)
                     }
                     else
                     {
-
                         float heldPrio = 1e30f;
                         const bool held = s_hudHoldVeh >= 0
                                        && HudTargetStillValid(s_hudHoldVeh, hudAimStart, look, keepAng, hudPickRange, uniqueModels, placed, &heldPrio, g_hudPickOldDbg ? -999 : g_playerVehicle, hudMePlaced);
                         float bestPrio = 1e30f;
-
                         const int best = HudPickVehicleTarget(hudAimStart, look, hudLockAng, hudPickRange, true, soldier.team,
                                                               g_hudPickOldDbg ? -999 : g_playerVehicle, uniqueModels, placed, true, &bestPrio, hudMePlaced);
                         if (!(held && (best < 0 || heldPrio <= bestPrio))) s_hudHoldVeh = best;
@@ -978,7 +1017,6 @@ template <class C> static void DrawHudPhase(C& c)
                     hudTgtVeh = s_hudHoldVeh;
                 }
             }
-
             int hudTgtSt = -1;
             if (hudTgtVeh < 0)
             {
@@ -1007,7 +1045,6 @@ template <class C> static void DrawHudPhase(C& c)
                     if (ax * ax + ay * ay + az * az < stDist * stDist) hudTgtSt = -1;
                 }
             }
-
             int hudTgtSys = -1, hudTgtBld = -1;
             HudSpaceReject hudRej;
             float hudSpacePrio = -1.0f;
@@ -1016,7 +1053,6 @@ template <class C> static void DrawHudPhase(C& c)
                 const HudSpaceTarget sp = HudPickSpaceTarget(hudAimStart, hudLook, hudLockAng, hudPickRange,
                                                              uniqueModels, placed, true, true, &hudRej, hudMePlaced);
                 hudSpacePrio = sp.prio;
-
                 if (sp.index >= 0 && g_hudTargetAI >= 0 && (size_t)g_hudTargetAI < g_aiUnits.size())
                 {
                     const AIUnitState& uu = g_aiUnits[(size_t)g_hudTargetAI];
@@ -1038,7 +1074,6 @@ template <class C> static void DrawHudPhase(C& c)
                     else if (sp.kind == 1) hudTgtBld = sp.index;
                 }
             }
-
             if (g_hudPickDbg)
             {
                 static int s_hpSelf = 0;
@@ -1111,11 +1146,9 @@ template <class C> static void DrawHudPhase(C& c)
                     prad = pr;
                     pok = (along >= 0.0f && along <= pr + hudBarW.range && off <= cone);
                 }
-
                 const int rveh = HudPickVehicleTarget(hudAimStart, hudLook, hudBarW.angleRad, hudBarW.range, true,
                                                      soldier.team, g_playerVehicle, uniqueModels, placed, true, nullptr,
                                                      HudPlayerHullPlaced());
-
                 bool pickIsOwn = false;
                 if (pk == 3 && pidx >= 0 && (size_t)pidx < g_vehicles.size())
                 {
@@ -1146,7 +1179,6 @@ template <class C> static void DrawHudPhase(C& c)
                         snprintf(rb, sizeof(rb), "#%d \"%s\" dist %.1f m angle %.2f deg", rveh, rv.cls.c_str(), rd, ra);
                         rvs = rb;
                     }
-
                     char ownb[160];
                     if (pk == 3 && pidx >= 0 && (size_t)pidx < g_vehicles.size())
                     {
@@ -1172,7 +1204,6 @@ template <class C> static void DrawHudPhase(C& c)
                 if (pk != 0) { ++s_hpN; if (!pok) ++s_hpBad; if (pk == 3 && rveh != pidx) ++s_hpDiff; } else ++s_hpNone;
                 if (s_hpT >= 1.0f)
                 {
-
                     if (g_hudPickSubject >= 0 && (size_t)g_hudPickSubject < g_vehicles.size() && g_playerVehicle >= 0)
                     {
                         const VehicleState& sv = g_vehicles[(size_t)g_hudPickSubject];
@@ -1196,7 +1227,6 @@ template <class C> static void DrawHudPhase(C& c)
                                 checkpointf("HUDPICK diag subject: the ray is blocked by placed #%u \"%s\" (model \"%s\")",
                                             (unsigned)sby, placed[sby].instName.c_str(),
                                             placed[sby].modelIndex < uniqueModels.size() ? uniqueModels[placed[sby].modelIndex].debugName.c_str() : "-");
-
                             if (sdist > 0.01f)
                             {
                                 float rd = 0.0f; Vector3 rp; size_t rh = SIZE_MAX;
@@ -1217,7 +1247,6 @@ template <class C> static void DrawHudPhase(C& c)
                     s_hpT = 0.0f; s_hpN = s_hpBad = s_hpNone = s_hpDiff = 0; s_hpSelf = 0;
                 }
             }
-
             if (g_hudNameDbg)
             {
                 static int s_hnKind = -2, s_hnIdx = -2, s_hnView = -2;
@@ -1246,7 +1275,6 @@ template <class C> static void DrawHudPhase(C& c)
                     s_hnKind = kindN; s_hnIdx = idxN; s_hnView = g_lifeSupView;
                 }
             }
-
             if (g_turretHpDbg) { g_thpDbgHudVeh = -1; g_thpDbgHudKind = 0; g_thpDbgHudFrac = -1.0f; g_thpDbgHudHp = g_thpDbgHudMaxHp = 0.0f; }
             if (hudTgtSt >= 0)
             {
@@ -1281,7 +1309,6 @@ template <class C> static void DrawHudPhase(C& c)
                 DrawTargetHealthBar(frac, fr, fg, fb, tn, 100000L + hudTgtVeh, deltaSec);
                 if (tv.isTurret)
                 {
-
                     static float s_tnT = 0.0f; static int s_tnVeh = -2; s_tnT += deltaSec;
                     if (s_tnVeh != hudTgtVeh || s_tnT >= 2.0f)
                     {
@@ -1292,7 +1319,6 @@ template <class C> static void DrawHudPhase(C& c)
                     }
                 }
                 if (g_turretHpDbg) { g_thpDbgHudKind = 2; g_thpDbgHudVeh = hudTgtVeh; g_thpDbgHudFrac = frac; g_thpDbgHudHp = tv.hitPoints; g_thpDbgHudMaxHp = maxH; }
-
                 if (g_turretHpDbg && tv.isTurret)
                 {
                     static int s_lastBarThp = -2;
@@ -1309,12 +1335,10 @@ template <class C> static void DrawHudPhase(C& c)
                 if (tau.life == AI_LIFE_ALIVE && tau.maxHealth > 0.0f)
                 {
                     float frac = fmaxf(0.0f, fminf(1.0f, tau.health / tau.maxHealth));
-
                     const bool enemy = IsHostile(soldier.team, tau.homeTeam);
                     float fr = enemy ? 150.0f/255.0f : 1.0f/255.0f;
                     float fg = enemy ?  30.0f/255.0f : 86.0f/255.0f;
                     float fb = enemy ?  30.0f/255.0f : 213.0f/255.0f;
-
                     bool tgtShielded = false;
                     if (tau.shieldRaised && tau.shieldPool > 0.0f
                         && tau.placedIndex < placed.size())
@@ -1351,10 +1375,8 @@ template <class C> static void DrawHudPhase(C& c)
             }
             else if (hudTgtSys >= 0)
             {
-
                 const CriticalSystemState& tsys = g_criticalSystems[(size_t)hudTgtSys];
                 float frac = CriticalHealthFraction(hudTgtSys);
-
                 const bool sysShielded = !g_shieldBarOld && tsys.sysMaxShield > 0.0f && tsys.sysShield > 0.0001f;
                 if (sysShielded) frac = fmaxf(0.0f, fminf(1.0f, tsys.sysShield / tsys.sysMaxShield));
                 float fr = 150.0f/255.0f, fg = 30.0f/255.0f, fb = 30.0f/255.0f;
@@ -1374,7 +1396,6 @@ template <class C> static void DrawHudPhase(C& c)
             }
             else if (hudTgtBld >= 0)
             {
-
                 const PlacedDestructibleState& tb = g_placedDestructibles[(size_t)hudTgtBld];
                 const float frac = (tb.maxHp > 0.0f) ? fmaxf(0.0f, fminf(1.0f, tb.hp / tb.maxHp)) : 0.0f;
                 float fr = 150.0f/255.0f, fg = 30.0f/255.0f, fb = 30.0f/255.0f;
@@ -1393,7 +1414,6 @@ template <class C> static void DrawHudPhase(C& c)
             }
 
             if (!g_scopeView) {
-
             {
                 static int lastShownSlot = -999;
                 static float nameTimer = 0.0f;
@@ -1405,7 +1425,6 @@ template <class C> static void DrawHudPhase(C& c)
                 if (nameTimer > 0.0f && !UiPausesGame()) nameTimer -= deltaSec;
                 if (nameTimer > 0.0f && g_playerWeaponValid)
                 {
-
                     const float alpha = (nameTimer > 1.0f) ? 1.0f : nameTimer;
                     std::string wn = g_playerWeapon.name;
                     const char* kPrefixes[] = { "rep_weap_inf_", "cis_weap_inf_", "all_weap_inf_",
@@ -1417,7 +1436,6 @@ template <class C> static void DrawHudPhase(C& c)
                         if (wn.compare(0, pl, pre) == 0) { wn = wn.substr(pl); break; }
                     }
                     for (char& c : wn) { if (c == '_') c = ' '; else c = (char)toupper((unsigned char)c); }
-
                     wn = LocString(LocKeyForClass(g_playerWeapon.name, true), wn);
                     DrawHudText(wn.c_str(), 0.0882f * SCREEN_W, 0.6549f * SCREEN_H + 0.02f * SCREEN_H, 0.55f, 1.0f, 1.0f, 1.0f, 0.75f * alpha);
                 }
@@ -1438,7 +1456,6 @@ template <class C> static void DrawHudPhase(C& c)
                 };
                 drawSlot(w0, 0.2087f, 0.8003f, 77.0f);
                 if (g_playerSeat == 0) drawSlot(VehicleSlotWeapon(hudV, 1), 0.1223f, 0.7203f, 25.5f);
-
                 if (g_playerSeat > 0 && w0 != nullptr)
                 {
                     std::string wn = LocString(LocKeyForClass(w0->name, true), w0->name);
@@ -1450,14 +1467,11 @@ template <class C> static void DrawHudPhase(C& c)
             {
             if (g_playerWeaponValid)
             {
-
                 const bool useHudIcon = ((g_playerWeapon.modelIndex == (size_t)-1 || g_playerWeapon.isMelee)
                                          && g_playerWeapon.hudIconModelIndex != (size_t)-1);
-
                 float slot1Px = 77.0f;
                 if (useHudIcon && g_playerWeapon.hudIconModelIndex < uniqueModels.size())
                 {
-
                     const float iconScale = g_playerWeapon.isMelee ? 1.0f : 0.653289f;
                     slot1Px = 77.0f * (uniqueModels[g_playerWeapon.hudIconModelIndex].boundRadius * iconScale) / (0.808f * 0.8f);
                 }
@@ -1467,12 +1481,10 @@ template <class C> static void DrawHudPhase(C& c)
                                    slot1Px * (SCREEN_W / 960.0f),
                                    useHudIcon, 1.0f, g_playerWeapon.modelIsIconOnly ? kHudSlotK1 : 0.0f);
             }
-
             if (soldier.isDroideka && soldier.shieldWeaponIdx >= 0 && (size_t)soldier.shieldWeaponIdx < g_weaponTable.size()
                 && g_weaponTable[(size_t)soldier.shieldWeaponIdx].modelIndex != (size_t)-1)
                 DrawHudWeaponModel(uniqueModels, g_weaponTable[(size_t)soldier.shieldWeaponIdx].modelIndex,
                                    0.1223f, 0.7203f, 25.5f * (SCREEN_W / 960.0f), true);
-
             if (soldier.offhandSlot >= 0)
             {
                 auto lit2 = g_unitClassLoadout.find(soldier.loadoutClass);
@@ -1482,9 +1494,7 @@ template <class C> static void DrawHudPhase(C& c)
                     const int owi = lit2->second.slotWeapon[(size_t)soldier.offhandSlot];
                     if (owi >= 0 && (size_t)owi < g_weaponTable.size())
                     {
-
                         const WeaponStats& ows = g_weaponTable[(size_t)owi];
-
                         const bool offHudIcon = (ows.modelIndex == (size_t)-1 && ows.hudIconModelIndex != (size_t)-1);
                         const size_t iconModel = offHudIcon ? ows.hudIconModelIndex
                                                : (ows.modelIndex != (size_t)-1) ? ows.modelIndex : ows.ordModelIndex;
@@ -1502,7 +1512,6 @@ template <class C> static void DrawHudPhase(C& c)
             DrawReticulePiece(g_reticuleOutline,   0.260000f, 0.0f, 0.0f, 0.0f, 0.500000f);
             DrawReticulePiece(g_reticuleShape,     0.260000f, 1.0f, 1.0f, 1.0f, 0.520000f);
             DrawReticulePiece(g_reticuleBullseye,  0.350000f, 1.0f, 1.0f, 1.0f, 0.800000f);
-
             if (g_reticuleHitTimer > 0.0f)
             {
                 DrawReticulePiece(g_reticuleHit, 0.260000f,
@@ -1513,7 +1522,6 @@ template <class C> static void DrawHudPhase(C& c)
                 DrawReticulePiece(g_reticuleCriticalHit, 0.260000f,
                     g_reticuleHitR, g_reticuleHitG, g_reticuleHitB, 0.900000f);
             }
-
             if (soldier.lockOn && soldier.lockTarget >= 0 && (size_t)soldier.lockTarget < g_aiUnits.size()
                 && g_aiUnits[(size_t)soldier.lockTarget].life == AI_LIFE_ALIVE
                 && g_aiUnits[(size_t)soldier.lockTarget].placedIndex < placed.size() && LvlTex("hud_target_onscreen") != 0)
@@ -1528,7 +1536,6 @@ template <class C> static void DrawHudPhase(C& c)
                     const float zf = (soldier.zoomFactor > 0.01f) ? soldier.zoomFactor : 1.0f;
                     const float tanV = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f) / zf;
                     const float tanH = tanV * (float)SCREEN_W / (float)SCREEN_H;
-
                     const float vxr = d.m_X * cr.m_X + d.m_Y * cr.m_Y + d.m_Z * cr.m_Z, vyr = d.m_X * cu.m_X + d.m_Y * cu.m_Y + d.m_Z * cu.m_Z;
                     const float rc = cosf(CamRollNow()), rs = sinf(CamRollNow());
                     const float sx = (0.5f + 0.5f * (vxr * rc - vyr * rs) / (z * tanH)) * SCREEN_W;
@@ -1561,11 +1568,11 @@ template <class C> static void DrawHudPhase(C& c)
                     glMatrixMode(GL_MODELVIEW);
                 }
             }
-
             ObjMarkerZoomRig(soldier.yaw, soldier.pitch, camPos, camYaw, camPitch, placed);
             DrawCampObjectiveHud(camPos, camYaw, camPitch, placed, uniqueModels);
             if (!g_missionOver) DrawCtfFlagHud();
             if (!g_missionOver) DrawCtfCarrierHints(camPos, camYaw, camPitch);
+            DrawItemTimers(camPos, camYaw, camPitch, uniqueModels);
             if (g_tmgr.active && !g_targetMgrOldDbg && g_playerVehicle == g_tmgr.ownVeh && g_playerSeat == 0)
                 DrawTargetMgrHud(camPos, camYaw, camPitch, placed, uniqueModels);
             else if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size() && LvlTex("hud_target_onscreen") != 0)
@@ -1584,7 +1591,6 @@ template <class C> static void DrawHudPhase(C& c)
                     {
                         const float tanV = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f) / (ObjMarkerZOld() ? 1.0f : ObjMarkerZoomNow());
                         const float tanH = tanV * (float)SCREEN_W / (float)SCREEN_H;
-
                         const float vxr = d.m_X * cr.m_X + d.m_Y * cr.m_Y + d.m_Z * cr.m_Z, vyr = d.m_X * cu.m_X + d.m_Y * cu.m_Y + d.m_Z * cu.m_Z;
                         const float rc = cosf(CamRollNow()), rs = sinf(CamRollNow());
                         const float sx = (0.5f + 0.5f * (vxr * rc - vyr * rs) / (z * tanH)) * SCREEN_W;
@@ -1599,7 +1605,6 @@ template <class C> static void DrawHudPhase(C& c)
                         ApplyPass(PASS_HUD_2D);
                         glEnable(GL_TEXTURE_2D);
                         glBindTexture(GL_TEXTURE_2D, LvlTex("hud_target_onscreen"));
-
                         if (prog >= 1.0f) glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
                         else glColor4f(1.0f, 50.0f / 255.0f, 50.0f / 255.0f, 1.0f);
                         glBegin(GL_TRIANGLES);
@@ -1621,10 +1626,8 @@ template <class C> static void DrawHudPhase(C& c)
                     }
                 }
             }
-
             if (g_playerVehicle >= 0 && (size_t)g_playerVehicle < g_vehicles.size())
             {
-
                 float inbDist = -1.0f;
                 for (const ActiveOrdnance& o : g_activeOrdnance)
                     if (o.targetVehicle == (int)g_playerVehicle)
@@ -1639,7 +1642,6 @@ template <class C> static void DrawHudPhase(C& c)
                 if (g_missileWarnDbg) inbDist = 350.0f;
                 if (inbDist >= 0.0f)
                 {
-
                     static float s_warnPhase = 0.0f;
                     s_warnPhase += deltaSec * 6.2831853f * 0.7f;
                     const float a = 0.72f + 0.28f * sinf(s_warnPhase);
@@ -1666,7 +1668,6 @@ template <class C> static void DrawHudPhase(C& c)
                     if (!s_warnOff) { s_warnOff = true; checkpoint("LOCKON2 missile warning OFF (no live round targets the player's vehicle)"); }
                 }
             }
-
             if (g_attackerHintTimer > 0.0f)
             {
                 g_attackerHintTimer -= deltaSec;
@@ -1685,7 +1686,6 @@ template <class C> static void DrawHudPhase(C& c)
                     const float fade = fminf(1.0f, g_attackerHintTimer / 0.6f) * 0.6f;
                     const float W = (float)SCREEN_W, H = (float)SCREEN_H;
                     const float depthX = 0.055f * W, depthY = 0.075f * H;
-
                     struct Side { float weight; float ax, ay, bx, by, cx, cy, dx, dy; };
                     const Side sides[4] = {
                         { br,  W, H * 0.25f, W, H * 0.75f, W - depthX, H * 0.65f, W - depthX, H * 0.35f },
@@ -1701,7 +1701,6 @@ template <class C> static void DrawHudPhase(C& c)
                     {
                         const float a = (sd.weight > 0.25f) ? fade * fminf(1.0f, (sd.weight - 0.25f) / 0.5f) : 0.0f;
                         if (a <= 0.01f) continue;
-
                         const float v[12] = { sd.ax, sd.ay, sd.bx, sd.by, sd.cx, sd.cy,  sd.ax, sd.ay, sd.cx, sd.cy, sd.dx, sd.dy };
                         const float c[24] = { 0.85f, 0.05f, 0.05f, a,  0.85f, 0.05f, 0.05f, a,  0.85f, 0.05f, 0.05f, 0.0f,
                                               0.85f, 0.05f, 0.05f, a,  0.85f, 0.05f, 0.05f, 0.0f,  0.85f, 0.05f, 0.05f, 0.0f };
@@ -1717,7 +1716,6 @@ template <class C> static void DrawHudPhase(C& c)
                     glMatrixMode(GL_MODELVIEW);
                 }
             }
-
             {
                 float heatV = 0.0f; bool hot = false; bool show = false;
                 if (g_playerVehicle >= 0)
@@ -1769,7 +1767,6 @@ template <class C> static void DrawHudPhase(C& c)
                 DrawHudBar(hilt, gx + 0.000034f * gs * w43, gy - 0.013004f * gs, 0.4f * 0.37f * gs * w43, 0.133f * 0.37f * gs,
                     1.0f, 1.0f, 1.0f, 1.0f, 0.5f);
             }
-
             {
                 const int ht = soldier.team;
                 const std::string* hc = (ht >= 1 && ht < 8) ? HeroClassForTeam(ht) : nullptr;
@@ -1778,11 +1775,9 @@ template <class C> static void DrawHudPhase(C& c)
                     const float w43 = HudW43();
                     auto x43 = [&](float f) { return (0.5f + (f - 0.5f) * w43) * SCREEN_W; };
                     const std::string name = LocString(LocKeyForClass(*hc, false), *hc);
-
                     std::string msg = "Play as %s?";
                     const size_t ps = msg.find("%s");
                     if (ps != std::string::npos) msg = msg.substr(0, ps) + name + msg.substr(ps + 2);
-
                     auto shadowed = [&](const char* t, float x, float cy, float cap, float r, float g, float b)
                     {
                         const float sc = 0.6f * cap / 0.0208f, base = (cy + cap * 0.5f) * SCREEN_H;
@@ -1794,7 +1789,6 @@ template <class C> static void DrawHudPhase(C& c)
                     char tbuf[16]; snprintf(tbuf, sizeof(tbuf), "%d", left);
                     shadowed(tbuf, x43(0.511f) - width(tbuf, 0.042f) * 0.5f, 0.765f, 0.042f, 244.0f / 255.0f, 244.0f / 255.0f, 162.0f / 255.0f);
                     shadowed(msg.c_str(), x43(0.4994f) - width(msg.c_str(), 0.023f) * 0.5f, 0.822f, 0.023f, 1.0f, 1.0f, 1.0f);
-
                     static GLuint s_dpadLR = 0;
                     if (s_dpadLR == 0)
                     {
@@ -1813,7 +1807,6 @@ template <class C> static void DrawHudPhase(C& c)
                 }
             }
             }
-
             {
                 Vector3 mmPos = soldier.position; float mmYaw = soldier.yaw;
                 if (g_playerVehicle >= 0 && g_vehicles[(size_t)g_playerVehicle].placedIndex < placed.size())
@@ -1821,13 +1814,10 @@ template <class C> static void DrawHudPhase(C& c)
                     mmPos = placed[g_vehicles[(size_t)g_playerVehicle].placedIndex].position;
                     mmYaw = g_vehicles[(size_t)g_playerVehicle].yaw;
                 }
-
                 if (!g_missionOver && !(g_dbgSkip & 4) && !g_smallMapDisabled) DrawMiniMap(mmPos, mmYaw);
             }
             if (!g_missionOver) DrawSpaceAssaultHud();
-
             CampHudUpdate(UiPausesGame() ? 0.0f : deltaSec);
-
             if (g_campCenterOld) DrawCampCenterMessage();
             else if (!g_campCenterText.empty() && g_campCenterT > 0.0f)
             {
@@ -1842,7 +1832,6 @@ template <class C> static void DrawHudPhase(C& c)
                 g_campCenterText.clear(); g_campCenterT = 0.0f;
             }
             {
-
                 const float now = MissionClockSec();
                 if (g_campObjUpdatedOn >= 0.0f && now >= g_campObjUpdatedOn && now < g_campObjUpdatedOff + 1.01f)
                 {
@@ -1860,7 +1849,6 @@ template <class C> static void DrawHudPhase(C& c)
                     DrawHudText(txt.c_str(), right - tw, y, sc, r, g, b, a);
                 }
             }
-
             {
                 for (size_t i = 0; i < g_eventLines.size(); )
                 {
@@ -1875,7 +1863,6 @@ template <class C> static void DrawHudPhase(C& c)
                     ++i;
                 }
             }
-
             if (g_missionOver)
             {
                 static bool s_hudEndLogged = false;
@@ -1887,7 +1874,6 @@ template <class C> static void DrawHudPhase(C& c)
                 const int own = (soldier.team == 2) ? 2 : 1;
                 const int t = (slot == 1) ? own : (3 - own);
                 if ((size_t)t >= g_teams.size()) continue;
-
                 if (CtfHudFlagMode() && g_teams[t].showPoints && !g_teamPtsOld)
                 {
                     const float w43 = (4.0f / 3.0f) / ((float)SCREEN_W / (float)SCREEN_H);
@@ -1897,7 +1883,6 @@ template <class C> static void DrawHudPhase(C& c)
                     const GLuint ic = LvlTex("flag_icon");
                     if (ic != 0)
                     {
-
                         glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
                         glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
                         ApplyPass(PASS_HUD_2D);
@@ -1919,7 +1904,6 @@ template <class C> static void DrawHudPhase(C& c)
                     char pt[16]; snprintf(pt, sizeof pt, "%d", g_teams[t].score);
                     const float kS = 0.85f;
                     const float px = (gx + ((slot == 1) ? 0.004896f : 0.004050f)) * SCREEN_W - RealTextWidth(g_uiFont, pt, kS) * 0.5f;
-
                     const float py = (gy + ((slot == 1) ? 0.030506f : 0.030949f)) * SCREEN_H + (float)g_uiFont.lineHeight * kS;
                     DrawHudText(pt, px + 2.0f, py + 2.0f, kS, 0.0f, 0.0f, 0.0f, 0.8f);
                     if (slot == 1) DrawHudText(pt, px, py, kS, 1.0f / 255.0f, 86.0f / 255.0f, 213.0f / 255.0f, 0.8f);
@@ -1936,7 +1920,6 @@ template <class C> static void DrawHudPhase(C& c)
                 const float cg = (slot == 1) ? 86.0f / 255.0f : 30.0f / 255.0f;
                 const float cb = (slot == 1) ? 213.0f / 255.0f : 30.0f / 255.0f;
                 char rText[24];
-
                 if (g_teamScoreActive)
                 {
                     const int scoreLimit = HudScoreLimit();
@@ -1955,6 +1938,38 @@ template <class C> static void DrawHudPhase(C& c)
                 }
             }
 
+            if (!g_missionOver && !(g_dbgSkip & 4))
+            {
+                float secs = 0.0f; bool running = false;
+                if (HudObjectiveTimerEvent(secs, running))
+                {
+                    const float fTime = secs + 0.5f;
+                    const int whole = (int)fTime;
+                    char num[24];
+                    snprintf(num, sizeof(num), "%d:%02d", whole / 60, whole % 60);
+                    const float kObjScale = 1.0625f;
+                    const float lineH = (float)g_uiFont.lineHeight * kObjScale;
+                    const float objX = 0.792697f * SCREEN_W, objTop = 0.306570f * SCREEN_H;
+                    DrawHudText(num, (0.792697f + 0.002994f) * SCREEN_W, (0.306570f + 0.003211f) * SCREEN_H + lineH,
+                                kObjScale, 0.0f, 0.0f, 0.0f, 0.5f);
+                    DrawHudText(num, objX, objTop + lineH, kObjScale, 192.0f / 255.0f, 224.0f / 255.0f, 224.0f / 255.0f, 0.5f);
+                    if (g_showTimerLogDbg)
+                    {
+                        static int s_showText = -1, s_showRunning = -1;
+                        if (whole != s_showText || (int)running != s_showRunning)
+                        {
+                            s_showText = whole; s_showRunning = (int)running;
+                            checkpointf("SHOWTIMER t=%.2f timer=\"%s\"/%d value=%.3f running=%d -> \"%s\"; element "
+                                        "Group(\"objectivetimerGROUP\") Position(0.792697,0.306570) + shadow(0.002994,0.003211) "
+                                        "TextFont gamefont_medium TextScale 1.25 (port 0.85x1.25=%.4f) Colour(192,224,224) Alpha 0.50; "
+                                        "drawn at (%.1f,%.1f) screen",
+                                        g_aiClock, g_timers[(size_t)g_hudObjectiveTimerIdx].name.c_str(), g_hudObjectiveTimerIdx,
+                                        secs, (int)running, num, kObjScale, objX, objTop + lineH);
+                        }
+                    }
+                }
+            }
+
             if (!g_missionOver && !g_noVictoryTimerDbg && !(g_dbgSkip & 4))
             {
                 float secs = 0.0f; bool running = false;
@@ -1962,25 +1977,46 @@ template <class C> static void DrawHudPhase(C& c)
                 (void)running;
                 if (ev != 0)
                 {
-
+                    const bool oldRule = g_hudTimerOldDbg;
                     const int whole = (int)secs;
                     char num[24];
                     snprintf(num, sizeof(num), "%d:%02d", whole / 60, whole % 60);
                     const char* labelKey = (ev > 0) ? "common.victoryin" : "common.defeatin";
                     const std::string label = LocString(labelKey, (ev > 0) ? "Victory In" : "Defeat In");
                     const float kNumScale = 1.0625f, kLabelScale = 0.55f;
-                    const float numX = 0.803756f * SCREEN_W, numBase = 0.339050f * SCREEN_H;
-                    const float lblX = ((ev > 0) ? 0.838633f : 0.657463f) * SCREEN_W;
-                    const float lblBase = ((ev > 0) ? 0.309905f : 0.358161f) * SCREEN_H;
+                    const float numX = 0.803756f * SCREEN_W, numTop = 0.339050f * SCREEN_H;
+                    const float lblX = ((oldRule && ev < 0) ? 0.657463f : 0.838633f) * SCREEN_W;
+                    const float lblTop = ((oldRule && ev < 0) ? 0.358161f : 0.309905f) * SCREEN_H;
+                    const int ascentPx = g_uiFont.ascender > 0 ? g_uiFont.ascender : 23;
+                    const float numBase = numTop + (oldRule ? 0.0f : (float)ascentPx * kNumScale);
+                    const float lblBase = lblTop + (oldRule ? 0.0f : (float)ascentPx * kLabelScale);
                     const float nr = (ev > 0) ? 0.0f : 230.0f / 255.0f;
                     const float ng = (ev > 0) ? 87.0f / 255.0f : 10.0f / 255.0f;
                     const float nb = (ev > 0) ? 213.0f / 255.0f : 0.0f;
                     const float na = (ev > 0) ? 1.0f : 0.4f;
                     const float sa = (ev > 0) ? 1.0f : 0.7f;
+                    const float tw = RealTextWidth(g_uiFont, num, kNumScale);
+                    const float lw = RealTextWidth(g_uiFont, label.c_str(), kLabelScale);
                     DrawHudText(num, numX + 2.0f, numBase + 2.0f, kNumScale, 0.0f, 0.0f, 0.0f, sa);
                     DrawHudText(num, numX, numBase, kNumScale, nr, ng, nb, na);
-                    const float lw = RealTextWidth(g_uiFont, label.c_str(), kLabelScale);
                     DrawHudText(label.c_str(), lblX - lw * 0.5f, lblBase, kLabelScale, 1.0f, 1.0f, 1.0f, 1.0f);
+                    if (g_hudTimerLogDbg)
+                    {
+                        static int s_htWhole = -1, s_htEv = 99;
+                        if (whole != s_htWhole || ev != s_htEv)
+                        {
+                            s_htWhole = whole; s_htEv = ev;
+                            const float numInkTop = numBase - (float)ascentPx * kNumScale;
+                            const float lblInkTop = lblBase - (float)ascentPx * kLabelScale;
+                            const float gapPx = numInkTop - lblBase;
+                            checkpointf("HUDTIMER ev=%s label=\"%s\" number=\"%s\" rule=%s ascent %d px | number x %.1f..%.1f y %.1f..%.1f | "
+                                        "label x %.1f..%.1f y %.1f..%.1f (centre %.1f) | label-bottom -> number-top %.1f px (%s) | "
+                                        "label centre - number left %.1f px",
+                                        (ev > 0) ? "victory" : "defeat", label.c_str(), num, oldRule ? "old" : "new", ascentPx,
+                                        numX, numX + tw, numInkTop, numBase, lblX - lw * 0.5f, lblX + lw * 0.5f, lblInkTop, lblBase, lblX,
+                                        gapPx, gapPx >= 0.0f ? "clear" : "OVERLAP", lblX - numX);
+                        }
+                    }
                 }
             }
         }
@@ -1993,3 +2029,4 @@ template <class C> static void DrawHudPhase(C& c)
         usOverlay += sceKernelGetProcessTimeWide() - phaseT0;
     }
 }
+

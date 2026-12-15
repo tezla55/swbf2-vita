@@ -1,4 +1,3 @@
-
 #include <algorithm>
 #include <map>
 #include <set>
@@ -63,7 +62,6 @@ struct IfNode
     float leading = 0.0f;
     int textBreak = 0;
     int style = 0;
-
     float flashDelay = 0.0f;
     bool bgFlipped = false, bgXFlipped = false, bgRightJustify = false;
     float bgWidth = 0.0f, bgTail = 0.0f;
@@ -405,7 +403,6 @@ static int IfLua_SetIFScreen(lua_State* L)
         g_ifPopupOpen = false;
         if (g_ifUiDispatch)
         {
-
             IfUiQueueEvent(0  , std::string(), false);
             IfUiQueueEvent(1  , n ? n : "", true);
             return 0;
@@ -1342,6 +1339,7 @@ static int IfLua_SetPS2ModelMemory(lua_State* L) { return 0; }
 
 struct IfBind { const char* name; lua_CFunction fn; };
 static int g_ifBindCount = 0;
+static void GcInstallStubs(lua_State* L);
 static void IfInstallCallbacks(lua_State* L)
 {
     const IfBind binds[] = {
@@ -1476,5 +1474,6 @@ static void IfInstallCallbacks(lua_State* L)
         { "SetPS2ModelMemory", IfLua_SetPS2ModelMemory },
     };
     for (size_t i = 0; i < sizeof(binds) / sizeof(binds[0]); ++i) lua_register(L, binds[i].name, binds[i].fn);
+    GcInstallStubs(L);
     g_ifBindCount = (int)(sizeof(binds) / sizeof(binds[0]));
 }

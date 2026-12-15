@@ -8,35 +8,28 @@ static const char* const kShellBuiltMissions[] = {
     "myg1g_con",
     "cor1c_con",
     "cor1g_con",
-
     "dea1c_con", "dea1g_con",
     "hot1g_con",
     "mus1c_con", "mus1g_con",
     "nab2c_con", "nab2g_con",
     "tan1c_con", "tan1g_con",
-
     "dag1c_con", "dag1g_con",
     "end1g_con",
     "fel1c_con", "fel1g_con",
-
     "kam1c_con", "kam1g_con",
     "yav1c_con", "yav1g_con",
     "kas2c_con", "kas2g_con",
     "pol1c_con", "pol1g_con",
     "uta1c_con", "uta1g_con",
     "tat3c_con", "tat3g_con",
-
     "geo1c_hunt", "kas2c_hunt", "nab2c_hunt", "tat2g_hunt", "hot1g_hunt", "end1g_hunt",
-
     "geo1c_ctf", "tat2c_ctf", "tat2g_ctf", "mus1c_ctf", "mus1g_ctf", "dag1c_ctf", "dag1g_ctf",
     "kas2c_ctf", "tan1c_1flag", "tan1g_1flag", "tat3c_1flag", "fel1g_1flag",
-
     "cor1c_ctf", "cor1g_ctf", "uta1c_1flag", "uta1g_1flag", "dea1c_1flag", "dea1g_1flag", "end1g_1flag",
     "fel1c_1flag", "hot1g_1flag", "kam1c_1flag", "kam1g_1flag", "tat3g_1flag", "yav1c_1flag", "yav1g_1flag",
-
     "spa1g_ass", "spa3c_ass", "spa6c_ass", "spa7c_ass", "spa8g_ass", "spa9g_ass",
+    "spa1g_1flag", "spa3c_1flag", "spa6c_1flag", "spa7c_1flag", "spa8g_1flag", "spa9g_1flag",
 };
-
 static bool g_heroAssaultAlways = false;
 static bool ShellMissionIsHeroMode(const std::string& m)
 {
@@ -61,7 +54,6 @@ static std::vector<ShellEraRow> g_shellEraDefs;
 
 struct ShellCampaignRow { std::string luafile, showstr, descr; int side = 0; };
 static std::vector<ShellCampaignRow> g_shellCampaign;
-
 static const char* const SHELL_CAMPAIGN_SAVE = "ux0:data/swbf2/campaign.txt";
 static int g_shellCampaignLast = -1;
 static void ShellCampaignLoad()
@@ -235,7 +227,6 @@ static const float SHELL_FONT_LARGE = 22.0f, SHELL_FONT_MEDIUM = 18.0f, SHELL_FO
 static const int SHELL_PLAYLIST_MAX = 10;
 
 static float ShellU() { return (float)SCREEN_H / 480.0f; }
-
 static float ShellTextScale(float units) { return 0.82f * units / SHELL_FONT_LARGE; }
 
 static std::string ShellTitleCase(std::string t)
@@ -261,10 +252,8 @@ static std::vector<ShellButton> ShellMainButtons()
 static std::vector<ShellButton> ShellSpButtons()
 {
     return {
-
         { "training", LocString("ifs.sp.training", "Training"), g_shellCampaign.empty() || !g_roteEnabled },
         { "spacetraining", LocString("ifs.sp.spacetraining", "Space Overview"), true },
-
         { "riseempire", LocString("ifs.sp.riseempire", "Rise of the Empire"), g_shellCampaign.empty() || !g_roteEnabled },
         { "meta", LocString("ifs.sp.meta", "Galactic Conquest"), !g_gcTemplatesBuilt },
         { "ia", LocString("ifs.sp.ia", "Instant Action"), false },
@@ -285,7 +274,6 @@ static int ShellFirstEnabled(const std::vector<ShellButton>& b)
     for (size_t i = 0; i < b.size(); ++i) if (!b[i].dimmed) return (int)i;
     return 0;
 }
-
 static int ShellStep(const std::vector<ShellButton>& b, int cur, int dir)
 {
     for (int n = 1; n <= (int)b.size(); ++n)
@@ -362,7 +350,6 @@ static void ShellExpandEras(ShellState& st)
     if (st.eras.size() > 1) { ShellEraRow all; all.wildcard = true; all.showstr = "common.era._all_eras_"; st.eras.push_back(all); }
     if (st.eraList.sel >= (int)st.eras.size()) st.eraList = ShellListbox{};
 }
-
 static void ShellAddSelection(ShellState& st)
 {
     const ShellMapRow& m = g_shellMaps[(size_t)st.mapList.sel];
@@ -422,7 +409,7 @@ static void ShellLogEntries(const std::string& autotest)
 
 static void ShellText(const std::string& t, float x, float baseline, float units, float r, float g, float b, float a)
 {
-    DrawRealText(g_uiFont, t.c_str(), x, baseline, ShellTextScale(units), r, g, b, a);
+    DrawRealText(g_uiFont, t.c_str(), x, baseline, ShellTextScale(units), r, g, b, a, "shell");
 }
 static float ShellTextW(const std::string& t, float units) { return RealTextWidth(g_uiFont, t.c_str(), ShellTextScale(units)); }
 
@@ -476,7 +463,6 @@ static void ShellDrawWindow(float cx, float cy, float w, float h, const std::str
 }
 
 struct ShellListItem { std::string text; bool dimmed = false; GLuint icon = 0, icon2 = 0; };
-
 static void ShellDrawList(const std::vector<ShellListItem>& items, ShellListbox& lb, bool focused, float left, float top, float width,
                           int showcount, float rowUnits, float anim)
 {
@@ -511,11 +497,11 @@ static void ShellDrawFooter(bool back, const char* acceptKey, float anim)
 {
     const float sc = 0.62f, base = 0.957f * SCREEN_H;
     if (back)
-        DrawRealText(g_uiFont, LocString("common.back", "Back").c_str(), 0.069f * SCREEN_W, base, sc, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.8f * anim);
+        DrawRealText(g_uiFont, LocString("common.back", "Back").c_str(), 0.069f * SCREEN_W, base, sc, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.8f * anim, "shell");
     if (acceptKey)
     {
         const std::string t = LocString(acceptKey, "Accept");
-        DrawRealText(g_uiFont, t.c_str(), 0.930f * SCREEN_W - RealTextWidth(g_uiFont, t.c_str(), sc), base, sc, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.8f * anim);
+        DrawRealText(g_uiFont, t.c_str(), 0.930f * SCREEN_W - RealTextWidth(g_uiFont, t.c_str(), sc), base, sc, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.8f * anim, "shell");
     }
 }
 
@@ -525,7 +511,6 @@ static void ShellDrawLogo(float anim)
         const UiScreenState* pt = UiTop();
         if (pt != nullptr && pt->id == UI_SCREEN_GC && (pt->tag == "profiles" || pt->tag == "vkey" || pt->tag == "difficulty" || pt->tag == "profdup" || pt->tag == "profdelask")) return;
     }
-
     const float u = ShellU(), w = 512.0f * u, h = 256.0f * u;
     UiBlit(g_shellLogo, SCREEN_W * 0.5f - w * 0.5f, -38.0f * u, w, h, 1, 1, 1, anim);
 }
@@ -540,7 +525,6 @@ static void ShellDrawMission(ShellState& st, float anim)
     const float topBox = 78.0f * u;
     const float lcx = cx - (colR + colC) * 0.5f, rcx = cx + (colR + colC) * 0.5f, cy = topBox + listH * 0.5f + 6.0f * u;
     const float listW = colL - 35.0f * u;
-
     GLuint bg = LvlTex("iface_instant_action_wide");
     if (bg == 0) bg = LvlTex("iface_instant_action");
     if (bg == 0) bg = LvlTex("iface_bgmeta_space");
@@ -641,8 +625,7 @@ static void ShellDraw(ShellState& st)
     glViewport(0, 0, SCREEN_W, SCREEN_H);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    if (st.screen == SHELL_START || st.screen == SHELL_MAIN || st.screen == SHELL_SP) ShellMovieDraw();
+    if ((st.screen == SHELL_START || st.screen == SHELL_MAIN || st.screen == SHELL_SP) && !g_shellNoMovieDbg) ShellMovieDraw();
     UiBeginOverlay();
     const float anim = fminf(1.0f, st.anim / 0.4f);
     const float u = ShellU();
@@ -653,7 +636,6 @@ static void ShellDraw(ShellState& st)
             ShellDrawLogo(anim);
             if (UiIsActive()) break;
             const std::string t = LocString("ifs.start.press_start", "Press START Button To Begin");
-
             ShellText(t, SCREEN_W * 0.5f - ShellTextW(t, SHELL_FONT_LARGE) * 0.5f, SCREEN_H - 110.0f * u, SHELL_FONT_LARGE,
                       UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, st.pulse * anim);
             break;
@@ -688,10 +670,10 @@ static void ShellDraw(ShellState& st)
     UiEndOverlay();
 }
 
-static void ShellEnter(ShellState& st, ShellScreenId s, bool fwd)
+static void ShellEnter(ShellState& st, ShellScreenId s, bool fwd, bool cue = true)
 {
     st.screen = s; st.anim = 0.0f;
-    PlayUiSoundEffect(fwd ? UI_SFX_CONFIRM : UI_SFX_CANCEL);
+    if (cue || g_menuSndOld) PlayUiSoundEffect(fwd ? UI_SFX_CONFIRM : UI_SFX_CANCEL);
     if (s == SHELL_MISSION && fwd)
     {
         st.ms = MS_COMMAND;
@@ -700,7 +682,6 @@ static void ShellEnter(ShellState& st, ShellScreenId s, bool fwd)
     }
     if (s == SHELL_CAMPAIGN && fwd)
     {
-
         st.campaignList.sel = (g_shellCampaignLast >= 0 && (size_t)g_shellCampaignLast < g_shellCampaign.size()) ? g_shellCampaignLast : 0;
         st.campaignList.first = 0;
         g_shellGameRules = 2;
@@ -715,7 +696,6 @@ static void ShellListMove(ShellListbox& lb, int count, int d)
     const int n = std::max(0, std::min(count - 1, lb.sel + d));
     if (n != lb.sel) { lb.sel = n; PlayUiSoundEffect(UI_SFX_NAVIGATE); }
 }
-
 static void ShellInput(ShellState& st, int press)
 {
     enum { P_UP = 1, P_DOWN = 2, P_ACCEPT = 4, P_BACK = 8, P_START = 16, P_PGUP = 32, P_PGDN = 64 };
@@ -730,7 +710,7 @@ static void ShellInput(ShellState& st, int press)
                     ProfilesLoad();
                     if (g_prof.list.empty()) ProfileAdd(ProfileUniqueDefaultName(), 2);
                     ProfileSelect(g_prof.current >= 0 ? g_prof.current : 0);
-                    ShellEnter(st, SHELL_MAIN, true); st.mainCur = ShellFirstEnabled(ShellMainButtons());
+                    ShellEnter(st, SHELL_MAIN, true, false); st.mainCur = ShellFirstEnabled(ShellMainButtons());
                 }
                 else UiPush(GcBuildProfiles());
             }
@@ -768,7 +748,6 @@ static void ShellInput(ShellState& st, int press)
         }
         case SHELL_CAMPAIGN:
         {
-
             const int dir = (press & P_UP) ? -1 : ((press & P_DOWN) ? 1 : ((press & P_PGUP) ? -8 : ((press & P_PGDN) ? 8 : 0)));
             if (dir) ShellListMove(st.campaignList, (int)g_shellCampaign.size(), dir);
             else if (press & P_BACK) ShellEnter(st, SHELL_SP, false);
@@ -776,7 +755,6 @@ static void ShellInput(ShellState& st, int press)
             {
                 if (g_shellCampaign.empty()) { PlayUiSoundEffect(UI_SFX_ERROR); break; }
                 const ShellCampaignRow& row = g_shellCampaign[(size_t)st.campaignList.sel];
-
                 st.playlist.assign(1, std::string("_remove_all_"));
                 st.playlist.push_back(row.luafile);
                 ShellCampaignSave(st.campaignList.sel);
@@ -860,10 +838,16 @@ static int ShellAutotestPress(ShellState& st, const std::string& script, float t
 {
     static int step = 0; static float next = 2.0f;
     if (script.find("profui") != std::string::npos && UiIsActive()) { next = t + 0.8f; return 0; }
+    enum { P_UP = 1, P_DOWN = 2, P_ACCEPT = 4, P_BACK = 8, P_START = 16 };
+    if (script.find("menusnd") != std::string::npos)
+    {
+        if (UiIsActive() || st.screen != SHELL_START) return 0;
+        static bool s_shot = false;
+        if (!s_shot) { s_shot = true; shot = "shell_menusnd_start"; return 0; }
+        return P_START;
+    }
     if (t < next) return 0;
     next = t + 0.8f;
-    enum { P_UP = 1, P_DOWN = 2, P_ACCEPT = 4, P_BACK = 8, P_START = 16 };
-
     if (script.find("gcloadscr2") != std::string::npos)
     {
         if (st.screen == SHELL_START) return P_START;
@@ -883,7 +867,6 @@ static int ShellAutotestPress(ShellState& st, const std::string& script, float t
         }
         return 0;
     }
-
     static int cstep = 0;
     if (script.find("shell_campaign") != std::string::npos)
     {
@@ -943,7 +926,6 @@ static std::vector<std::string> g_missionMusicPool;
 static void ShellTeardownForMission()
 {
     ShellMovieStop();
-
     if (g_streamingThreadId >= 0) { g_streamingThreadRunning = false; sceKernelWaitThreadEnd(g_streamingThreadId, nullptr, nullptr); sceKernelDeleteThread(g_streamingThreadId); g_streamingThreadId = -1; }
     if (g_audioThreadId >= 0) { g_audioThreadRunning = false; sceKernelWaitThreadEnd(g_audioThreadId, nullptr, nullptr); sceKernelDeleteThread(g_audioThreadId); g_audioThreadId = -1; }
     if (g_audioMutex >= 0) { sceKernelDeleteMutex(g_audioMutex); g_audioMutex = -1; }
@@ -959,7 +941,6 @@ static void ShellTeardownForMission()
     for (ActiveVoice& v : g_voices) v.active = false;
     std::vector<LoadedSoundClip>().swap(g_soundClips); g_soundClipIndexByName.clear();
     g_soundUiOnly = false;
-
     std::set<GLuint> tex;
     for (const auto& kv : g_lvlTex) tex.insert(kv.second);
     for (const auto& kv : g_shellIcons) tex.insert(kv.second);
@@ -990,7 +971,7 @@ static void Iface0SetConsoleScripts(bool on);
 
 static int RunShell(const std::string& autotest)
 {
-    g_profileNoIme = !autotest.empty() && autotest.find("profshot") == std::string::npos && autotest.find("profui") == std::string::npos;
+    g_profileNoIme = !autotest.empty() && autotest.find("profshot") == std::string::npos && autotest.find("profui") == std::string::npos && autotest.find("menusnd") == std::string::npos;
     checkpoint("M480 shell: start");
     {
         std::vector<std::string> keys = { "ifs.start.press_start", "ifs.main.title", "ifs.main.sp", "ifs.main.mp", "ifs.main.split",
@@ -1024,7 +1005,6 @@ static int RunShell(const std::string& autotest)
         std::sort(keys.begin(), keys.end()); keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
         LoadLocalizedStrings(keys);
         for (ShellMapRow& m : g_shellMaps) m.name = ShellMapText(m.luafile, "name");
-
         std::stable_sort(g_shellMaps.begin(), g_shellMaps.end(), [](const ShellMapRow& a, const ShellMapRow& b) { return a.name < b.name; });
     }
     ShellLogEntries(autotest);
@@ -1034,7 +1014,6 @@ static int RunShell(const std::string& autotest)
                     ? g_shellCampaign[(size_t)g_shellCampaignLast].luafile.c_str() : "-");
     g_soundUiOnly = true;
     LoadRealSoundClips();
-
     g_missionMusicPool = g_musicActionPool;
     g_musicActionPool.assign(kShellMusicPool, kShellMusicPool + 4);
     g_musicCycle = true;
@@ -1042,7 +1021,6 @@ static int RunShell(const std::string& autotest)
     InitMusic(std::string(GAME_DATA_ROOT) + "sound/shell.lvl", "shell_music");
     g_streamingThreadRunning = true;
     g_streamingThreadId = sceKernelCreateThread("audio_streaming_thread", StreamingThreadMain, 0x10000100, 0x10000, 0, 0, nullptr);
-
     bool musicStarted = false;
 
     InitGraphicsOnce();
@@ -1059,7 +1037,6 @@ static int RunShell(const std::string& autotest)
                 (unsigned)g_shellMaps.size(), (unsigned)std::count_if(g_shellMaps.begin(), g_shellMaps.end(), ShellMapBuilt));
 
     bool retailMenus = g_optRetailMenus;
-
     const bool menuConsoleSrc = autotest.find("iface2") != std::string::npos;
     const bool profileWalk = autotest.find("ifaceprofile") != std::string::npos;
     const bool menuScript = menuConsoleSrc || autotest.find("ifacepc") != std::string::npos || profileWalk;
@@ -1080,7 +1057,6 @@ static int RunShell(const std::string& autotest)
 
     ShellState& st = g_shell;
     if (!g_shellMaps.empty()) ShellExpandModes(st);
-
     if (FileExists(SHELL_RETURN_PATH))
     {
         sceIoRemove(SHELL_RETURN_PATH);
@@ -1113,8 +1089,23 @@ static int RunShell(const std::string& autotest)
                     GcPopAll(); UiPush(GcBuildResult()); checkpointf("GCRESULTUI test: result screen pushed");
                 }
                 if (autotest.find("gccards") != std::string::npos) { for (int k = 0; k < 3 && k < (int)g_gcCatalog.techs.size(); ++k) g_gc.techUsing[g_gc.humanTeam][k] = k + 1; checkpointf("GCBONUSUI test: 3 cards slotted for team %d at the start", g_gc.humanTeam); }
+                if (autotest.find("gcsupplies") != std::string::npos)
+                {
+                    int idx = 0;
+                    for (size_t ti = 0; ti < g_gcCatalog.techs.size(); ++ti) if (g_gcCatalog.techs[ti].bonus == "supplies") { idx = (int)ti + 1; break; }
+                    g_gc.techUsing[g_gc.humanTeam][0] = idx;
+                    checkpointf("GCSUPPLIES test: card slot 0 = tech %d \"%s\" bonus \"%s\" for team %d", idx,
+                                idx > 0 ? g_gcCatalog.techs[(size_t)(idx - 1)].name.c_str() : "-",
+                                idx > 0 ? g_gcCatalog.techs[(size_t)(idx - 1)].bonus.c_str() : "-", g_gc.humanTeam);
+                }
                 if (autotest.find("gcscreens") != std::string::npos) { GcLogKeys(); GcLogAllScreens(); }
                 if (autotest.find("gcend") != std::string::npos) { g_gc.winner = g_gc.humanTeam; GcOpenTurnOrBattle(); }
+                if (autotest.find("gcaitest") != std::string::npos)
+                {
+                    g_gc.activeTeam = 3 - g_gc.humanTeam;
+                    checkpointf("GCAITEST: opening the AI turn display for team %d (human %d) at turn %d", g_gc.activeTeam, g_gc.humanTeam, g_gc.turn);
+                    GcOpenTurnOrBattle();
+                }
                 checkpointf("GALCON4 autotest: new game \"%s\"", sc.c_str());
             }
         }
@@ -1127,7 +1118,6 @@ static int RunShell(const std::string& autotest)
         const uint64_t nowUs = sceKernelGetProcessTimeWide();
         const float dt = fminf(0.1f, (float)(nowUs - lastUs) / 1e6f);
         lastUs = nowUs; clock += dt; st.anim += dt;
-
         st.pulse += st.pulseDir * dt * 0.5f;
         if (st.pulse < 0.4f) { st.pulse = 0.4f; st.pulseDir = 1.0f; }
         if (st.pulse > 1.0f) { st.pulse = 1.0f; st.pulseDir = -1.0f; }
@@ -1163,7 +1153,6 @@ static int RunShell(const std::string& autotest)
             {
                 s_next = clock + 0.5f;
                 UiScreenState* top = UiTop();
-
                 static bool s_cardsIn = false;
                 if (!s_cardsIn && autotest.find("gccards") != std::string::npos && top && top->id == UI_SCREEN_GC && top->tag == "battle")
                 {
@@ -1200,7 +1189,6 @@ static int RunShell(const std::string& autotest)
                     else UiPop();
                     walked = true;
                 }
-
                 static int s_gtick = -1;
                 if (!walked && autotest.find("gcshots") != std::string::npos && s_walk >= 12 && s_gtick < 20 && top && top->tag == "galaxy")
                 {
@@ -1213,7 +1201,7 @@ static int RunShell(const std::string& autotest)
                     else if (s_gtick == 17) { shot = "gc_gal_focus"; }
                     else if (s_gtick == 18) { GalSetZoom(1); GalMoveCameraTo(g_gal.selected); }
                 }
-                const std::string key = walked ? std::string() : GcAutotestPick();
+                const std::string key = (walked || GcCancelProofOn()) ? std::string() : GcAutotestPick();
                 top = UiTop();
                 if (!key.empty() && top)
                     for (size_t i = 0; i < top->rows.size(); ++i)
@@ -1232,12 +1220,10 @@ static int RunShell(const std::string& autotest)
         if (IgmFrame(buttons)) {}
         else if (retailMenus)
         {
-
             glViewport(0, 0, SCREEN_W, SCREEN_H);
             glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             IfUiFrame(dt, buttons);
-
             if (pressed & SCE_CTRL_SELECT) { retailMenus = false; g_optRetailMenus = false; SaveDebugOptions();   checkpoint("MENUSHOW shell: SELECT - back to the port's own menus (dev tooling, not retail)"); }
         }
         else if (UiIsActive())
@@ -1247,10 +1233,20 @@ static int RunShell(const std::string& autotest)
             const bool galaxyTop = top0 && top0->id == UI_SCREEN_GC && top0->tag == "galaxy";
             const bool aiTop = top0 && top0->id == UI_SCREEN_GC && top0->tag == "ai";
             const bool buyTop = GcBuyFrameTop();
-
             uint32_t uiPressed = pressed, uiButtons = buttons;
             if (autotest.find("profui") != std::string::npos) { const uint32_t inj = ProfileUiAutotest(clock, shot); uiPressed |= inj; uiButtons |= inj; }
-
+            { const uint32_t inj = GcCancelProofFrame(clock); uiPressed |= inj; uiButtons |= inj; }
+            if (autotest.find("menusnd") != std::string::npos && top0 && top0->id == UI_SCREEN_GC && top0->tag == "profiles")
+            {
+                static float s_profSec = 0.0f; static bool s_picked = false;
+                s_profSec += dt;
+                if (!s_picked && s_profSec > 1.0f)
+                {
+                    s_picked = true;
+                    uiPressed |= SCE_CTRL_CROSS; uiButtons |= SCE_CTRL_CROSS;
+                    checkpointf("MENUSND rig: CROSS on the profile list (row %d of %u)", g_profUi.listCur, (unsigned)g_prof.list.size());
+                }
+            }
             if (autotest.find("gcloadscr2") != std::string::npos && !g_lsPressUs && top0 && top0->id == UI_SCREEN_GC && top0->tag == "root")
             {
                 static float s_rootSec = 0.0f; s_rootSec += dt;
@@ -1269,10 +1265,10 @@ static int RunShell(const std::string& autotest)
                 }
             }
             if (buyTop) GcBuyInput(pad, pressed);
-            else if (galaxyTop) GcGalaxyInput(pad, pressed);
+            else if (galaxyTop) GcGalaxyInput(pad, uiPressed);
             else if (aiTop) GcAiShowTick(dt, pressed);
             else if (GcBattleAnnounceShown()) GcBattleAnnounceInput(uiPressed);
-            else if (top0 && top0->id == UI_SCREEN_GC && top0->tag == "battle" && g_gcBattleStage == 1 && !GcCardOld() && GcBattleNoCards(top0))
+            else if (top0 && top0->id == UI_SCREEN_GC && top0->tag == "battle" && g_gcBattleStage == 1 && !GcCardOld() && GcBattleNoCards(top0) && !GcCardHoldActive())
             {
                 for (size_t i = 0; i < top0->rows.size(); ++i) if (top0->rows[i].key == "card:-1") { g_uiPendingAction = UI_ACT_GC; g_uiPendingRow = (int)i; break; }
                 checkpointf("GCBONUSUI no usable card - the card screen auto-skips (retail Next())");
@@ -1291,10 +1287,15 @@ static int RunShell(const std::string& autotest)
                 else HandleSettingsAction(g_uiPendingAction);
                 g_uiPendingAction = UI_ACT_NONE;
             }
+            if (GcCardHoldActive())
+            {
+                std::string m;
+                if (GcCardHoldTick(dt, m) && !m.empty()) { st.playlist.assign(1, std::string("_remove_all_")); st.playlist.push_back(m); st.screen = SHELL_LAUNCHING; st.launchSec = 0.0f; }
+            }
             if (g_shellRequest != 0)
             {
-                if (g_shellRequest == 1) { ShellEnter(st, SHELL_MAIN, true); st.mainCur = ShellFirstEnabled(ShellMainButtons()); }
-                else if (g_shellRequest == 2) ShellEnter(st, SHELL_CAMPAIGN, true);
+                if (g_shellRequest == 1) { ShellEnter(st, SHELL_MAIN, true, false); st.mainCur = ShellFirstEnabled(ShellMainButtons()); }
+                else if (g_shellRequest == 2) ShellEnter(st, SHELL_CAMPAIGN, true, false);
                 g_shellRequest = 0;
             }
             const UiScreenState* topD = UiTop();
@@ -1323,7 +1324,6 @@ static int RunShell(const std::string& autotest)
             std::vector<std::string> missions(st.playlist.begin() + 1, st.playlist.end());
             WriteLaunchFile(missions);
             checkpointf("M480 shell: launching %s (%u in the playlist)", missions.empty() ? "?" : missions[0].c_str(), (unsigned)missions.size());
-
             if (kShellLaunchInProcess)
             {
                 ShellTeardownForMission();
@@ -1345,7 +1345,6 @@ struct SoldierCamSection {
     float blendTime;
 };
 static const SoldierCamSection kSoldierCam[] = {
-
     { "STAND",         1.8f,  0.0f,  0.00f, 3.2f, 10.0f, 0.00f },
     { "STANDZOOM",     1.8f,  0.4f,  0.05f, 2.8f,  3.5f, 0.00f },
     { "CROUCH",        1.3f,  0.0f,  0.15f, 3.0f, 10.0f, 0.75f },
@@ -1356,3 +1355,4 @@ static const SoldierCamSection kSoldierCam[] = {
 };
 enum { CAMSEC_STAND = 0, CAMSEC_STANDZOOM, CAMSEC_CROUCH, CAMSEC_CROUCHZOOM,
        CAMSEC_PRONE, CAMSEC_PRONEZOOM, CAMSEC_SPRINT };
+

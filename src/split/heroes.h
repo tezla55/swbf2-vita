@@ -1,11 +1,9 @@
 
 enum PointStat { PS_KILL_AI = 0, PS_KILL_HUMAN = 1, PS_SUICIDE = 3, PS_TEAMMATE = 4, PS_KILL_HERO = 20,
                  PS_CON_CAPTURE = 21, PS_CON_ASSIST = 22, PS_COUNT = 35 };
-
 static int g_pointGain[PS_COUNT] = { 1, 2, 1, -1, -2, 3, 2, 1, 1, 1, 1, 1, 10, 1, 1, 1, 1, 1, 1, 1, 5,
                                      5, 2, 2, 2, 1, 1, 2, 10, 2, 2, -12, 10, 2, 2 };
 static int g_playerPoints = 0, g_playerHeroPoints = 0;
-
 static int UiUnlockCostOf(const std::string& cls)
 {
     if (g_unlockOffDbg) return 0;
@@ -23,7 +21,6 @@ static int UiUnitClassLockedPointsLeft(const std::string& cls)
     return (cost > g_playerPoints) ? cost - g_playerPoints : 0;
 }
 static int UiPlayerPoints() { return g_playerPoints; }
-
 struct ScorePopup
 {
     float t = 1e9f;
@@ -32,9 +29,9 @@ struct ScorePopup
     int   lastPoints = 0, lastKills = 0;
 };
 static ScorePopup g_scorePopup;
-
 static bool g_scorePopupOldDbg = false;
 static bool g_scorePopupSampleDbg = false;
+static bool g_scoreTfDbg = false;
 static int g_playerKills = 0, g_playerTeamKills = 0;
 static int PlayerScoreTotal() { return g_playerPoints + g_playerHeroPoints; }
 static int PlayerKillsTotal() { return g_playerKills - 2 * g_playerTeamKills; }
@@ -52,12 +49,12 @@ static const int   kHeroUnlockPoints = 10;
 static const float kHeroOfferSec = 30.0f;
 static const float kHeroRespawnSec = 90.0f;
 static const float kHeroDrainPerSec = 10.0f;
-
 static const float kHeroKillHealFrac = 0.10f;
 static int g_heroKillHeals = 0;
-
 static float g_heroKillHealHp = 0.0f;
 static int g_playerHeroKillsSpawn = 0;
+static bool g_heroProofDbg = false;
+static bool g_heroServeOldDbg = false;
 static float HeroKillHealFor(int killsBefore) { return killsBefore >= 30 ? 50.0f : killsBefore >= 15 ? 100.0f : 150.0f; }
 static bool HeroHealOld()
 {
@@ -65,7 +62,6 @@ static bool HeroHealOld()
     if (s < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s = strstr(b, "herohealold") ? 1 : 0; }
     return s == 1;
 }
-
 static bool UnitClassIsHero(const std::string& cls, int team)
 {
     const std::string* h = HeroClassForTeam(team);
@@ -91,7 +87,6 @@ static int ScriptSetPlayerStatsPoints(lua_State* L)
         g_pointGain[PS_KILL_AI], g_pointGain[PS_KILL_HUMAN], g_pointGain[PS_KILL_HERO], g_pointGain[PS_CON_CAPTURE]);
     return 0;
 }
-
 static void LoadRealPointGains()
 {
     static bool done = false;
@@ -113,7 +108,6 @@ static void LoadRealPointGains()
 }
 
 static bool g_killPtsOldDbg = false;
-
 static const char* const kSpacePtsSrcName[SPTS_SRC_COUNT] = { "system", "vehicle", "infantry", "script", "other" };
 static bool g_spacePtsDbg = false;
 static int  g_spacePtsLedger[3][SPTS_SRC_COUNT] = {};
@@ -146,7 +140,6 @@ void SpacePtsCredit(int team, int pts, int src, const char* who)
                     g_spacePtsLedger[2][SPTS_SYSTEM], g_spacePtsLedger[2][SPTS_VEHICLE], g_spacePtsLedger[2][SPTS_INFANTRY],
                     g_spacePtsLedger[2][SPTS_SCRIPT], g_spacePtsLedger[2][SPTS_OTHER], g_spacePtsEvents[2]);
 }
-
 void SpacePtsReport(const char* when)
 {
     if (!g_spacePtsDbg) return;
@@ -158,12 +151,10 @@ void SpacePtsReport(const char* when)
                 GetOrAddTeam(2).score, g_spacePtsLedger[2][SPTS_SYSTEM], g_spacePtsLedger[2][SPTS_VEHICLE],
                 g_spacePtsLedger[2][SPTS_INFANTRY], g_spacePtsLedger[2][SPTS_SCRIPT], g_spacePtsLedger[2][SPTS_OTHER], g_spacePtsEvents[2]);
 }
-
 static void AwardPoints(int who, int stat)
 {
     if (stat < 0 || stat >= PS_COUNT) return;
     const int g = g_pointGain[stat];
-
     if (g_spaceAssaultOn && g != 0 && !g_spacePointsOld && (who == -1 || g > 0))
     {
         int team = -1;
@@ -182,13 +173,11 @@ static void AwardPoints(int who, int stat)
         const int before = PlayerScoreTotal();
         (g_playerIsHero ? g_playerHeroPoints : g_playerPoints) += g;
         g_scorePopup.t = 0.0f;
-
         if (g_scorePopupOldDbg) g_scorePopup.dPoints += PlayerScoreTotal() - before;
         checkpointf("HEROES points: player %+d (stat %d) -> %d (hero %d)", g, stat, g_playerPoints, g_playerHeroPoints);
     }
     else if (who >= 0 && (size_t)who < g_aiUnits.size()) g_aiUnits[(size_t)who].points += g;
 }
-
 static int RetailVehicleTypeOf(const std::string& cls)
 {
     auto it = g_vehicleClassDefs.find(cls);
@@ -206,7 +195,6 @@ void AwardVehicleKill(const VehicleState& v, bool empty)
 {
     if (g_spacePointsOld) return;
     const int killer = v.lastHitBy;
-
     if (killer == -2 || killer > -1 && (size_t)killer >= g_aiUnits.size())
     {
         if (g_spacePtsDbg) checkpointf("SPACEPTS vehicle kill \"%s\" team %d: NO POINTS - %s", v.cls.c_str(), v.team,
@@ -233,17 +221,14 @@ void AwardVehicleKill(const VehicleState& v, bool empty)
     if (killer > -100) AwardPoints(killer, stat);
     else if (g_spaceAssaultOn && !g_missionOver && g_pointGain[stat] > 0)
         SpacePtsCredit(killerTeam, g_pointGain[stat], SPTS_VEHICLE, "turret");
-
     if (g_spacePtsDbg)
         checkpointf("SPACEPTS vehicle kill \"%s\" team %d: killer %d (team %d) type %d victim type %d empty %d -> stat %d %+d%s",
                     v.cls.c_str(), v.team, killer, killerTeam, myType, victimType, (int)empty, stat, g_pointGain[stat],
                     (killerTeam == v.team) ? " (own team - retail pays nothing)" : "");
     static unsigned s_n = 0; if ((++s_n & 7) == 0) checkpointf("MATCHLEN vehicle kill #%u: \"%s\" by %d (team %d) stat %d %+d", s_n, v.cls.c_str(), killer, killerTeam, stat, g_pointGain[stat]);
 }
-
 static void AwardKill(int killer, int killerTeam, int victim, int victimTeam, bool victimHero)
 {
-
     if (killerTeam >= 0 && victimTeam >= 0)
         ++g_killPairs[std::to_string(killerTeam) + "->" + std::to_string(victimTeam) + (IsHostile(killerTeam, victimTeam) ? "" : "F")];
     if (killer == -1)
@@ -252,11 +237,9 @@ static void AwardKill(int killer, int killerTeam, int victim, int victimTeam, bo
         ++g_playerKills;
         if (!IsHostile(killerTeam, victimTeam)) ++g_playerTeamKills;
         g_scorePopup.t = 0.0f;
-
         if (g_scorePopupOldDbg) g_scorePopup.dKills += PlayerKillsTotal() - before;
         if (IsHostile(killerTeam, victimTeam))
         {
-
             static bool s_medalEarned[9] = {};
             struct { int idx; const char* key; int threshold; } kCum[] = {
                 { 6, "endurance", 12 }, { 7, "guardian", 24 }, { 8, "warhero", 36 },
@@ -284,7 +267,6 @@ static void AwardKill(int killer, int killerTeam, int victim, int victimTeam, bo
     if (killer == -2 || killer == victim) { AwardPoints(victim, PS_SUICIDE); return; }
     if (!IsHostile(killerTeam, victimTeam)) { AwardPoints(killer, PS_TEAMMATE); return; }
     AwardPoints(killer, victimHero ? PS_KILL_HERO : (victim == -1 ? PS_KILL_HUMAN : PS_KILL_AI));
-
     if (g_spaceAssaultOn && !g_killPtsOldDbg && g_spacePointsOld && killerTeam >= 1 && killerTeam <= 2)
     {
         const int stat = victimHero ? PS_KILL_HERO : (victim == -1 ? PS_KILL_HUMAN : PS_KILL_AI);
@@ -299,6 +281,8 @@ static void AwardKill(int killer, int killerTeam, int victim, int victimTeam, bo
     {
         ++g_heroKillHeals;
         if (!HeroHealOld() && g_playerVehicle < 0) { g_heroKillHealHp += HeroKillHealFor(g_playerHeroKillsSpawn); checkpointf("HEROHEAL player hero kill #%d: +%.0f HP", g_playerHeroKillsSpawn + 1, HeroKillHealFor(g_playerHeroKillsSpawn)); }
+        else if (!HeroHealOld() && g_heroProofDbg)
+            checkpointf("HEROPROOF kill #%d: hero in vehicle %d -> NO heal (T1d PlayerStats::AddKill's pilot gate)", g_playerHeroKillsSpawn + 1, g_playerVehicle);
         ++g_playerHeroKillsSpawn;
     }
     if (!HeroHealOld() && killer >= 0 && (size_t)killer < g_aiUnits.size() && g_placedForScripts != nullptr)
@@ -325,13 +309,14 @@ static void ResetHeroesAndPoints()
     g_remoteDroid = RemoteDroidState();
     g_guided = GuidedRocketState();
     g_playerIsHero = false; g_heroSwapHidden = false; g_playerHeroMaxHealth = 0.0f;
+    for (int t = 0; t < 8; ++t) g_playerHeroOwned[t] = false;
+    checkpointf("HEROOWN reset (match restart): owned t1 %d t2 %d", (int)g_playerHeroOwned[1], (int)g_playerHeroOwned[2]);
     g_playerHeroEnergyBar = g_playerHeroEnergyRestore = g_playerHeroEnergyRestoreIdle = 0.0f;
     g_playerHeroEnergyDrainSprint = g_playerHeroEnergyMinSprint = 0.0f;
     g_playerHeroMaxSpeed = g_playerHeroMaxStrafe = g_playerHeroMaxTurn = g_playerHeroJumpHeight = 0.0f;
     for (HeroTeamState& h : g_heroTeam) h = HeroTeamState();
     for (AIUnitState& au : g_aiUnits) au.points = 0;
 }
-
 static void CampUnlockTeamHero(int team)
 {
     if (team < 0 || team >= 8) return;
@@ -346,7 +331,7 @@ static void CampUnlockTeamHero(int team)
     checkpointf("CAMP4 hero: team %d \"%s\" unlocked by the script (the normal offer follows)", team, cls->c_str());
 }
 
-static void TickHeroManager(float dt, int playerTeam, const std::vector<PlacedInstance>& placedRef)
+static void TickHeroManager(float dt, int playerTeam, const std::vector<PlacedInstance>& placedRef, bool playerAlive)
 {
     if (!(g_gcHeroOverride >= 0 ? g_gcHeroOverride != 0 : g_heroesEnabled))
     {
@@ -361,7 +346,6 @@ static void TickHeroManager(float dt, int playerTeam, const std::vector<PlacedIn
         if (h.sinceDeath >= 0.0f) h.sinceDeath += dt;
         if (!h.unlocked)
         {
-
             if (g_campHeroRules.enabled && g_campHeroRules.unlockRule == 7) continue;
             int pts = 0;
             if (t == playerTeam) pts = g_playerPoints;
@@ -387,6 +371,7 @@ static void TickHeroManager(float dt, int playerTeam, const std::vector<PlacedIn
         }
         const float respawnSec = (g_campHeroRules.enabled && g_campHeroRules.respawnRule == 2 && g_campHeroRules.respawnVal > 0) ? (float)g_campHeroRules.respawnVal : kHeroRespawnSec;
         if (!(h.available || h.sinceDeath > respawnSec)) continue;
+        if (t == playerTeam && !playerAlive && !g_spawnSelOldDbg) continue;
         if (!(t == playerTeam && !h.playerDeclined))
         {
             h.available = false; h.sinceDeath = 0.0f; h.playerDeclined = false;
@@ -401,7 +386,6 @@ static void TickHeroManager(float dt, int playerTeam, const std::vector<PlacedIn
 static bool g_spawnDistDbg = false;
 float g_aiClock = 0.0f;
 float MissionClockSec() { return g_aiClock; }
-
 void MatchEndLog(const char* what, int team, int score)
 {
     if (!g_matchEndDbg) return;
@@ -418,7 +402,6 @@ static float SpaceCheatSkill01()
 static float SpaceCheatRand(float a, float b) { if (b < a) b = a; return a + (b - a) * SpaceAssaultRand01(); }
 static float SpaceCheatFlyerKillTime() { const float s = SpaceCheatSkill01(); return SpaceCheatRand(45.0f + (15.0f - 45.0f) * s, 100.0f + (60.0f - 100.0f) * s); }
 static float SpaceCheatCritSysTime() { const float s = SpaceCheatSkill01(); return SpaceCheatRand(25.0f + (10.0f - 25.0f) * s, 45.0f + (12.0f - 45.0f) * s); }
-
 static int SpaceCheatRandomFlyer(int team, bool ally)
 {
     const std::vector<PlacedInstance>& pl = *g_placedForScripts;
@@ -525,12 +508,10 @@ static void TickSpaceAssault(float dt)
     if (!g_spaceAssaultOn || g_placedForScripts == nullptr || g_missionOver) return;
     ResolveCriticalSystemPlaced();
     g_spaceAssaultClock += dt;
-
     for (CriticalSystemState& s : g_criticalSystems)
         if (s.alive && s.sysMaxShield > 0.0f && s.sysShield < s.sysMaxShield && s.sysAddShield > 0.0f)
             s.sysShield = fminf(s.sysMaxShield, s.sysShield + s.sysAddShield * dt);
     ShieldObjsRegen(dt);
-
     for (int t = 1; t <= 2; ++t)
     {
         const float frac = CriticalShieldFraction(t);
@@ -592,7 +573,6 @@ static void TickSpaceAssault(float dt)
 }
 static void LogSpawnSafety(const char* who, int idx, int team, const Vector3& pos,
                            const std::vector<PlacedInstance>& placedRef);
-
 static uint32_t g_dropItemCount = 0;
 static void DropItemOnDeath(const std::string& unitClass, const Vector3& pos, const Vector4& rot, uint32_t salt)
 {
@@ -623,29 +603,66 @@ static bool HeroDeathOldToken()
     if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "herodeathold")) s = 1; } }
     return s == 1;
 }
+static bool SeatDeathOldToken()
+{
+    static int s = -1;
+    if (s < 0) s = AutotestHas("seatdeathold") ? 1 : 0;
+    return s == 1;
+}
+static void ReleaseAISeatOnDeath(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRef)
+{
+    AIUnitState& au = g_aiUnits[aiUnitIndex];
+    int vi = au.vehicle;
+    const bool placedRidden = (au.placedIndex < placedRef.size()) && placedRef[au.placedIndex].inVehicle;
+    if (vi < 0 && !placedRidden) return;
+    int cleared = 0;
+    if (vi >= 0 && (size_t)vi < g_vehicles.size())
+    {
+        VehicleState& v = g_vehicles[(size_t)vi];
+        if (v.pilot == (int)aiUnitIndex) { v.pilot = -1; ++cleared; }
+        for (int g = 0; g < MAX_GUN_SEATS; ++g)
+            if (v.gunner[g] == (int)aiUnitIndex) { v.gunner[g] = -1; v.gunPitch[g] = 0.0f; v.gunYaw[g] = 0.0f; ++cleared; }
+    }
+    if (au.placedIndex < placedRef.size())
+    {
+        placedRef[au.placedIndex].inVehicle = false;
+        placedRef[au.placedIndex].riderVisible = false;
+        placedRef[au.placedIndex].riderExposed = false;
+    }
+    au.vehicle = -1;
+    au.vehicleSeat = 0;
+    checkpointf("SEATDEATH AI %u released vehicle %d (%d seat slot(s) cleared)", (unsigned)aiUnitIndex, vi, cleared);
+}
 void HandleAIUnitDeath(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRef)
 {
     AIUnitState& au = g_aiUnits[aiUnitIndex];
     if (au.placedIndex >= placedRef.size()) return;
     PlacedInstance& pi = placedRef[au.placedIndex];
     if (pi.team < 0) return;
+    if (!SeatDeathOldToken()) ReleaseAISeatOnDeath(aiUnitIndex, placedRef);
     pi.corpse = true;
     DropItemOnDeath(pi.unitClass, pi.position, pi.rotation, (uint32_t)aiUnitIndex * 7919u + au.lifeGen);
 
     checkpointf("MILESTONE 71 - AI unit died (team=%d droideka=%d) - firing real OnCharacterDeath", pi.team, (int)pi.isDroideka);
-
     checkpointf("SPACEVEH death: team %d \"%s\" at (%.1f,%.1f,%.1f) cause \"%s\" killer ai %d player %d",
                 pi.team, pi.unitClass.c_str(), pi.position.m_X, pi.position.m_Y, pi.position.m_Z,
                 g_damageSource ? g_damageSource : "unattributed", g_damageByAi, (int)g_damageByPlayer);
+    if (pi.inVehicle || au.vehicle >= 0)
+        checkpointf("SEATDEATH AI %u \"%s\" team %d dies while SEATED: placed.inVehicle %d au.vehicle %d seat %d | vehicle alive %d pilot %d gunner0 %d%s",
+                    (unsigned)aiUnitIndex, pi.unitClass.c_str(), pi.team, (int)pi.inVehicle, au.vehicle, au.vehicleSeat,
+                    (au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size()) ? (int)g_vehicles[(size_t)au.vehicle].alive : -1,
+                    (au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size()) ? g_vehicles[(size_t)au.vehicle].pilot : -9,
+                    (au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size()) ? g_vehicles[(size_t)au.vehicle].gunner[0] : -9,
+                    (au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size()) ? "" : " (STALE VEHICLE INDEX)");
     if (g_spawnDistDbg) checkpointf("SPAWNDEATH t=%.2f ai %u team=%d", g_aiClock, (unsigned)aiUnitIndex, pi.team);
     g_deathTally[std::string(pi.team == 1 ? "rep:" : "cis:") + (g_damageSource ? g_damageSource : "infantry/other")]++;
+    ++g_teamLodDeaths;
     {
         const bool byPlayer = g_damageByPlayer || (g_damageSource != nullptr && strncmp(g_damageSource, "player", 6) == 0);
         const int killer = byPlayer ? -1 : g_damageByAi;
         int killerTeam = -1;
         if (killer == -1) killerTeam = g_playerTeamForScripts;
         else if (killer >= 0 && (size_t)killer < g_aiUnits.size()) killerTeam = g_aiUnits[(size_t)killer].homeTeam;
-
         if (killerTeam >= 0 && killerTeam != au.homeTeam && !IsHostile(killerTeam, au.homeTeam))
         {
             bool aimed = false;
@@ -660,7 +677,7 @@ void HandleAIUnitDeath(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRe
         }
         AwardKill(killer, killerTeam, (int)aiUnitIndex, au.homeTeam, false);
         CampFireObjectKill(pi.unitClass, pi.instName, au.homeTeam, killer == -1 ? 0 : (killer >= 0 ? killer + 1 : -1), g_damageSource);
-
+        FireObjectKillName(pi.instName, killer == -1 ? 0 : (killer >= 0 ? killer + 1 : -1));
         void* killerHandle = nullptr;
         if (killer == -1) killerHandle = g_playerSoldierForScripts;
         else if (killer >= 0 && (size_t)killer < g_aiUnits.size()) killerHandle = AIUnitHandle(killer);
@@ -697,10 +714,8 @@ void HandleAIUnitDeath(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRe
         ++s_cpDeaths[pi.team][(size_t)au.cachedTargetCpIndex];
         s_cpDeathDistSum[pi.team][(size_t)au.cachedTargetCpIndex] += sqrtf(ddx * ddx + ddz * ddz);
     }
-
     if (au.flyer && au.airborne)
     { au.thrown = true; au.thrownPhase = 1; au.thrownTimer = 0.0f; au.pushVelY = -0.5f; au.airborne = false; }
-
     au.heroFlee = false; au.heroFleeT = 0.0f;
     if (!au.thrown && !au.jumpLeg && !HeroDeathOldToken())
     {
@@ -714,7 +729,6 @@ void HandleAIUnitDeath(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRe
     au.life = AI_LIFE_DYING;
     RespawnNoteAiDeath(aiUnitIndex);
     au.localPathValid = false; au.localPath.clear(); au.localPlanPending = false;
-
     au.droidekaLocoState = 0;
     au.droidekaLocoTimer = 0.0f;
     au.dekaStep = 0; au.dekaTurnTimer = 0.0f; au.dekaTurnDir = 0; au.dekaYawValid = false;
@@ -747,14 +761,11 @@ void HandleAIUnitDeath(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRe
         if (g_soldierAnimBank0->GetAnimationMetadata(ANIM_DEATH_FORWARD, frames, bones) && frames > 0)
             deathClipSec = (float)frames / 30.0f;
     }
-
     (void)deathClipSec;
     au.deathAnimTimer = REAL_SPAWN_DELAY_BASE
         + REAL_SPAWN_DELAY_STAGGER * (float)(aiUnitIndex % 8u);
-    if (IsCapturingTeam(au.homeTeam)) { au.deathAnimTimer = 4.0f; au.spawnCycleSet = false; }
-
+    if (IsCapturingTeam(au.homeTeam)) { au.deathAnimTimer = 4.0f; au.spawnCycleSet = false; au.spawnRefuseMask = 0; }
     {
-
         bool anotherAlreadyDying = false;
         for (size_t oi = 0; oi < g_aiUnits.size(); ++oi)
         {
@@ -795,7 +806,6 @@ static std::vector<DoorState> g_doors;
 static void RigidMatrix(const BoneWorldTransform& w, float m[16]) { QuatToMatrix(w.rotation, m); m[12] = w.position.m_X; m[13] = w.position.m_Y; m[14] = w.position.m_Z; }
 static void RigidInverse(const float m[16], float o[16])
 {
-
     for (int c = 0; c < 3; ++c) for (int r = 0; r < 3; ++r) o[c * 4 + r] = m[r * 4 + c];
     o[3] = o[7] = o[11] = 0.0f; o[15] = 1.0f;
     for (int r = 0; r < 3; ++r) o[12 + r] = -(o[0 * 4 + r] * m[12] + o[1 * 4 + r] * m[13] + o[2 * 4 + r] * m[14]);
@@ -856,7 +866,6 @@ static void RegisterDoor(Level* lvl, const std::string& cls, size_t placedIdx, s
     checkpointf("M526 door \"%s\" (%s): clip %u frame(s), %u bone(s), trigger %s r %.1f", pi.instName.c_str(), cls.c_str(), d.frames, d.nBones, hpName, radius);
     g_doors.push_back(d);
 }
-
 static void DoorSegmentMatrix(const PlacedInstance& pi, size_t seg, float inOut[16])
 {
     if (pi.doorIndex < 0 || (size_t)pi.doorIndex >= g_doors.size()) return;
@@ -866,7 +875,6 @@ static void DoorSegmentMatrix(const PlacedInstance& pi, size_t seg, float inOut[
     Mat4MultiplySm(inOut, &d.delta[((size_t)d.frame * d.nBones + (size_t)d.segBone[seg]) * 16], out);
     memcpy(inOut, out, sizeof(out));
 }
-
 static bool DoorIsLocked(const DoorState& d, const PlacedInstance& pi)
 {
     bool locked = d.classLocked;
@@ -898,7 +906,6 @@ static void UpdateDoors(float dt, std::vector<PlacedInstance>& placed, std::vect
             if (au.life != AI_LIFE_ALIVE || au.placedIndex >= placed.size()) continue;
             if (inR(placed[au.placedIndex].position)) occupied = true;
         }
-
         if (occupied && DoorIsLocked(d, pi))
         {
             if (!d.lockedWarned) { d.lockedWarned = true; checkpointf("DOORLOCK: door \"%s\" is LOCKED and stays shut (someone in the trigger)", pi.instName.c_str()); }
@@ -925,12 +932,10 @@ struct MatchWorldSnapshot
     std::map<int, std::vector<AIGoalEntry>> aiGoalsByTeam;
     struct DoorPart { size_t placed; float t; int frame; bool lockedWarned; };
     std::vector<DoorPart> doors;
-
     struct TimerPart { std::string name; float value; float rate; bool running; bool inUse; };
     std::vector<TimerPart> timers;
 };
 static MatchWorldSnapshot g_matchWorld;
-
 static void SaveMatchWorldSnapshot(const std::vector<PlacedInstance>& placedRef)
 {
     g_matchWorld.placed = placedRef;
@@ -961,7 +966,6 @@ static void ResetLuaObjectiveForRestart()
             lua_gettable(L, -2);
             const bool complete = lua_toboolean(L, -1) != 0;
             lua_pop(L, 1);
-
             lua_pushstring(L, "spaceVOTimer");
             lua_gettable(L, -2);
             const bool hadVoTimer = !lua_isnil(L, -1);
@@ -980,7 +984,6 @@ static void ResetLuaObjectiveForRestart()
         }
         lua_pop(L, 1);
     }
-
     unsigned droppedTimers = 0;
     while (g_timers.size() > g_timersAtSnapshot)
     {
@@ -1005,7 +1008,6 @@ static void RestoreMatchWorldSnapshot(std::vector<PlacedInstance>& placedRef)
     g_aiUnits = g_matchWorld.aiUnits;
     g_vehicles = g_matchWorld.vehicles;
     g_vehicleSpawns = g_matchWorld.vehicleSpawns;
-
     for (size_t i = 0; i < g_doors.size() && i < g_matchWorld.doors.size(); ++i)
     {
         DoorState& d = g_doors[i];
@@ -1013,7 +1015,6 @@ static void RestoreMatchWorldSnapshot(std::vector<PlacedInstance>& placedRef)
         d.t = s.t; d.frame = s.frame; d.lockedWarned = s.lockedWarned;
         g_rscWorld.SetObjectCollision((int32_t)d.placed, d.t < 0.5f);
     }
-
     for (size_t i = 0; i < g_timers.size(); ++i)
     {
         TimerState& t = g_timers[i];
@@ -1029,23 +1030,35 @@ int TeamAliveForSpawnGate(int team)
     if (g_playerTeamForScripts == team && g_playerAliveForAI) ++n;
     return n;
 }
-
 int TeamTicketsLeft(int team)
 {
     return ((size_t)team < g_teams.size()) ? g_teams[team].reinforcementCount : -1;
 }
-
+bool g_reserveOldDbg = false;
+static void ReserveLogRefusal(AIUnitState& au, int iReason)
+{
+    if (au.homeTeam < 1 || au.homeTeam > 7) return;
+    const unsigned short bit = (unsigned short)(1u << iReason);
+    if (au.spawnRefuseMask & bit) return;
+    au.spawnRefuseMask |= bit;
+    const size_t ui = (size_t)(&au - g_aiUnits.data());
+    SpawnClock& c = g_spawnClock[au.homeTeam];
+    const int tickets = TeamTicketsLeft(au.homeTeam);
+    checkpointf("RESERVE u%u team %d: spawn refused - %s (wave %d, needs %d, slot %.2f s | alive %d cap %d | tickets %d)",
+                (unsigned)ui, au.homeTeam,
+                iReason == 1 ? "no reinforcements left" : iReason == 2 ? "waiting for its wave/slot" : "team at the alive cap",
+                c.cycleIndex, au.spawnCycle, c.slotTimer, TeamAliveForSpawnGate(au.homeTeam), g_aiAliveCap, tickets);
+}
 static bool RetailSpawnGate(AIUnitState& au)
 {
     if (au.homeTeam < 1 || au.homeTeam > 7) return true;
     SpawnClock& c = g_spawnClock[au.homeTeam];
     if (!au.spawnCycleSet) { au.spawnCycle = c.cycleIndex + 1; au.spawnCycleSet = true; }
-
     const int tickets = TeamTicketsLeft(au.homeTeam);
-    if (tickets >= 0 && tickets <= TeamAliveForSpawnGate(au.homeTeam)) { ++g_ticketWaits[au.homeTeam]; ++g_spawnRefuse[au.homeTeam][1]; return false; }
-    if (c.cycleIndex < au.spawnCycle || c.slotTimer > 0.0f) { ++g_spawnRefuse[au.homeTeam][2]; return false; }
+    if (tickets >= 0 && tickets <= TeamAliveForSpawnGate(au.homeTeam)) { ++g_ticketWaits[au.homeTeam]; ++g_spawnRefuse[au.homeTeam][1]; ReserveLogRefusal(au, 1); return false; }
+    if (c.cycleIndex < au.spawnCycle || c.slotTimer > 0.0f) { ++g_spawnRefuse[au.homeTeam][2]; ReserveLogRefusal(au, 2); return false; }
     c.slotTimer = c.slotDelay;
-    if (!g_uberMode && g_aiAliveNow[au.homeTeam] >= g_aiAliveCap) { au.deathAnimTimer = 5.0f; ++g_capWaits; ++g_spawnRefuse[au.homeTeam][3]; return false; }
+    if (!g_uberMode && g_aiAliveNow[au.homeTeam] >= g_aiAliveCap) { au.deathAnimTimer = 5.0f; ++g_capWaits; ++g_spawnRefuse[au.homeTeam][3]; ReserveLogRefusal(au, 3); return false; }
     ++g_aiAliveNow[au.homeTeam]; ++g_waveSpawns; ++g_spawnRefuse[au.homeTeam][0];
     return true;
 }
@@ -1056,14 +1069,23 @@ struct VehicleClassDef; static bool VehicleSpawnPostUsable(const VehicleState& v
 static Vector3 VehiclePostSpawnPoint(const VehicleState& v, const VehicleClassDef& d, const std::vector<PlacedInstance>& placedRef, uint32_t slot, float& yaw);
 static const CommandPostState* RetailSpawnPost(int team)
 {
-    auto eligible = [&](const CommandPostState& cp, bool needPath) { return cp.team == team && (!needPath || !cp.spawnPath.empty()); };
-    bool needPath = !g_spawnPathOld;
+    if (g_spawnPathOld)
+    {
+        auto eligible = [&](const CommandPostState& cp, bool needPath) { return cp.team == team && (!needPath || !cp.spawnPath.empty()); };
+        bool needPath = true;
+        int n = 0;
+        for (const CommandPostState& cp : g_commandPosts) if (eligible(cp, needPath)) ++n;
+        if (n == 0) { needPath = false; for (const CommandPostState& cp : g_commandPosts) if (eligible(cp, false)) ++n; }
+        if (n == 0) return nullptr;
+        int k = rand() % n;
+        for (const CommandPostState& cp : g_commandPosts) if (eligible(cp, needPath) && k-- == 0) return &cp;
+        return nullptr;
+    }
     int n = 0;
-    for (const CommandPostState& cp : g_commandPosts) if (eligible(cp, needPath)) ++n;
-    if (n == 0 && needPath) { needPath = false; for (const CommandPostState& cp : g_commandPosts) if (eligible(cp, false)) ++n; }
+    for (const CommandPostState& cp : g_commandPosts) if (cp.team == team && !cp.spawnPath.empty()) ++n;
     if (n == 0) return nullptr;
     int k = rand() % n;
-    for (const CommandPostState& cp : g_commandPosts) if (eligible(cp, needPath) && k-- == 0) return &cp;
+    for (const CommandPostState& cp : g_commandPosts) if (cp.team == team && !cp.spawnPath.empty() && k-- == 0) return &cp;
     return nullptr;
 }
 
@@ -1075,7 +1097,6 @@ static bool ClassPickBeforeRespawn(size_t ai, std::vector<PlacedInstance>& place
     if (g_classPickOld || au.placedIndex >= placedRef.size()) return true;
     const bool classless = g_classlessPlaced.count(au.placedIndex) != 0;
     if (au.lifeGen == 0 && !classless) return true;
-
     static int s_repick = -1;
     if (s_repick < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_repick = strstr(ab, "classrepick") ? 1 : 0; }
     if (!classless && !s_repick) return true;
@@ -1116,11 +1137,18 @@ static bool ClassPickBeforeRespawn(size_t ai, std::vector<PlacedInstance>& place
     return true;
 }
 
-static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRef)
+static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& placedRef, bool scriptedSpawn = false)
 {
     if (!ClassPickBeforeRespawn(aiUnitIndex, placedRef)) return;
     if (g_aiUnits[aiUnitIndex].placedIndex < placedRef.size()) placedRef[g_aiUnits[aiUnitIndex].placedIndex].corpse = false;
     if (g_aiUnits[aiUnitIndex].placedIndex < placedRef.size()) placedRef[g_aiUnits[aiUnitIndex].placedIndex].keepFrac = 1.0f;
+    {
+        const PlacedInstance& rp = placedRef[g_aiUnits[aiUnitIndex].placedIndex];
+        if (rp.inVehicle || g_aiUnits[aiUnitIndex].vehicle >= 0)
+            checkpointf("GHOSTRESPAWN u%u \"%s\": respawning while still inVehicle %d vehicle %d seat %d",
+                        (unsigned)aiUnitIndex, rp.unitClass.c_str(), (int)rp.inVehicle, g_aiUnits[aiUnitIndex].vehicle, g_aiUnits[aiUnitIndex].vehicleSeat);
+        if (!SeatDeathOldToken() && (rp.inVehicle || g_aiUnits[aiUnitIndex].vehicle >= 0)) ReleaseAISeatOnDeath(aiUnitIndex, placedRef);
+    }
     g_aiUnits[aiUnitIndex].heroFlee = false; g_aiUnits[aiUnitIndex].heroFleeT = 0.0f;
     AIUnitState& au = g_aiUnits[aiUnitIndex];
     ++au.lifeGen;
@@ -1133,8 +1161,7 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
     au.meleeState = -1; au.meleeFireQueued = false; au.meleeBladeValid = false;
     if (au.placedIndex >= placedRef.size()) return;
     PlacedInstance& pi = placedRef[au.placedIndex];
-
-    if (!IsCapturingTeam(au.homeTeam) && RetailSpawnPost(au.homeTeam) == nullptr)
+    if (!scriptedSpawn && !IsCapturingTeam(au.homeTeam) && RetailSpawnPost(au.homeTeam) == nullptr)
     {
         long long budget = 0;
         for (const CommandPostState& c : g_commandPosts)
@@ -1162,7 +1189,6 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
         const uint32_t allySlot = (uint32_t)aiUnitIndex + g_spawnSlotCounter;
         const bool allyNode = RealSpawnPathNode(g_commandPosts[(size_t)best].allyPath, allySlot, np, &yaw);
         ++g_spawnSlotCounter;
-
         checkpointf("M476 local respawn u%u \"%s\": budget %lld alive %d best \"%s\" AllyPath \"%s\" node %u pos=(%.1f,%.1f,%.1f) yaw=%.2f%s",
             (unsigned)aiUnitIndex, pi.unitClass.c_str(), budget, aliveLocals,
             g_commandPosts[(size_t)best].name.c_str(), g_commandPosts[(size_t)best].allyPath.c_str(), allySlot,
@@ -1171,12 +1197,10 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
         pi.rotation = ModelQuatFromFacingYaw(yaw);
         au.airborne = false; au.flyClock = 0.0f; au.flyGoalTimer = 0.0f;
     }
-    const CommandPostState* spawnCp = RetailSpawnPost(au.homeTeam);
-    if (spawnCp == nullptr && IsCapturingTeam(au.homeTeam)) spawnCp = ChooseNearestFriendlyCP(au.homeTeam, pi.position);
-    au.waveSpawn = false;
-
+    const CommandPostState* spawnCp = scriptedSpawn ? nullptr : RetailSpawnPost(au.homeTeam);
+    if (!scriptedSpawn && spawnCp == nullptr && IsCapturingTeam(au.homeTeam) && g_spawnPathOld) spawnCp = ChooseNearestFriendlyCP(au.homeTeam, pi.position);
     int carrierVi = -1;
-    if (!g_carrierSpawnOld && spawnCp != nullptr && IsCapturingTeam(au.homeTeam))
+    if (!g_carrierSpawnOld && IsCapturingTeam(au.homeTeam))
     {
         int posts = 0;
         for (const CommandPostState& cp : g_commandPosts) if (cp.team == au.homeTeam && !cp.spawnPath.empty()) ++posts;
@@ -1188,12 +1212,25 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
             auto cdit = g_vehicleClassDefs.find(cv.cls);
             if (cdit != g_vehicleClassDefs.end() && VehicleSpawnPostUsable(cv, cdit->second)) carriers.push_back((int)vi);
         }
-        if (!carriers.empty())
+        if (posts + (int)carriers.size() > 0)
         {
             const int k = rand() % (posts + (int)carriers.size());
             if (k >= posts) carrierVi = carriers[(size_t)(k - posts)];
         }
     }
+    if (!scriptedSpawn && spawnCp == nullptr && carrierVi < 0 && IsCapturingTeam(au.homeTeam) && !g_spawnPathOld)
+    {
+        if (au.homeTeam >= 0 && au.homeTeam < 8 && g_aiAliveNow[au.homeTeam] > 0) --g_aiAliveNow[au.homeTeam];
+        if (g_waveSpawns > 0) --g_waveSpawns;
+        au.life = AI_LIFE_RESPAWNING; au.waveSpawn = true; au.respawnTimer = 1.0f;
+        pi.team = -1; pi.position.m_Y = -10000.0f;
+        static std::set<size_t> s_noPostLogged;
+        if (s_noPostLogged.insert(aiUnitIndex).second)
+            checkpointf("SPAWNPATHGATE u%u team %d: no command post this team can spawn from (T1d CommandPost::CanTeamSpawnHere) - held out of the world",
+                        (unsigned)aiUnitIndex, au.homeTeam);
+        return;
+    }
+    au.waveSpawn = false;
     if (carrierVi >= 0)
     {
         const VehicleState& cv = g_vehicles[(size_t)carrierVi];
@@ -1205,7 +1242,6 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
     }
     else if (spawnCp != nullptr)
     {
-
         float spawnYaw = 0.0f;
         pi.position = ChooseRealSpawnPosition(*spawnCp, (uint32_t)aiUnitIndex + g_spawnSlotCounter++, &spawnYaw);
         pi.rotation = ModelQuatFromFacingYaw(spawnYaw);
@@ -1215,6 +1251,7 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
     au.health = au.maxHealth * GcSpawnHealthScale(au.homeTeam);
     au.poisonTimer = au.regenTimer = au.defenseBuffTimer = au.offenseBuffTimer = 0.0f;
     au.life = AI_LIFE_ALIVE;
+    au.spawnRefuseMask = 0;
     RespawnNoteAiAlive(aiUnitIndex);
     FireCharacterSpawnEvent(AIUnitHandle(aiUnitIndex));
     au.rwActive = false;
@@ -1244,3 +1281,4 @@ static void RespawnAIUnit(size_t aiUnitIndex, std::vector<PlacedInstance>& place
     checkpointf("MILESTONE 75 - AI unit respawned (team=%d) at real CommandPost \"%s\"",
         au.homeTeam, (spawnCp != nullptr) ? spawnCp->name.c_str() : "(none)");
 }
+

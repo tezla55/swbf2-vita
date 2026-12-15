@@ -1,4 +1,3 @@
-
 #pragma once
 struct CampPathPoint { uint32_t magic; Vector3 pos; float yaw; };
 static const uint32_t CAMP_PATHPOINT_MAGIC = 0x50544850u;
@@ -22,6 +21,8 @@ static int Lua_GetPathPoint(lua_State* L)
         lua_pushnil(L); return 1;
     }
     const SpawnPathNode& n = it->second[(size_t)std::max(0, std::min(idx, (int)it->second.size() - 1))];
+    checkpointf("CAMPSPAWN GetPathPoint(\"%s\", %d): %u node(s), using (%.1f,%.1f,%.1f)",
+                name.c_str(), idx, (unsigned)it->second.size(), n.position.m_X, n.position.m_Y, n.position.m_Z);
     CampPathPoint* p = (CampPathPoint*)lua_newuserdata(L, sizeof(CampPathPoint));
     p->magic = CAMP_PATHPOINT_MAGIC; p->pos = n.position; p->yaw = n.yaw;
     return 1;
@@ -46,7 +47,7 @@ static int Lua_SpawnCharacter(lua_State* L)
     std::vector<PlacedInstance>& placed = const_cast<std::vector<PlacedInstance>&>(*g_placedForScripts);
     AIUnitState& au = g_aiUnits[ai];
     if (au.placedIndex >= placed.size()) return 0;
-    if (au.life != AI_LIFE_ALIVE) RespawnAIUnit(ai, placed);
+    if (au.life != AI_LIFE_ALIVE) RespawnAIUnit(ai, placed,  true);
     PlacedInstance& pi = placed[au.placedIndex];
     pi.position = pos; pi.rotation = ModelQuatFromFacingYaw(yaw);
     au.localPathValid = false; au.rwActive = false;
@@ -56,7 +57,6 @@ static int Lua_SpawnCharacter(lua_State* L)
 
 static std::unordered_map<std::string, float> g_campClassMaxHealth;
 static std::unordered_map<std::string, float> g_campClassLifeSpan;
-
 static void CampSetAIUnitClass(size_t ai, const std::string& clsIn, std::vector<PlacedInstance>& placed)
 {
     if (ai >= g_aiUnits.size()) return;
@@ -81,14 +81,11 @@ static void CampSetAIUnitClass(size_t ai, const std::string& clsIn, std::vector<
     if (lit != g_unitClassLoadout.end())
         for (int wIdx : lit->second.slotWeapon)
             if (wIdx >= 0 && (size_t)wIdx < g_weaponTable.size() && g_weaponTable[(size_t)wIdx].isShieldWeapon) { pi.shieldWeaponIdx = wIdx; break; }
-
     const float classHp = (lit != g_unitClassLoadout.end() && lit->second.classMaxHealth > 0.0f) ? lit->second.classMaxHealth : g_soldierMaxHealth;
     au.maxHealth = pi.isDroideka ? REAL_DROIDEKA_MAX_HEALTH : classHp;
     { auto ov = g_campClassMaxHealth.find(cls); if (ov != g_campClassMaxHealth.end()) au.maxHealth = ov->second; }
-
     checkpointf("CAMPCLASS unit %u is now \"%s\" (body %u, weapon %d, %.0f hp)", (unsigned)ai, cls.c_str(), (unsigned)pi.modelIndex, pi.weaponIndex, au.maxHealth);
 }
-
 static int Lua_SelectCharacterClass(lua_State* L)
 {
     const int idx = lua_isnumber(L, 1) ? (int)lua_tonumber(L, 1) : -1;
@@ -111,7 +108,6 @@ static int Lua_SelectCharacterClass(lua_State* L)
     CampSetAIUnitClass((size_t)(idx - 1), cls, placed);
     return 0;
 }
-
 static int Lua_BatchChangeTeams(lua_State* L)
 {
     const int from = lua_isnumber(L, 1) ? (int)lua_tonumber(L, 1) : -1;
@@ -131,7 +127,6 @@ static int Lua_BatchChangeTeams(lua_State* L)
     checkpointf("CAMPCLASS BatchChangeTeams(%d -> %d, %d): %d member(s) moved", from, to, want, moved);
     return 0;
 }
-
 static bool g_campTeamIgnoreVehicles[16] = {};
 static int Lua_ForceAIOutOfVehicles(lua_State* L)
 {
@@ -165,7 +160,6 @@ static int Lua_ForceAIOutOfVehicles(lua_State* L)
     checkpointf("CAMPCLASS ForceAIOutOfVehicles(%d, %d): %d unit(s) got out", team, (int)on, out);
     return 0;
 }
-
 static int Lua_SetClassProperty(lua_State* L)
 {
     if (!lua_isstring(L, 1) || !lua_isstring(L, 2)) return 0;
@@ -192,7 +186,6 @@ static int Lua_SetClassProperty(lua_State* L)
                 used ? "" : " - not a value the port reads (kept as the class's)");
     return 0;
 }
-
 static void CampApplyClassOverrides()
 {
     for (const auto& kv : g_campClassMaxHealth)

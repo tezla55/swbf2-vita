@@ -1,7 +1,5 @@
-
 struct ExpSoundLayer { const char* prop; float delay, minDist, maxDist, rollOff, gain; int first, count; };
 #include "vo_gen_types.h"
-
 static const struct { const char* name; float weight; } kExpSamples[] = {
     { "disintegrate", 1.000f },
     { "wpn_snowSpder_towCable_att", 1.000f },

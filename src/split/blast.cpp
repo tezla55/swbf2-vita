@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "blast.h"
 
@@ -37,11 +36,9 @@ static float Ps2TerrainRayRec(const TerrainData& td, const Vector3& start, const
     const bool endOk = GetTerrainHeightAt(td, end.m_X, end.m_Z, gh, gn, hint);
     const bool endUnder = endOk && (end.m_Y <= gh);
     if (endUnder && flag) return Ps2TerrainBisect(td, start, end, hint);
-
     flag = !endUnder;
     return 1.0f;
 }
-
 static float Ps2TerrainRayF(const TerrainData& td, const Vector3& start, const Vector3& end, uint32_t& hint)
 {
     const float dx = end.m_X - start.m_X, dz = end.m_Z - start.m_Z;
@@ -58,7 +55,6 @@ static float Ps2TerrainRayF(const TerrainData& td, const Vector3& start, const V
     { float gh = 0.0f; Vector3 gn; if (GetTerrainHeightAt(td, start.m_X, start.m_Z, gh, gn, hint) && start.m_Y <= gh) flag = false; }
     return Ps2TerrainRayRec(td, start, end, flag, hint);
 }
-
 float Ps2TerrainImpactDist(const Vector3& prev, const Vector3& next, const Vector3& dir,
                                   float segLen, const TerrainData& td, uint32_t& hint)
 {
@@ -95,7 +91,6 @@ BlastEffect EvaluateBlastAt(const Vector3& centre, const WeaponStats& wpn,
 
     const float pushInner = rx.valid ? rx.pushRadiusInner : 0.0f;
     const float pushOuter = rx.valid ? rx.pushRadiusOuter : wpn.explPushRadius;
-
     const bool pushAllowed = !(rx.valid && rx.pushDeadOnly && !targetIsDead);
     if (wpn.explPush > 0.0f && pushOuter > 0.0f && d < pushOuter && pushAllowed)
     {
@@ -106,7 +101,6 @@ BlastEffect EvaluateBlastAt(const Vector3& centre, const WeaponStats& wpn,
             const float nl = sqrtf(nx * nx + ny * ny + nz * nz);
             if (nl > 0.001f) { nx /= nl; ny /= nl; nz /= nl; }
             else             { nx = 0.0f; ny = 1.0f; nz = 0.0f; }
-
             out.push = Vector3(nx * wpn.explPush * pt,
                                (ny * 0.5f + 0.4f) * wpn.explPush * pt,
                                nz * wpn.explPush * pt);
@@ -115,3 +109,4 @@ BlastEffect EvaluateBlastAt(const Vector3& centre, const WeaponStats& wpn,
     }
     return out;
 }
+

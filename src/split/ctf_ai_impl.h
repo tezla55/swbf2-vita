@@ -12,7 +12,6 @@ static std::vector<CtfAiGoalInfo> g_ctfAiGoals;
 static int g_ctfAiBuiltVersion = -1;
 static bool g_ctfAiOld = false;
 static bool g_ctfEscortOld = true;
-
 static bool g_ctfVehOld = false;
 static bool g_ctfCarryOld = false;
 static bool g_ctfCombat8Old = false;
@@ -136,38 +135,46 @@ static float CtfAiUpdateRate(int state)
 
 static void CtfAiCensus(float deltaSec)
 {
-
     for (const AIUnitState& u : g_aiUnits)
         if (u.life == AI_LIFE_ALIVE && u.ctfState == 8 && u.homeTeam >= 1 && u.homeTeam <= 2) g_ctfCombat8Sec[u.homeTeam] += deltaSec;
     static float s_next = 5.0f;
     static float s_t = 0.0f;
     s_t += deltaSec;
     {
-
         static float s_next1 = 1.0f;
         if (s_t >= s_next1)
         {
             s_next1 = s_t + 1.0f;
-            char b[320]; size_t w = 0;
+            char b[512]; size_t w = 0;
             for (const CtfFlagState& f : g_ctfFlags)
             {
                 Vector3 p = f.freePos; float mhp = 0.0f; int ct = 0; bool al = false, iv = false;
                 int unit = -1, st = 0, veh = -1;
+                int goal = -1; float godist = -1.0f; float oy = p.m_Y;
                 if (f.carrier != nullptr)
                 {
-                    CtfCharState(f.carrier, p, ct, al, iv);
+                    CtfCharState(f.carrier, p, ct, al, iv); oy = p.m_Y;
                     size_t idx = 0;
                     if (IsAIUnitHandle(f.carrier, idx) && idx < g_aiUnits.size())
-                    { mhp = g_aiUnits[idx].maxHealth; unit = (int)idx; st = g_aiUnits[idx].ctfState; veh = g_aiUnits[idx].vehicle; }
+                    {
+                        mhp = g_aiUnits[idx].maxHealth; unit = (int)idx; st = g_aiUnits[idx].ctfState; veh = g_aiUnits[idx].vehicle;
+                        const CtfAiGoalInfo* gu = CtfAiGoalByHandle(g_aiUnits[idx].ctfGoalHandle);
+                        if (gu != nullptr && gu->capRegionIdx >= 0)
+                        {
+                            goal = gu->capRegionIdx;
+                            const Vector3& gp = g_scriptRegions[(size_t)goal].pos;
+                            godist = sqrtf((gp.m_X - p.m_X) * (gp.m_X - p.m_X) + (gp.m_Z - p.m_Z) * (gp.m_Z - p.m_Z));
+                        }
+                    }
                     else if (g_playerSoldierState != nullptr) mhp = -1.0f;
                 }
-
-                w += (size_t)snprintf(b + w, sizeof(b) - w, " %s %d %.1f %.1f %.0f u%d/s%d/v%d", f.name.c_str(), f.carrier != nullptr ? 1 : 0, p.m_X, p.m_Z, mhp, unit, st, veh);
+                w += (size_t)snprintf(b + w, sizeof(b) - w, " %s %d %.1f %.1f %.0f u%d/s%d/v%d t%d y%.1f g%d d%.1f",
+                                      f.name.c_str(), f.carrier != nullptr ? 1 : 0, p.m_X, p.m_Z, mhp, unit, st, veh,
+                                      ct, oy, goal, godist);
                 if (w >= sizeof(b) - 48) break;
             }
             int a1 = 0, a2 = 0;
             for (const AIUnitState& u : g_aiUnits) if (u.life == AI_LIFE_ALIVE) { if (u.homeTeam == 1) ++a1; else if (u.homeTeam == 2) ++a2; }
-
             for (size_t di = 0; di < g_aiUnits.size(); ++di)
             {
                 const AIUnitState& d = g_aiUnits[di];
@@ -209,7 +216,6 @@ static void CtfAiCensus(float deltaSec)
     for (const CtfFlagState& f : g_ctfFlags)
     {
         const char* who = f.carrier == nullptr ? "none" : (f.carrier == g_playerSoldierForScripts ? "player" : "ai");
-
         float nearest = 1.0e9f; float nearestY = 0.0f;
         for (const AIUnitState& u : g_aiUnits)
         {
@@ -254,6 +260,38 @@ static void CtfAiCensus(float deltaSec)
     }
     checkpointf("CTFAICENSUS t=%.1f t1 off/def %d/%d t2 off/def %d/%d flags%s score %d/%d | CTFCOMBAT8 entries %d, state-8 seconds t1 %.1f t2 %.1f",
                 s_t, off1, def1, off2, def2, flags, s1, s2, g_ctfCombat8Entries, g_ctfCombat8Sec[1], g_ctfCombat8Sec[2]);
+    {
+        static int s_probe = -1; static float s_probeNext = 0.0f;
+        if (s_probe < 0)
+        {
+            char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); }
+            s_probe = strstr(ab, "ctfprobe") ? 1 : 0;
+        }
+        if (s_probe && s_t >= s_probeNext)
+        {
+            s_probeNext = s_t + (s_t < 120.0f ? 2.0f : 60.0f);
+            for (const AIUnitState& u : g_aiUnits)
+            {
+                if (u.life != AI_LIFE_ALIVE || u.placedIndex >= g_placedForScripts->size()) continue;
+                const PlacedInstance& pi = (*g_placedForScripts)[u.placedIndex];
+                const bool named = pi.unitClass.find("officer") != std::string::npos || pi.unitClass.find("sniper") != std::string::npos;
+                if (!named) continue;
+                float vd = 1.0e9f; std::string vcls = "-"; float vy = 0.0f;
+                for (const VehicleState& v : g_vehicles)
+                {
+                    if (v.placedIndex >= g_placedForScripts->size()) continue;
+                    const PlacedInstance& vp = (*g_placedForScripts)[v.placedIndex];
+                    const float dx = vp.position.m_X - pi.position.m_X, dz = vp.position.m_Z - pi.position.m_Z;
+                    const float d = sqrtf(dx * dx + dz * dz);
+                    if (d < vd) { vd = d; vcls = v.cls; vy = vp.position.m_Y; }
+                }
+                checkpointf("CTFPROBE t=%.1f %s team %d pos (%.1f %.1f %.1f) hp %.0f/%.0f pose %d | veh %d seat %d inVeh %d exposed %d | target %d | nearest vehicle %s at %.1f m (y %.1f)",
+                            s_t, pi.unitClass.c_str(), pi.team, pi.position.m_X, pi.position.m_Y, pi.position.m_Z, u.health, u.maxHealth,
+                            (int)u.currentPose, u.vehicle, u.vehicleSeat, (int)pi.inVehicle, (int)pi.riderExposed,
+                            (int)u.haveCachedTarget, vcls.c_str(), vd, vy);
+            }
+        }
+    }
 }
 
 static void AiAutoBalanceTick()
@@ -268,19 +306,16 @@ static void AiAutoBalanceTick()
         if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
         if (strstr(b, "autobalold") != nullptr) { AiAutoBalanceOld() = true; checkpointf("AUTOBAL autobalold: the auto-balance term is 0 (the old rule)"); }
     }
-
     if (++s_frames <= 15) return;
     s_frames = 1;
     const int t1cur = (g_teams.size() > 1) ? g_teams[1].reinforcementCount : -1;
     const int t2cur = (g_teams.size() > 2) ? g_teams[2].reinforcementCount : -1;
     const int mode = AiAutoBalanceMode((int)g_ctfGameplayType, g_spaceAssaultOn, t1cur, t2cur);
-
     const bool p1 = (g_playerTeam == 1), p2 = (g_playerTeam == 2);
     if (!(p1 ^ p2)) { AiAutoBalanceUpdate(3, 0, 0, 0, 0, 0); return; }
     const size_t pt = p1 ? 1u : 2u, et = p1 ? 2u : 1u;
     const int pScore = (g_teams.size() > pt) ? g_teams[pt].score : 0;
     const int eScore = (g_teams.size() > et) ? g_teams[et].score : 0;
-
     const int sentinel = 0x7fffffff;
     const int pCur = (g_teams.size() > pt && g_teams[pt].reinforcementCount >= 0) ? g_teams[pt].reinforcementCount : sentinel;
     const int eCur = (g_teams.size() > et && g_teams[et].reinforcementCount >= 0) ? g_teams[et].reinforcementCount : sentinel;
@@ -332,12 +367,10 @@ static int CtfAiDispatch(size_t unitIdx, AIUnitState& au, const PlacedInstance& 
     int next;
     if (!g.offense)
     {
-
         next = au.ctfDefendAtFlag ? 6 : 7;
     }
     else if (!haveCarrier)
     {
-
         next = f.allowAiPickup ? 2 : 6;
     }
     else if (f.carrier == me) next = 3;
@@ -349,7 +382,6 @@ static int CtfAiDispatch(size_t unitIdx, AIUnitState& au, const PlacedInstance& 
             const float dx = cpos.m_X - pi.position.m_X, dy = cpos.m_Y - pi.position.m_Y, dz = cpos.m_Z - pi.position.m_Z;
             next = 7;
             if (g_ctfEscortOld) { if (dx * dx + dy * dy + dz * dz < 2500.0f) next = 4; }
-
             else if (dx * dx + dy * dy + dz * dz < 2500.0f)
             {
                 int escorts = 0;
@@ -383,7 +415,6 @@ static bool CtfAiUnitGoal(size_t unitIdx, AIUnitState& au, const PlacedInstance&
     const CtfAiGoalInfo* g = CtfAiGoalByHandle(au.ctfGoalHandle);
     if (g == nullptr || g->team != pi.team || g->flagIdx < 0)
     {
-
         const int before = au.ctfGoalHandle;
         au.ctfGoalHandle = CtfAiAssignGoal(pi.team, unitIdx);
         au.ctfState = 1; au.ctfThinkSec = 0.0f;
@@ -428,7 +459,6 @@ static bool CtfAiUnitGoal(size_t unitIdx, AIUnitState& au, const PlacedInstance&
         int next = CtfAiDispatch(unitIdx, au, pi, *g);
         if (next == 1 && prev != 1)
         {
-
             au.ctfState = 1;
             next = CtfAiDispatch(unitIdx, au, pi, *g);
         }
@@ -455,7 +485,6 @@ static bool CtfAiUnitGoal(size_t unitIdx, AIUnitState& au, const PlacedInstance&
     switch (au.ctfState)
     {
     case 2:
-
     {
         dest = f.freePos;
         const float reach = f.boundRadius + PLAYER_COLLISION_RADIUS;
@@ -469,7 +498,6 @@ static bool CtfAiUnitGoal(size_t unitIdx, AIUnitState& au, const PlacedInstance&
         else dest = f.startPos;
         break;
     case 4:
-
     case 5:
         if (!haveCarrier) { dest = f.freePos; break; }
         dest = cpos;
@@ -485,14 +513,12 @@ static bool CtfAiUnitGoal(size_t unitIdx, AIUnitState& au, const PlacedInstance&
         break;
     }
     case 8:
-
         dest = pi.position;
         stopRadius = 1.0f;
         break;
     default:
         return false;
     }
-
     if (!g->offense && atHome && !haveCarrier) dest = pi.position;
     return true;
 }

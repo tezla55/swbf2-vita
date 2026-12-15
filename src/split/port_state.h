@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <psp2/kernel/threadmgr.h>
@@ -20,7 +19,6 @@
 #include <psp2/gxm.h>
 #endif
 #include <cmath>
-
 #ifdef SWBF2_HEADLESS
 extern "C" uint64_t swbf2_headless_real_us(void);
 static inline uint64_t PerfRealUs() { return swbf2_headless_real_us(); }
@@ -114,7 +112,6 @@ inline constexpr const char* GAME_DATA_ROOT = "ux0:data/swbf2/GameData/data/_lvl
 inline const std::string GEO_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/geo.lvl";
 extern std::set<std::string> g_localSideLvls;
 inline const std::string REPSHELL_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/repshell.lvl";
-
 inline const std::string INGAME_LVL_PATH = std::string(GAME_DATA_ROOT) + "ingame.lvl";
 inline const std::string CORE_LVL_PATH = std::string(GAME_DATA_ROOT) + "core.lvl";
 inline const std::string MISSION_LVL_PATH = std::string(GAME_DATA_ROOT) + "mission.lvl";
@@ -123,7 +120,6 @@ inline const std::string CIS_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/cis.
 inline const std::string REP_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/rep.lvl";
 
 inline const std::string TUR_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/tur.lvl";
-
 inline const std::string JED_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/jed.lvl";
 inline const std::string ALL_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/all.lvl";
 inline const std::string IMP_LVL_PATH = std::string(GAME_DATA_ROOT) + "side/imp.lvl";
@@ -155,16 +151,15 @@ void checkpointf(const char* fmt, ...);
 extern std::vector<std::string> g_pendingCheckpoints;
 
 inline constexpr bool kDiagVerbose = false;
-
 extern bool g_heroAiDiag;
 extern bool g_meleePrevOld;
+extern bool g_poseDump;
+extern bool g_vehPoseOldDbg;
 extern bool g_staminaOldDbg;
 extern bool g_sprintFireOldDbg;
-
 extern bool g_bargeDiag;
 extern bool g_animProbe;
 extern bool g_holdHeroMove;
-
 extern bool g_walkStrideCapDbg;
 
 extern uint64_t g_loadStartTime;
@@ -202,7 +197,6 @@ Vector4 QuatMultiply(const Vector4& a, const Vector4& b);
 inline constexpr float SEGMENT_GRID_CELL = 4.0f;
 extern bool g_flyBubbleOld;
 extern bool g_boardLiveOldDbg;
-
 bool PointInRegion(const Vector3& regionPos, const Vector4& regionRot, const Vector3& regionSize,
     const std::string& regionType, const Vector3& worldPoint);
 Vector3 QuatRotateVector(const Vector4& q, const Vector3& v);
@@ -223,16 +217,13 @@ Vector4 VehicleYawQuat(float yaw);
 void ResolveSoldierCollision(Vector3& pos, float feetY, float headY,
     const std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placed,
     const char* debugTag, size_t selfIndex, float radius, float stepReach);
-
 bool GetTerrainHeightAt(const TerrainData& td, float x, float z, float& outY, Vector3& outNormal, uint32_t& hintTriangle);
 bool GetCombinedGroundHeightAt(const TerrainData& terrainData, const std::vector<ModelData>& uniqueModels,
     const std::vector<PlacedInstance>& placed, float x, float currentY, float z,
     uint32_t& terrainHint, float& outY, Vector3& outNormal, size_t selfIndex = SIZE_MAX,
     bool recordDiag = false, bool aiWalker = false, bool* outRefusedStep = nullptr);
-
 Vector3 GetForward(float yaw, float pitch);
 Vector3 GetRight(float yaw);
-
 extern float g_camRoll, g_camRollAt;
 float CamRollNow();
 
@@ -247,10 +238,8 @@ extern std::vector<int8_t> g_ivDir;
 extern bool g_infVehDbg;
 extern bool g_infVehOldDbg;
 extern uint32_t g_ivContactFrames, g_ivOverlapFrames, g_ivPushFrames, g_ivContactUnits, g_ivPushUnits, g_ivSteerFrames;
-
 extern std::vector<float> g_ivHull;
 extern uint32_t g_ivInsideFrames, g_ivTouchFrames;
-
 extern std::vector<uint16_t> g_ivPushRun;
 extern std::vector<uint8_t> g_ivPushGap;
 extern std::vector<uint8_t> g_ivPushTold;
@@ -270,6 +259,7 @@ extern bool g_fsVehOnly;
 
 void ApplyDamageToAIUnit(size_t aiUnitIndex, float damage, std::vector<PlacedInstance>& placedRef);
 void ApplyDamageToVehicle(size_t vi, float damage, std::vector<PlacedInstance>& placedRef, const char* source);
+void FireObjectKillNameExternal(const std::string& name, int killerChar = -1);
 extern bool g_beamCreditOld;
 extern std::map<std::string, unsigned> g_flyHitsBySrc;
 extern std::map<std::string, float> g_playerDmgBySrc; extern std::map<int, float> g_playerDmgByShooter;
@@ -297,7 +287,6 @@ extern SpawnClock g_spawnClock[8];
 extern uint32_t g_spawnRefuse[8][4];
 
 extern std::vector<TeamInfo> g_teams;
-
 enum GcBonusId { GCB_NONE = 0, GCB_ENERGY, GCB_SUPPLIES, GCB_GARRISON, GCB_AUTOTURRETS, GCB_BACTA, GCB_SHIELDING, GCB_SABOTAGE, GCB_BLASTERS, GCB_LEADER, GCB_COUNT };
 int GcBonusOf(int team);
 bool GcTeamBonus(int team, int bonus);
@@ -313,17 +302,16 @@ extern std::vector<CriticalSystemState> g_criticalSystems;
 extern std::vector<ScriptEntityInfo> g_scriptEntities;
 extern std::map<std::string, int> g_scriptEntitiesByName;
 extern std::set<std::string> g_killedObjectNames;
+extern bool g_padKillOld;
 extern std::map<std::string, int> g_scriptObjectTeam;
 extern std::map<std::string, float> g_cpBleedValueByFaction;
 extern std::vector<PlacedInstance> const* g_placedForScripts;
 extern const std::vector<PlacedInstance> g_emptyPlaced;
 int CriticalSystemByName(const std::string& name);
 void MatchEndLog(const char* what, int team, int score);
-
 enum SpacePtsSrc { SPTS_SYSTEM = 0, SPTS_VEHICLE = 1, SPTS_INFANTRY = 2, SPTS_SCRIPT = 3, SPTS_OTHER = 4, SPTS_SRC_COUNT = 5 };
 void SpacePtsCredit(int team, int pts, int src, const char* who);
 void SpacePtsReport(const char* when);
-
 struct CtfFlagState;
 CtfFlagState* CtfFlagByName(const char* name);
 void CtfResetFlag(CtfFlagState& f, const char* why);
@@ -342,11 +330,9 @@ float EvalGraph(const EngineGraph& g, float x);
 extern const EngineGraph kTurnOnGain, kTurnOnPitch, kTurnOffGain, kTurnOffPitch;
 extern const EngineDef kEngineDefs[];
 extern const int kEngineDefCount;
-
 enum VehicleCue { VEH_CUE_TAKEOFF, VEH_CUE_LAND, VEH_CUE_TURN_ON, VEH_CUE_TURNING_OFF, VEH_CUE_TURN_OFF,
                   VEH_CUE_TRICK, VEH_CUE_FLIP, VEH_CUE_COLLISION, VEH_CUE_COUNT };
 const EngineDef* FindEngineDef(const std::string& cls);
-
 bool PlayVehicleCue(const std::string& cls, VehicleCue cue, float gain = 1.0f, float pitch = 1.0f,
                     const Vector3* srcPos = nullptr, bool fromPlayer = false);
 void NotePlayerCue(VehicleCue cue);
@@ -380,12 +366,12 @@ extern bool g_ballGunnerDbg;
 extern Vector4 g_ballGunnerMountQ;
 extern int g_ballGunnerMountSeat;
 extern bool g_taunRideDbg;
-
 extern std::map<std::string, UnitLoadout> g_unitClassLoadout;
 bool IsFriend(int a, int b);
 bool IsHostile(int a, int b);
 bool IsCombatTeam(int team);
 bool IsCapturingTeam(int team);
+int ConOptionReinforcementMult();
 bool PointBlockedByBarrier(float x, float z, float unitRadius);
 Vector4 ModelQuatFromFacingYaw(float facingYaw);
 bool FireRayHitTest(const Vector3& origin, const Vector3& dir, float maxRange,
@@ -404,7 +390,6 @@ extern uint32_t g_whyHist[2][32];
 extern uint32_t g_whyTgt[8];
 extern uint32_t g_hintAtFrames, g_hintPicks, g_hintGiveUps;
 extern std::vector<AIUnitState> g_aiUnits;
-
 extern std::vector<BlastFlash> g_blastFlashes;
 void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
                         std::vector<PlacedInstance>& placedRef,
@@ -417,6 +402,8 @@ extern int g_lastPlayerAttackerAi;
 extern int g_vehicleShooter;
 extern bool g_playerVehicleKilled;
 extern bool g_spawnCountOld;
+extern bool g_vehSpawnOld;
+extern bool g_vehSpawnDbg;
 
 enum TroopVoiceMode { VOICE_ANY = 0, VOICE_HURT = 1, VOICE_DEATH = 2 };
 struct TroopVoiceData;
@@ -427,6 +414,7 @@ const TroopVoiceData& ClassPainVoice(const std::string& cls, int team, bool deat
 void PlayTroopVoice(const TroopVoiceData& data, int ownerId, float volume, int mode = VOICE_ANY);
 bool RequestVoiceOver(const std::string& cueName, float gain = 1.0f);
 bool VoiceOverQueueIdle();
+bool VoiceStreamComplete(const std::string& streamName, bool& known);
 int VoGenFind(const std::string& n);
 void SpawnEffect(const std::string& name, const Vector3& at, size_t maxLive = 24);
 bool UiPausesGame();
@@ -438,6 +426,8 @@ void CampFireEnterVehicle(void* character, const std::string& vehicleName);
 void CampFireObjectRepair(const std::string& name, int characterIdx);
 void CampFireFinishCaptureName(const char* cpName);
 extern float g_vehGyroYaw, g_vehGyroPitch;
+extern bool g_vehGyroPitchOldDbg;
+extern bool g_repairLockOldDbg, g_repairLockLog;
 bool RespawnKilledObject(const std::string& name);
 void CampFireObjectRespawn(const std::string& name);
 void CampFireLandedFlyer(void* character, const std::string& flyerName);
@@ -446,6 +436,7 @@ void NoteAttackerHint(int ai, const Vector3& at);
 bool DirectHitStation(size_t placedIdx, float damage, float buildingScale,
                       std::vector<PlacedInstance>& placedRef, const char* source);
 void PlayerHitMarker(int targetTeam, bool critical);
+bool JetRocketTrace();
 extern std::vector<ActiveOrdnance> g_activeOrdnance;
 extern const TerrainData* g_rscTerrain;
 extern std::vector<WeaponStats> g_weaponTable;
@@ -465,7 +456,6 @@ inline constexpr int AI_VOICE_OWNER_BASE = 3000000;
 inline const RenderPass PASS_WORLD_BASELINE =
     { false, true, true, false, true, true, false,
       GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 1.0f, 1.0f, 1.0f, 1.0f, GL_MODELVIEW };
-
 inline const RenderPass PASS_TRACER =
     { false, true, true, true, false, true, true,
       GL_SRC_ALPHA, GL_ONE, 1.0f, 1.0f, 1.0f, 1.0f, GL_MODELVIEW };
@@ -504,7 +494,6 @@ bool SpaceSystemDamageHit(size_t placedIdx, float damage, int attackerTeam, cons
 bool SpaceBuildingDamageHit(size_t placedIdx, float damage, int attackerTeam, const char* source, bool byPlayer);
 extern std::vector<PlacedDestructibleState> g_placedDestructibles;
 extern void* g_playerSoldierForScripts;
-
 inline void PushCharacter(lua_State* L, void* h)
 {
     if (h == nullptr) lua_pushnil(L);
@@ -523,3 +512,28 @@ inline void* ReadCharacter(lua_State* L, int idx)
     return nullptr;
 }
 extern rsc::World g_rscWorld;
+void UpdateRetailVehicleBodies(const std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placed,
+                               const Vector3& playerPos);
+bool DeepestVehicleContact(int vi, const Vector3& pos, float r, Vector3& nOut, float& depthOut);
+
+static const std::string& AutotestText()
+{
+    static std::string s_text;
+    static bool s_read = false;
+    if (!s_read)
+    {
+        s_read = true;
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r"))
+        {
+            char buf[4096];
+            size_t n = 0;
+            while (s_text.size() < 65536 && (n = fread(buf, 1, sizeof(buf), f)) > 0) s_text.append(buf, n);
+            fclose(f);
+        }
+    }
+    return s_text;
+}
+static bool AutotestHas(const char* want) { return AutotestText().find(want) != std::string::npos; }
+
+extern uint32_t g_mgObjHits[8];
+extern double g_mgObjDamage[8];

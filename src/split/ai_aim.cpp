@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "ai_aim.h"
 
@@ -47,7 +46,6 @@ void BubbleUpdate(AimBubble& b, const Vector3& pos, float maxSpeed, float dt, fl
         moved = sqrtf(dx * dx + dy * dy + dz * dz);
         if (moved > 20.0f) moved = 0.0f;
     }
-
     const Vector3 prevPos = b.prev;
     const bool hadPrev = b.havePrev;
     b.prev = pos; b.havePrev = true;
@@ -67,7 +65,6 @@ void BubbleUpdate(AimBubble& b, const Vector3& pos, float maxSpeed, float dt, fl
     }
     else BubbleAdd(b, moved / vmax * 0.455f, skillF);
     b.speed = moved / dt;
-
     float rx = BubbleRand01() * 2.0f - 1.0f, ry = BubbleRand01() * 2.0f - 1.0f, rz = BubbleRand01() * 2.0f - 1.0f;
     b.ax += rx; b.ay += ry; b.az += rz;
     float al = sqrtf(b.ax * b.ax + b.ay * b.ay + b.az * b.az);
@@ -81,7 +78,6 @@ void BubbleUpdate(AimBubble& b, const Vector3& pos, float maxSpeed, float dt, fl
     b.uz = b.uz * c + cz * s + b.az * kd * (1.0f - c);
     const float ul = sqrtf(b.ux * b.ux + b.uy * b.uy + b.uz * b.uz);
     if (ul > 1e-4f) { b.ux /= ul; b.uy /= ul; b.uz /= ul; }
-
     const float maxSize = fmaxf(0.0f, (flyer && !g_flyBubbleOld) ? BubbleLerp(4.0f, 1.2f, skillF) : BubbleLerp(2.2f, 1.2f, skillF));
     const float s0 = fminf((b.speed / vmax * 0.6f + 1.0f) * b.scale, maxSize);
     b.size = s0 * width;
@@ -99,7 +95,6 @@ static Vector3 BubbleAimOffset(const AimBubble& b, const Vector3& eye, const Vec
     ver = fmaxf(0.0f, fminf(cap, ver));
     return Vector3(rx * lat, ver, rz * lat);
 }
-
 Vector3 BubbleAimPointOffset(const AimBubble& b, const Vector3& eye, const Vector3& aim, float sizeMult, float distDiv, float clampK,
                                     bool targetCarriesHuman, bool shooterWithHuman)
 {
@@ -138,7 +133,6 @@ Vector3 AimDumbDown(Vector3& aim, Vector3& angVel, bool& on, const Vector3& want
     const float dot = aim.m_X * w.m_X + aim.m_Y * w.m_Y + aim.m_Z * w.m_Z;
     if (dot < 0.8660254f)
     {
-
         Vector3 perp(aim.m_X - w.m_X * dot, aim.m_Y - w.m_Y * dot, aim.m_Z - w.m_Z * dot);
         const float pl = sqrtf(perp.m_X * perp.m_X + perp.m_Y * perp.m_Y + perp.m_Z * perp.m_Z);
         if (pl > 1e-5f) { perp = Vector3(perp.m_X / pl, perp.m_Y / pl, perp.m_Z / pl); aim = nrm(Vector3(w.m_X * 0.8660254f + perp.m_X * 0.5f, w.m_Y * 0.8660254f + perp.m_Y * 0.5f, w.m_Z * 0.8660254f + perp.m_Z * 0.5f)); }

@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "melee_ai.h"
 #include <map>
@@ -14,12 +13,10 @@ void MeleeSplitAnim(const std::string& clip, AnimPosture& posture, std::string& 
         { posture = (AnimPosture)p; anim = clip.substr(n + 1); }
     }
 }
-
 const ResolvedAnim* MeleeClipFor(const std::string& character, const WeaponStats& w, const MeleeState& st)
 {
     AnimPosture posture; std::string anim;
     MeleeSplitAnim(st.anim, posture, anim);
-
     for (const char* suf : { "_upper", "_lower" })
     {
         if (g_meleePrevOld) break;
@@ -31,7 +28,6 @@ const ResolvedAnim* MeleeClipFor(const std::string& character, const WeaponStats
     const ResolvedAnim& c = PickSingleLayerClip(la);
     return (la.valid && c.valid && c.frames > 0) ? &c : nullptr;
 }
-
 static bool MeleeBodyBone(const ModelData& body, const std::string& bone, BoneWorldTransform& out)
 {
     if (bone.empty() || strcasecmp(bone.c_str(), "hp_weapons") == 0) { if (!body.hpWeaponsValid) return false; out = body.hpWeapons; return true; }
@@ -42,7 +38,6 @@ static bool MeleeBodyBone(const ModelData& body, const std::string& bone, BoneWo
     ModelData::WantBone wb; wb.crc = crc; body.wantBones.push_back(wb);
     return false;
 }
-
 bool MeleeHiltPose(const PlacedInstance& pi, const ModelData& body, const std::string& bone, Vector3& outPos, Vector4& outRot)
 {
     BoneWorldTransform b;
@@ -55,7 +50,6 @@ bool MeleeHiltPose(const PlacedInstance& pi, const ModelData& body, const std::s
 static bool MeleeEdgeWorld(const PlacedInstance& pi, const ModelData& body, const ModelData* wmd,
                            const MeleeEdge& e, Vector3& outP, Vector3& outD, float& outLen)
 {
-
     if (!e.modelName.empty())
     {
         BoneWorldTransform hand;
@@ -71,7 +65,6 @@ static bool MeleeEdgeWorld(const PlacedInstance& pi, const ModelData& body, cons
         outLen = e.length;
         return true;
     }
-
     BoneWorldTransform grip0;
     if (wmd == nullptr || e.firePoint.empty() || !e.bone.empty() || !MeleeBodyBone(body, e.attachBone, grip0)) return false;
     bool found = false;
@@ -97,13 +90,11 @@ static bool MeleeEdgeWorld(const PlacedInstance& pi, const ModelData& body, cons
     outLen = e.length;
     return true;
 }
-
 static const MeleeEdge* MeleePrimaryEdge(const WeaponStats& w)
 {
     for (const MeleeEdge& e : w.saberEdges) if (!e.texture.empty() && e.bone.empty()) return &e;
     return w.saberEdges.empty() ? nullptr : &w.saberEdges[0];
 }
-
 static bool MeleeOldBlade(const PlacedInstance& pi, const ModelData& body, const ModelData* wmd, const WeaponStats& w,
                           Vector3& outP, Vector3& outD, float& outLen);
 bool MeleeBladeWorld(const PlacedInstance& pi, const ModelData& body, const ModelData* wmd, const WeaponStats& w,
@@ -114,7 +105,6 @@ bool MeleeBladeWorld(const PlacedInstance& pi, const ModelData& body, const Mode
     float len = 0.0f;
     return e != nullptr && MeleeEdgeWorld(pi, body, wmd, *e, outP, outD, len);
 }
-
 static bool MeleeOldBlade(const PlacedInstance& pi, const ModelData& body, const ModelData* wmd, const WeaponStats& w,
                           Vector3& outP, Vector3& outD, float& outLen)
 {
@@ -133,7 +123,6 @@ static bool MeleeOldBlade(const PlacedInstance& pi, const ModelData& body, const
     outLen = w.saberLength;
     return true;
 }
-
 static bool WampaHitOldToken()
 {
     static int s = -1;
@@ -159,7 +148,6 @@ int MeleeBladeEdges(const PlacedInstance& pi, const ModelData& body, const Model
         const MeleeEdge& e = w.saberEdges[ei];
         if (n >= maxOut) break;
         if (!(onMask & (1u << ei))) continue;
-
         if (!e.bone.empty()) continue;
         if (e.texture.empty() && !(forDamage && !WampaHitOldToken())) continue;
         Vector3 p, d; float len = 0.0f;
@@ -175,7 +163,6 @@ int MeleeBladeEdges(const PlacedInstance& pi, const ModelData& body, const Model
     }
     return n;
 }
-
 float MeleeSegSegDist2(const Vector3& p1, const Vector3& q1, const Vector3& p2, const Vector3& q2)
 {
     const float d1x = q1.m_X - p1.m_X, d1y = q1.m_Y - p1.m_Y, d1z = q1.m_Z - p1.m_Z;

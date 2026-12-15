@@ -1,14 +1,12 @@
 
 struct VehicleHurtProp { const char* prop; int first, count; float gain; float intervalSec; };
 static const VehicleHurtProp kVehicleHurtProps[] = {
-
     { "r2_damage", 0, 2, 0.6f, 0.5f },
 };
 static const struct { const char* name; float weight; } kVehicleHurtSamples[] = {
     { "droid_r2_damage", 0.7f },
     { "droid_r2_death",  0.3f },
 };
-
 static uint32_t s_hurtSoundRand = 0x2545F491u;
 float MissionClockSec();
 static float VehicleHurtRand01()
@@ -16,7 +14,6 @@ static float VehicleHurtRand01()
     s_hurtSoundRand = s_hurtSoundRand * 1664525u + 1013904223u;
     return (float)((s_hurtSoundRand >> 8) & 0x00FFFFFFu) / 16777216.0f;
 }
-
 static bool FlyerHitOldToken()
 {
     static int s_read = -1;
@@ -28,7 +25,6 @@ static bool FlyerHitOldToken()
     }
     return s_read == 1;
 }
-
 static void StopHullHurtVoice()
 {
     if (g_audioMutex < 0) return;
@@ -37,7 +33,6 @@ static void StopHullHurtVoice()
         if (g_voices[i].active && g_voices[i].ownerId == SOUND_OWNER_PLAYER_HULL) g_voices[i].active = false;
     sceKernelUnlockMutex(g_audioMutex, 1);
 }
-
 static bool PlayHurtExplosionLayer(int def)
 {
     if (def < 0) return false;
@@ -95,7 +90,6 @@ void PlayVehicleHurtSound(const std::string& prop, const Vector3& at)
                 if (r <= s.weight) { pick = s.name; break; }
                 r -= s.weight;
             }
-
             if (!s_old && strcmp(pick, "droid_r2_death") == 0) pick = "droid_r2_damage";
             auto it = g_soundClipIndexByName.find(pick);
             if (it != g_soundClipIndexByName.end())
@@ -144,25 +138,19 @@ struct AmbienceState
     size_t ringHead = 0, ringTail = 0, ringFilled = 0;
     int currentSegment = -1;
     bool valid = false;
-
     std::vector<Vector3> stonespirePositions;
     int desiredSegment = 0;
 };
 static AmbienceState g_ambience;
 static const char* const g_ambienceSegmentNames[2] = { "geo_amb_desert", "geo_amb_spire" };
-
 static LibSWBF2::FNVHash g_ambienceSegmentHash[2] = { 0, 0 };
 struct AmbienceSegmentGain { const char* name; float gain; };
 static const AmbienceSegmentGain kAmbienceGains[] = { { "geo_amb_desert", 0.4f }, { "geo_amb_spire", 0.4f }, { "myg_amb_wind", 0.3f },
-
     { "tat_amb_desert", 0.30f }, { "tat_amb_cantina", 0.85f } };
-
 struct SoundStreamRegion { Vector3 pos; Vector4 rot; Vector3 size; std::string type, segment; float volume = 0.0f; int slot = -1; };
 static std::vector<SoundStreamRegion> g_soundStreamRegions;
 static float g_ambienceSlotGain[2] = { 0.4f, 0.4f };
-
 static float AMBIENCE_GAIN = 0.4f;
-
 static const float AMBIENCE_SPIRE_RADIUS = 50.0f;
 
 static int DetermineFootSurfaceAt(const Vector3& pos)
@@ -198,7 +186,6 @@ static bool SwitchAmbienceSegment(int idx)
 
 static void InitAmbience(const std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels)
 {
-
     if (g_map.soundLvl.empty())
     {
         checkpointf("M479: the mission opened no map sound stream - ambience off");
@@ -210,7 +197,6 @@ static void InitAmbience(const std::vector<PlacedInstance>& placedRef, const std
         checkpointf("MILESTONE 255: %s not found - real ambience disabled this session", GEO_SOUND_LVL_PATH.c_str());
         return;
     }
-
     g_ambience.lvl = TimedLevelFromFile(GEO_SOUND_LVL_PATH.c_str());
     if (g_ambience.lvl == nullptr)
     {
@@ -230,12 +216,10 @@ static void InitAmbience(const std::vector<PlacedInstance>& placedRef, const std
         ReleaseLevel(g_ambience.lvl); g_ambience.lvl = nullptr; g_ambience.stream = nullptr;
         return;
     }
-
     const size_t adpcmBlockSize = (size_t)g_ambience.stream->GetNumChannels() * 36;
     g_ambience.encodedBuf.resize((64 * 1024 / adpcmBlockSize) * adpcmBlockSize);
     g_ambience.stream->SetFileReader(&g_ambience.reader);
     g_ambience.stream->SetFileStreamBuffer(g_ambience.encodedBuf.data(), g_ambience.encodedBuf.size());
-
     g_ambience.ring.assign((size_t)AUDIO_OUT_RATE * 2 * 3 / 2, 0);
     g_ambience.valid = true;
     {
@@ -332,7 +316,6 @@ static void StreamAmbience()
     {
         if (g_ambience.stream->BytesLeftInSegment() <= 0)
         {
-
             if (!g_ambience.stream->SetSegment(g_ambienceSegmentHash[g_ambience.currentSegment]))
                 break;
             if (g_ambience.stream->BytesLeftInSegment() <= 0) break;
@@ -363,15 +346,12 @@ struct MusicState
     std::string currentSegment;
     bool stingerActive = false;
     bool valid = false;
-
     bool desiredMissionOver = false;
     int desiredWinningTeam = 0;
     int desiredPlayerTeam = 0;
 };
 static MusicState g_music;
-
 static std::string g_musicStreamName;
-
 static std::vector<std::string> g_musicActionPool = {
     "CISGeo01_Act01_lp", "RepUta01_Act03_lp", "RepFel01_Act01_lp",
     "CISGeo01_Amb01_lp", "CISGeo01_Amb02_lp", "RepKam01_Amb01_lp",
@@ -379,12 +359,9 @@ static std::vector<std::string> g_musicActionPool = {
 static bool g_musicCycle = false;
 static size_t g_musicCycleIdx = 0;
 static bool g_musicReaderOpen = false;
-
 static std::string g_musicVictoryByTeam[3] = { std::string(), "rep_victory", "cis_victory" };
 static std::string g_musicDefeatByTeam[3]  = { std::string(), "rep_defeat",  "cis_defeat"  };
-
 static bool g_musicCueStopped = false;
-
 static float MUSIC_GAIN = 0.5f;
 
 static uint32_t MusicSegHash(const char* seg)
@@ -417,7 +394,6 @@ static void InitMusic(const std::string& GLOBAL_LVL_PATH = ::GLOBAL_LVL_PATH, co
         return;
     }
     logMallinfo("before opening global.lvl for real music");
-
     g_music.lvl = TimedLevelFromFile(GLOBAL_LVL_PATH.c_str());
     logMallinfo("after opening global.lvl for real music");
     if (g_music.lvl == nullptr)
@@ -439,7 +415,6 @@ static void InitMusic(const std::string& GLOBAL_LVL_PATH = ::GLOBAL_LVL_PATH, co
         return;
     }
     g_musicReaderOpen = true;
-
     const size_t adpcmBlockSize = (size_t)g_music.stream->GetNumChannels() * 36;
     g_music.encodedBuf.resize((64 * 1024 / adpcmBlockSize) * adpcmBlockSize);
     g_music.stream->SetFileReader(&g_music.reader);
@@ -480,7 +455,6 @@ static void MusicStopAndRelease(const char* why)
     if (g_music.lvl) { ReleaseLevel(g_music.lvl); g_music.lvl = nullptr; }
     g_musicStreamName.clear();
 }
-
 static bool MusicSwitchTo(const std::string& lvlPath, const char* streamName, const std::vector<std::string>& pool, bool cycle, float gain, const char* why)
 {
     MusicStopAndRelease(why);
@@ -547,7 +521,6 @@ static void StreamMusic()
     {
         if (g_music.stream->BytesLeftInSegment() <= 0)
         {
-
             if (g_music.stingerActive) break;
             if (!PickNewActionSegment(g_music.currentSegment.c_str())) break;
             if (g_music.stream->BytesLeftInSegment() <= 0) break;
@@ -616,7 +589,6 @@ static float RegionIntersectionFactor(const LandingRegionInfo& r, const Vector3&
         const float ex = ay - r.size.m_Y, ez = d - r.size.m_X;
         return (fR - sqrtf(ex * ex + ez * ez)) * 0.5f / fR;
     }
-
     const float ax = fabsf(loc.m_X), ay = fabsf(loc.m_Y), az = fabsf(loc.m_Z);
     const float outX = ax > r.size.m_X ? ax - r.size.m_X : 0.0f;
     const float outY = ay > r.size.m_Y ? ay - r.size.m_Y : 0.0f;
@@ -630,7 +602,6 @@ static float RegionIntersectionFactor(const LandingRegionInfo& r, const Vector3&
     if (depth >= fR) return 1.0f;
     return (depth + fR) * 0.5f / fR;
 }
-
 static float LandingRegionFactor(const Vector3& centre, float radius, int* whichRegion)
 {
     float factor = 0.0f;
@@ -669,7 +640,6 @@ struct DamageRegionInfo
     float scale[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 static std::vector<DamageRegionInfo> g_damageRegions;
-
 static bool g_noDamageRegionDbg = getenv("SWBF2_NODMGREGION") != nullptr;
 
 static bool ParseDamageRegionName(const std::string& name, DamageRegionInfo& out)
@@ -700,7 +670,6 @@ static bool ParseDamageRegionName(const std::string& name, DamageRegionInfo& out
     }
     return true;
 }
-
 static float DamageRegionDamageAt(const Vector3& p, float dt, int kind, const DamageRegionInfo** outRegion)
 {
     if (g_noDamageRegionDbg || dt <= 0.0f) return 0.0f;
@@ -715,7 +684,6 @@ static float DamageRegionDamageAt(const Vector3& p, float dt, int kind, const Da
     }
     return best;
 }
-
 static std::vector<DeathRegionInfo> g_scriptRegions;
 static std::map<std::string, int> g_scriptRegionsByName;
 std::set<std::string> g_killedObjectNames;
@@ -729,12 +697,9 @@ static bool IsKilledObjectName(const std::string& n)
 }
 
 static std::vector<std::vector<Vector3>> g_boundaryShapes;
-
 static std::vector<std::vector<Vector3>> g_boundaryShapesLast;
 static bool g_boundsLastWinsDbg = false;
-
 static const float BOUNDS_TIMER_SEC = 6.5f;
-
 static float g_boundsWarnT = -1.0f;
 static unsigned g_boundsKillsPlayer = 0, g_boundsKillsAi = 0;
 
@@ -788,9 +753,7 @@ struct VoCueData
     const char* stream;
     std::vector<const char*> segments;
 };
-
 static const std::map<std::string, VoCueData> g_voCueData = {
-
     { "rep_off_com_report_us_overwhelmed", { "rep_unit_vo_slow", { "RO1COM017", "RO1COM018", "RO1COM019" } } },
     { "rep_off_com_report_enemy_losing",   { "rep_unit_vo_slow", { "RO1COM095", "RO1COM096", "RO1COM097" } } },
     { "cis_off_com_report_enemy_losing",   { "cis_unit_vo_slow", { "CO1COM089", "CO1COM090", "CO1COM091" } } },
@@ -805,7 +768,6 @@ static const std::map<std::string, VoCueData> g_voCueData = {
 
 struct VoiceOverState
 {
-
     SoundStream* repStream = nullptr;
     SoundStream* cisStream = nullptr;
     MemoryMappedReader repReader, cisReader;
@@ -813,7 +775,6 @@ struct VoiceOverState
     bool valid = false;
 
     std::vector<std::pair<std::string, float>> pendingQueue;
-
     struct GenStream { SoundStream* s = nullptr; std::unique_ptr<MemoryMappedReader> rd; std::vector<uint8_t> buf; bool tried = false; };
     std::map<std::string, GenStream> genStreams;
 
@@ -822,6 +783,8 @@ struct VoiceOverState
     uint64_t playStartUs = 0;
     double expectedDurationSec = 0.0;
     bool wasPlayingLastPoll = false;
+
+    std::string nowStream;
 };
 static VoiceOverState g_vo;
 
@@ -846,7 +809,6 @@ static void InitVoiceOver()
         checkpointf("MILESTONE 267: real second reader Open FAILED for %s - VO disabled this session", GLOBAL_LVL_PATH.c_str());
         return;
     }
-
     const size_t repBlk = (size_t)g_vo.repStream->GetNumChannels() * 36;
     const size_t cisBlk = (size_t)g_vo.cisStream->GetNumChannels() * 36;
     g_vo.repEncodedBuf.resize((64 * 1024 / repBlk) * repBlk);
@@ -870,7 +832,6 @@ bool RequestVoiceOver(const std::string& cueName, float gain)
     sceKernelUnlockMutex(g_streamingMutex, 1);
     return queued;
 }
-
 bool VoiceOverQueueIdle()
 {
     if (!g_vo.valid) return false;
@@ -879,7 +840,6 @@ bool VoiceOverQueueIdle()
     sceKernelUnlockMutex(g_streamingMutex, 1);
     return idle;
 }
-
 #include "vo_cues_gen.h"
 static std::unordered_map<std::string, int> g_voGenIndex;
 static void BuildVoGenIndex()
@@ -892,7 +852,6 @@ int VoGenFind(const std::string& n)
     auto it = g_voGenIndex.find(n);
     return (it == g_voGenIndex.end()) ? -1 : it->second;
 }
-
 static SoundStream* VoGenStream(const char* name)
 {
     if (strcmp(name, "rep_unit_vo_slow") == 0) return g_vo.repStream;
@@ -923,7 +882,6 @@ static void StreamVoiceOver()
         sceKernelLockMutex(g_audioMutex, 1, nullptr);
         stillPlaying = g_voices[VO_VOICE_SLOT].active;
         sceKernelUnlockMutex(g_audioMutex, 1);
-
         if (!stillPlaying && g_vo.wasPlayingLastPoll)
         {
             const double elapsedSec = (double)(sceKernelGetProcessTimeWide() - g_vo.playStartUs) / 1000000.0;
@@ -947,20 +905,22 @@ static void StreamVoiceOver()
 
     SoundStream* stream = nullptr;
     const char* seg = nullptr;
+    std::string cueStream;
     auto it = g_voCueData.find(cue);
     if (it != g_voCueData.end())
     {
         const VoCueData& data = it->second;
+        cueStream = data.stream;
         stream = (strcmp(data.stream, "rep_unit_vo_slow") == 0) ? g_vo.repStream : g_vo.cisStream;
         if (stream == nullptr || data.segments.empty()) return;
         seg = data.segments[(size_t)rand() % data.segments.size()];
     }
     else
     {
-
         const int ci = VoGenFind(cue);
         if (ci < 0) { checkpointf("MILESTONE 267: real VO cue \"%s\" has no known real segment data - skipped", cue.c_str()); return; }
         const VoGenCue& c = kVoGenCues[ci];
+        cueStream = c.stream;
         stream = VoGenStream(c.stream);
         if (stream == nullptr) return;
         float total = 0.0f;
@@ -980,7 +940,6 @@ static void StreamVoiceOver()
         if (seg == nullptr) seg = lastHeld;
         if (seg == nullptr) return;
     }
-
     const Sound* segSound = stream->GetSound(String(seg));
     const uint32_t segRate = (segSound != nullptr) ? segSound->GetSampleRate() : AUDIO_OUT_RATE;
     if (!stream->SetSegment(LibSWBF2::FNV::Hash(String(seg))))
@@ -991,11 +950,9 @@ static void StreamVoiceOver()
 
     std::vector<int16_t> pcm;
     int16_t scratch[4096];
-
     const char* exitReason = "unknown";
     for (;;)
     {
-
         static int s_vo6 = -1;
         if (s_vo6 < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_vo6 = strstr(ab, "vocap6old") ? 1 : 0; }
         if (pcm.size() >= (size_t)segRate * (s_vo6 ? 6 : 30)) { exitReason = s_vo6 ? "6s-safety-cap" : "30s-safety-cap"; break; }
@@ -1023,19 +980,38 @@ static void StreamVoiceOver()
     }
     else
     {
-
         g_soundClips[(size_t)g_vo.clipIndex].pcm = std::move(pcm);
     }
     const int idx = g_vo.clipIndex;
     const unsigned playedSamples = (unsigned)g_soundClips[(size_t)idx].pcm.size();
+    g_vo.nowStream = cueStream;
     sceKernelUnlockMutex(g_audioMutex, 1);
-
     g_vo.playStartUs = sceKernelGetProcessTimeWide();
     g_vo.expectedDurationSec = (double)playedSamples / (double)AUDIO_OUT_RATE;
     g_vo.wasPlayingLastPoll = true;
     PlaySoundClip(idx, cueGain, SOUND_OWNER_VO);
     checkpointf("MILESTONE 267: real VO \"%s\" -> segment \"%s\" playing (%u samples, resampled %uHz->%uHz)",
         cue.c_str(), seg, playedSamples, (unsigned)segRate, (unsigned)AUDIO_OUT_RATE);
+}
+
+bool VoiceStreamComplete(const std::string& streamName, bool& known)
+{
+    static std::vector<std::string> s_streams;
+    if (s_streams.empty())
+    {
+        for (const auto& kv : g_voCueData) s_streams.push_back(kv.second.stream);
+        for (int i = 0; i < (int)(sizeof(kVoGenCues) / sizeof(kVoGenCues[0])); ++i) s_streams.push_back(kVoGenCues[i].stream);
+    }
+    known = std::find(s_streams.begin(), s_streams.end(), streamName) != s_streams.end();
+    if (!known) return false;
+    bool playing = false;
+    if (g_audioMutex >= 0)
+    {
+        sceKernelLockMutex(g_audioMutex, 1, nullptr);
+        playing = g_voices[VO_VOICE_SLOT].active && g_vo.nowStream == streamName;
+        sceKernelUnlockMutex(g_audioMutex, 1);
+    }
+    return !playing;
 }
 
 static float g_bleedingRepeatTime = 30.0f;
@@ -1116,7 +1092,6 @@ static int Lua_AddDeathRegion(lua_State* L)
 {
     const char* name = (lua_gettop(L) >= 1) ? lua_tostring(L, 1) : nullptr;
     if (name != nullptr) g_deathRegionNames.push_back(name);
-
     if (name != nullptr && !g_allRegionsByName.empty())
     {
         bool have = false;
@@ -1137,3 +1112,4 @@ static int Lua_AddLandingRegion(lua_State* L)
     checkpointf("SPACESPEED: real AddLandingRegion(\"%s\") - %u region(s) resolved", name, (unsigned)g_landingRegions.size());
     return 0;
 }
+

@@ -16,28 +16,21 @@ float EvalGraph(const EngineGraph& g, float x)
         if (x <= g.x[i]) { const float t = (x - g.x[i - 1]) / fmaxf(1e-4f, g.x[i] - g.x[i - 1]); return g.y[i - 1] + (g.y[i] - g.y[i - 1]) * t; }
     return g.y[g.n - 1];
 }
-
 extern const EngineGraph kTurnOnGain  = { 2, { 0.0f, 1.5f }, { 0.0f, 1.0f } };
 extern const EngineGraph kTurnOnPitch = { 2, { 0.0f, 3.0f }, { 0.5f, 1.0f } };
 extern const EngineGraph kTurnOffGain = { 2, { 0.0f, 3.0f }, { 1.0f, 0.0f } };
 extern const EngineGraph kTurnOffPitch = { 3, { 0.0f, 2.0f, 3.0f }, { 1.0f, 0.6f, 0.3f } };
-
 #include "engine_sounds_gen.h"
-
 bool g_flySoundDbg = false;
-
 bool g_flySoundOldDbg = false;
-
 bool g_cueDistOldDbg = false;
 
 #include "fire_sounds_gen.h"
 #include "glyphs_gen.h"
 #include "console_data_gen.h"
 #include "reload_sounds_gen.h"
-
 static std::set<std::string> g_fireSoundGenOnly;
 static const std::map<std::string, std::string> g_realFireClipByWeapon = []{ std::map<std::string, std::string> m = {
-
     { "imp_weap_inf_rifle",            "wpn_imp_blaster_fire" },
     { "imp_weap_inf_pistol",           "wpn_imp_pistol_fire" },
     { "imp_weap_inf_rocket_launcher",  "wpn_all_torpLauncher_fire" },
@@ -57,16 +50,12 @@ static const std::map<std::string, std::string> g_realFireClipByWeapon = []{ std
     { "all_weap_inf_bowcaster",        "wpn_all_bowcaster_fire" },
     { "all_weap_inf_incinerator",   "rep_inf_jetpack" },
     { "all_weap_inf_mortar_launcher",  "com_mortar_launcher_fire" },
-
     { "rep_weap_hover_fightertank_cannon",  "wpn_IFT_blaster_fire" },
     { "rep_weap_hover_fightertank_missile", "wpn_IFT_missile_fire" },
     { "cis_weap_hover_stap_cannon",         "wpn_stap_blaster_fire" },
     { "cis_weap_tread_hailfire_missile",    "wpn_hailfire_missile_fire" },
-
     { "rep_weap_hover_fightertank_laser",  "wpn_gunship_laser_fire" },
-
     { "tur_weap_geoturret",                "wpn_cis_sonicblaster_fire" },
-
     { "tur_weap_recoilless_rifle",         "wpn_IFT_blaster_fire" },
     { "geo_weap_inf_blunderbuss",          "wpn_cis_sonicblaster_fire" },
     { "cis_weap_walk_spider_beam",         "wpn_spderWalker_laser_fire" },
@@ -78,7 +67,6 @@ static const std::map<std::string, std::string> g_realFireClipByWeapon = []{ std
     { "rep_weap_inf_rocket_launcher", "wpn_cis_rcktlauncher_fire" },
     { "cis_weap_inf_rifle",           "wpn_cis_blaster_fire" },
     { "cis_weap_inf_pistol",          "wpn_cis_pistol_fire" },
-
     { "cis_weap_inf_wrist_blaster",   "wpn_cis_blaster_fire" },
 
     { "cis_weap_inf_bulldog",           "bulldog_fire" },
@@ -136,7 +124,6 @@ struct TroopVoiceData
     std::vector<const char*> clips;
     float playProbability;
 };
-
 static const TroopVoiceData g_hurtVoiceByTeam[3] = {
     { {}, 0.0f },
     { { "RICOM401", "RICOM402", "RICOM403" }, 0.85f },
@@ -158,7 +145,6 @@ static const char* const g_realRocketExplosionClips[] = {
 static int g_rocketExplosionClipIndex[6] = { -1, -1, -1, -1, -1, -1 };
 
 #include "explosion_sounds_gen.h"
-
 static const char* const kExpSoundDecode[] = {
     "com_weap_thermaldetonator_exp", "com_weap_rocket_small_exp", "com_weap_detpack_exp",
     "com_weap_obj_small_exp", "com_weap_inf_gas_exp", "com_weap_mine_expire",
@@ -181,26 +167,21 @@ int FindExpSoundDef(const std::string& prop)
         if (name == kExpSoundDefs[i].name) return i;
     return -1;
 }
-
 Vector3 g_listenerPos(0.0f, 0.0f, 0.0f);
 static Vector3 g_listenerFwd(0.0f, 0.0f, -1.0f);
 bool g_listenerValid = false;
-
 bool g_hitVehSndDbg = false;
 struct DelayedSound { int clip; float gain, t; };
 static std::vector<DelayedSound> g_delayedSounds;
 
 struct FootstepArchetype { const char* foleyFXClass; const char* clipToken; };
 static const FootstepArchetype g_footstepArchetypes[] = {
-
     { "rep_inf_trooper", "trooper" },
     { "cis_inf_droid",   "bdroid"  },
-
 };
 static const int FOOTSTEP_ARCHETYPE_COUNT = sizeof(g_footstepArchetypes) / sizeof(g_footstepArchetypes[0]);
 
 static const std::unordered_map<std::string, const char*> g_classToFootstepArchetype = {
-
     { "rep_inf_default", "trooper" }, { "rep_inf_default_engineer", "trooper" }, { "rep_inf_ep2_engineer", "trooper" },
     { "rep_inf_default_jettrooper", "trooper" }, { "rep_inf_ep2_jettrooper", "trooper" }, { "rep_inf_ep2_jettrooper_training", "trooper" },
     { "rep_inf_ep2_jettrooper_rifleman", "trooper" }, { "rep_inf_ep2_jettrooper_sniper", "trooper" },
@@ -214,7 +195,6 @@ static const std::unordered_map<std::string, const char*> g_classToFootstepArche
     { "rep_inf_ep3_marine", "trooper" }, { "rep_inf_ep3_rocketeer", "trooper" }, { "rep_inf_ep3_sniper", "trooper" },
     { "rep_inf_ep3_sniper_felucia", "trooper" },
     { "cis_hero_jangofett", "trooper" },
-
     { "cis_inf_droideka", "bdroid" }, { "cis_inf_default", "bdroid" },
     { "cis_inf_default_rifleman", "bdroid" }, { "cis_inf_rifleman", "bdroid" },
     { "cis_inf_default_rocketeer", "bdroid" }, { "cis_inf_rocketeer", "bdroid" },
@@ -230,9 +210,7 @@ static const char* const g_footstepSurfaceNames[SURFACE_COUNT] = { "dirt", "ston
 
 static const float FOOTSTEP_STRIDE_WALK = 1.4f;
 static const float FOOTSTEP_STRIDE_RUN = 2.0f;
-
 static const float FOOTSTEP_GAIN = 0.8f;
-
 static bool g_footstepNextIsLeft = true;
 static float g_footstepLastPhase = 0.0f;
 static bool g_footstepLastPhaseValid = false;
@@ -264,12 +242,10 @@ static int DetermineFootSurfaceAt(const Vector3& pos);
 
 static const uint32_t AUDIO_OUT_RATE = 44100;
 static const int AUDIO_OUT_GRAIN = 512;
-
 static const int VO_VOICE_SLOT = MAX_VOICES - 1;
 static const int PLAYER_WEAPON_VOICE_SLOT = MAX_VOICES - 2;
 static const int PLAYER_THROW_VOICE_SLOT = MAX_VOICES - 3;
 static const int PLAYER_RELOAD_VOICE_SLOT = MAX_VOICES - 4;
-
 ActiveVoice g_voices[MAX_VOICES];
 SceUID g_audioMutex = -1;
 static SceUID g_audioThreadId = -1;
@@ -295,7 +271,6 @@ bool PlaySoundClip(int clipIndex, float volume, int ownerId, float rate)
     if (g_audioMutex < 0) return false;
     sceKernelLockMutex(g_audioMutex, 1, nullptr);
     int slot = -1;
-
     if (ownerId == SOUND_OWNER_VO)
     {
         slot = VO_VOICE_SLOT;
@@ -321,7 +296,6 @@ bool PlaySoundClip(int clipIndex, float volume, int ownerId, float rate)
                 if (g_voices[i].active && g_voices[i].ownerId == ownerId && g_voices[i].clipIndex == clipIndex) { slot = i; break; }
         }
         if (slot < 0) for (int i = 0; i < GENERAL_POOL_SIZE; ++i) if (!g_voices[i].active) { slot = i; break; }
-
         if (slot < 0)
         {
             int q = -1; float qv = 1e9f;
@@ -343,6 +317,89 @@ bool PlaySoundClip(int clipIndex, float volume, int ownerId, float rate)
 static float RandomWeaponFirePitchRate()
 {
     return 1.0f + ((float)(rand() % 1000) / 1000.0f - 0.5f) * 0.10f;
+}
+
+struct FireSoundAttrib { float gain, minDist, maxDist, muteDist, rollOff, rollIn; };
+static const FireSoundAttrib kFireTemplateAttrib = { 0.7f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f };
+static const std::map<std::string, FireSoundAttrib> kFireAttribByWeapon = {
+    { "cis_weap_inf_repeater",        { 0.4f, 5.0f, 400.0f, 400.0f, 3.0f, 0.0f } },
+    { "rep_weap_inf_shotgun",         { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "cis_weap_inf_shotgun",         { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "all_weap_inf_shotgun",         { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "all_weap_award_shotgun",       { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "rep_weap_award_shotgun",       { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "cis_weap_award_shotgun",       { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "all_weap_inf_bowcaster",       { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "wok_weap_inf_bowcaster",       { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "geo_weap_inf_blunderbuss",     { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+    { "tur_weap_geoturret",           { 1.0f, 5.0f, 400.0f, 400.0f, 3.5f, 0.0f } },
+};
+static const FireSoundAttrib& FireAttribForWeapon(const std::string& weaponName)
+{
+    auto it = kFireAttribByWeapon.find(weaponName);
+    return (it != kFireAttribByWeapon.end()) ? it->second : kFireTemplateAttrib;
+}
+static float RetailFireLevel(float dist, const FireSoundAttrib& a)
+{
+    if (dist >= a.muteDist) return 0.0f;
+    const float k = 10.0f * a.rollOff;
+    float level;
+    if (a.rollIn > 0.0f && dist < a.rollIn) level = dist / ((a.rollIn - dist) * k + a.rollIn);
+    else if (dist <= a.minDist) level = 1.0f;
+    else { const float R = a.maxDist - a.minDist, x = dist - a.minDist; level = (R - x) / (x * k + R); }
+    return fmaxf(0.0f, level) * a.gain;
+}
+static bool CisFireTokenRead(const char* tok)
+{
+    static int s_old = -1, s_dbg = -1;
+    static char b[512] = {};
+    if (s_old < 0)
+    {
+        s_old = 0; s_dbg = 0;
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
+        if (strstr(b, "cisfireold")) s_old = 1;
+        if (strstr(b, "cisfire2")) s_dbg = 1;
+    }
+    return strcmp(tok, "cisfireold") == 0 ? s_old == 1 : s_dbg == 1;
+}
+static bool CisFireOldToken() { return CisFireTokenRead("cisfireold"); }
+static bool CisFireDbgToken() { return CisFireTokenRead("cisfire2"); }
+struct CisFireTally { unsigned shots = 0, played = 0; float gainSum = 0.0f, gainMin = 1e9f, oldSum = 0.0f, distSum = 0.0f, distMin = 1e9f; };
+static std::map<std::pair<int, std::string>, CisFireTally> g_cisFireTally;
+static std::set<std::string> g_cisFireAttribLogged;
+static float g_cisFireNextReport = 30.0f;
+static void CisFireRecord(int team, const std::string& weaponName, float gain, float oldGain, float dist, bool played, float gameClock)
+{
+    if (!CisFireDbgToken()) return;
+    if (g_cisFireAttribLogged.insert(weaponName).second)
+    {
+        const FireSoundAttrib& a = FireAttribForWeapon(weaponName);
+        checkpointf("CISFIRE2 attrib \"%s\": gain %.2f min %.1f max %.1f mute %.1f roll %.1f rollin %.1f | level x gain at 5/11/20/30/50/100/200 m = %.3f %.3f %.3f %.3f %.3f %.3f %.3f%s",
+                    weaponName.c_str(), a.gain, a.minDist, a.maxDist, a.muteDist, a.rollOff, a.rollIn,
+                    RetailFireLevel(5.0f, a), RetailFireLevel(11.0f, a), RetailFireLevel(20.0f, a),
+                    RetailFireLevel(30.0f, a), RetailFireLevel(50.0f, a), RetailFireLevel(100.0f, a),
+                    RetailFireLevel(200.0f, a), CisFireOldToken() ? " [cisfireold]" : "");
+    }
+    CisFireTally& t = g_cisFireTally[std::make_pair(team, weaponName)];
+    ++t.shots; if (played) ++t.played;
+    t.gainSum += gain; t.gainMin = fminf(t.gainMin, gain);
+    t.oldSum += oldGain;
+    t.distSum += dist; t.distMin = fminf(t.distMin, dist);
+    if (gameClock >= g_cisFireNextReport)
+    {
+        g_cisFireNextReport = gameClock + 30.0f;
+        for (const auto& kv : g_cisFireTally)
+        {
+            const CisFireTally& v = kv.second;
+            checkpointf("CISFIRE2 t %.0f team %d \"%s\": shots %u played %u (%.1f%%) gain min %.3f mean %.3f (old law mean %.3f, x%.2f) | dist min %.1f mean %.1f",
+                        gameClock, kv.first.first, kv.first.second.c_str(), v.shots, v.played,
+                        v.shots ? 100.0f * (float)v.played / (float)v.shots : 0.0f,
+                        v.gainMin, v.shots ? v.gainSum / (float)v.shots : 0.0f,
+                        v.shots ? v.oldSum / (float)v.shots : 0.0f,
+                        v.oldSum > 0.0f ? v.gainSum / v.oldSum : 1.0f,
+                        v.distMin, v.shots ? v.distSum / (float)v.shots : 0.0f);
+        }
+    }
 }
 
 static bool HeroDeathRigToken()
@@ -394,6 +451,13 @@ static void PlayUiSoundEffect(UiSoundEvent event)
     if (data.clips.empty()) return;
     const char* name = data.clips[(size_t)rand() % data.clips.size()];
     auto it = g_soundClipIndexByName.find(name);
+    if (g_uiSndDbg)
+    {
+        static int s_seq = 0;
+        static const char* const evName[4] = { "navigate", "confirm", "cancel", "error" };
+        checkpointf("MENUSND ui cue #%d %s sample \"%s\" (%s)", ++s_seq, evName[(size_t)event], name,
+                    it == g_soundClipIndexByName.end() ? "clip not loaded - silent" : "playing");
+    }
     if (it == g_soundClipIndexByName.end()) return;
     PlaySoundClip(it->second, 1.0f, SOUND_OWNER_NONE, data.pitch);
 }
@@ -428,7 +492,6 @@ static bool JetSndOldToken()
     if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "jetsndold")) s = 1; } }
     return s == 1;
 }
-
 static void StopPlayerJetEngine()
 {
     auto eit = g_soundClipIndexByName.find("rep_inf_jetpack");
@@ -472,7 +535,6 @@ static void PlayPlayerJetSound(JetSoundEvent ev)
 static float g_soundSpaceMul = 1.0f;
 static void PlayRandomRocketExplosionSound(float volume = 1.0f)
 {
-
     int tries = 6;
     int pick = rand() % 6;
     while (tries-- > 0 && g_rocketExplosionClipIndex[pick] < 0) pick = rand() % 6;
@@ -515,3 +577,4 @@ static void TickDelayedSounds(float dt)
         else ++i;
     }
 }
+

@@ -4,15 +4,35 @@ static int Lua_ScriptCB_GetCTFNumBots(lua_State* L)
     lua_pushnumber(L, (lua_Number)REAL_AI_ALIVE_CAP_DEFAULT);
     return 1;
 }
+static int CtfOptionIntToken(const char* key, int def, int lo, int hi)
+{
+    static char s_buf[2048] = {};
+    static bool s_read = false;
+    if (!s_read)
+    {
+        s_read = true;
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(s_buf, 1, sizeof(s_buf) - 1, f); s_buf[n] = 0; fclose(f); }
+    }
+    const char* p = strstr(s_buf, key);
+    if (p == nullptr) return def;
+    p += strlen(key);
+    char* end = nullptr;
+    const long v = strtol(p, &end, 10);
+    if (end == p) return def;
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return (int)v;
+}
+static int CtfOptionCaptureLimit() { return CtfOptionIntToken("ctfcapture=", 5, 1, 15); }
+static int CtfOptionClockMinutes() { return CtfOptionIntToken("ctfminutes=", 60, 0, 60); }
 static int Lua_ScriptCB_GetCTFCaptureLimit(lua_State* L)
 {
-    lua_pushnumber(L, 5);
+    lua_pushnumber(L, (lua_Number)CtfOptionCaptureLimit());
     return 1;
 }
 static int Lua_ScriptCB_GetCTFMaxTimeLimit(lua_State* L)
 {
-
-    lua_pushnumber(L, 60.0 * 60.0);
+    lua_pushnumber(L, 60.0 * (lua_Number)CtfOptionClockMinutes());
     return 1;
 }
 
@@ -99,7 +119,6 @@ static int Lua_SetProperty(lua_State* L)
     else if (t == LUA_TSTRING) snprintf(val, sizeof(val), "%s", lua_tostring(L, 3));
     else if (t == LUA_TBOOLEAN) snprintf(val, sizeof(val), "%d", lua_toboolean(L, 3) ? 1 : 0);
     else snprintf(val, sizeof(val), "-");
-
     if (strcasecmp(prop, "CurHealth") == 0 || strcasecmp(prop, "MaxHealth") == 0)
     {
         ResolvePlacedDestructibles();
@@ -111,8 +130,14 @@ static int Lua_SetProperty(lua_State* L)
                 checkpointf("GROUNDDMG SetProperty(\"%s\", %s, %.0f): building now %.0f/%.0f", target, prop, f, d.hp, d.maxHp);
                 break;
             }
+        for (PowerupStationState& st : g_stations)
+            if (strcasecmp(st.name.c_str(), target) == 0 && st.alive)
+            {
+                if (strcasecmp(prop, "CurHealth") == 0) st.hitPoints = f; else st.maxHealth = f;
+                checkpointf("CAMPOBJ1 SetProperty(\"%s\", %s, %.0f): droid now %.0f/%.0f", target, prop, f, st.hitPoints, st.maxHealth);
+                break;
+            }
     }
-
     if (!g_vehDisableOld && (strcasecmp(prop, "CurHealth") == 0 || strcasecmp(prop, "MaxHealth") == 0 || strcasecmp(prop, "DisableTime") == 0))
     {
         for (VehicleState& v : g_vehicles)
@@ -126,7 +151,6 @@ static int Lua_SetProperty(lua_State* L)
             checkpointf("CAMPGEO1 SetProperty(\"%s\", %s, %g): vehicle \"%s\" hp %.0f disable %g", target, prop, (double)f, v.cls.c_str(), v.hitPoints, (double)v.disableTime);
         }
     }
-
     {
         static int s_ptOld = -1;
         if (s_ptOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_ptOld = strstr(ab, "postteamold") ? 1 : 0; }
@@ -140,7 +164,6 @@ static int Lua_SetProperty(lua_State* L)
         if (!s_crOld && strcasecmp(prop, "CaptureRegion") == 0 && val != nullptr) ScriptSetPostCaptureRegion(targetKey, val);
     }
     g_instanceProps[targetKey][prop] = InstanceProp{ prop, val, numeric };
-
     {
         const int ci = CriticalSystemByName(target);
         std::string p = prop;
@@ -169,7 +192,6 @@ static int Lua_SetProperty(lua_State* L)
 }
 
 static int Lua_SetUberMode(lua_State* L) { g_uberMode = lua_isnumber(L, 1) && lua_tonumber(L, 1) != 0.0; return 0; }
-
 static int Lua_SetSpawnDelay(lua_State* L)
 {
     const float d = (float)luaL_checknumber(L, 1), v = (float)luaL_checknumber(L, 2);
@@ -194,7 +216,6 @@ static void CampObjSetState(const char* text, int state)
     for (CampObjective& o : g_campObjectives)
         if (o.text == text)
         {
-
             if (state == 1 && o.state != 1)
             {
                 const bool inWorld = g_playerAliveForAI && !UiSpawnFlowActive() && MissionClockSec() > 0.0f;
@@ -239,13 +260,11 @@ struct AIGoalEntry
     std::string type;
     float weight;
     std::string target;
-
     int targetHandle = 0;
     int targetHandle2 = 0;
 };
 static std::map<int, std::vector<AIGoalEntry>> g_aiGoalsByTeam;
 static int g_nextAIGoalHandle = 1;
-
 static int g_aiGoalsVersion = 0;
 
 static int Lua_AddAIGoal(lua_State* L)
@@ -255,7 +274,6 @@ static int Lua_AddAIGoal(lua_State* L)
     float weight = lua_isnumber(L, 3) ? (float)lua_tonumber(L, 3) : 1.0f;
     std::string target;
     if (lua_gettop(L) >= 4 && lua_isstring(L, 4)) target = lua_tostring(L, 4);
-
     int th1 = 0, th2 = 0;
     for (int a = 4; a <= 5 && a <= lua_gettop(L); ++a)
     {
@@ -336,7 +354,6 @@ static void FireCharacterDeathEvent(const std::vector<int>& refs, void* characte
         lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
         if (!lua_isfunction(L, -1)) { lua_pop(L, 1); continue; }
         PushCharacter(L, character);
-
         if (killer != nullptr) PushCharacter(L, killer);
         else lua_pushnil(L);
         if (lua_pcall(L, 2, 0, 0) != 0)
@@ -368,18 +385,13 @@ static void FireTicketCountChangeEvent(int team, int newCount)
 }
 
 static float g_soldierMaxHealth = 400.0f;
-
 static const float REAL_DROIDEKA_MAX_HEALTH = 550.0f;
-
 static const float REAL_DROIDEKA_WALK_SPEED = 2.5f;
-
 static const float REAL_DROIDEKA_BALL_MOVE_SPEED    = 6.0f;
 static const float REAL_DROIDEKA_BALL_SPRINT_BOOST  = 2.0f;
 static const float REAL_DROIDEKA_ROLL_SPEED = REAL_DROIDEKA_BALL_MOVE_SPEED * REAL_DROIDEKA_BALL_SPRINT_BOOST;
-
 static const float REAL_DROIDEKA_FOLD_TIME = 31.0f / 30.0f;
 static const float REAL_DROIDEKA_UNFOLD_TIME = 101.0f / 30.0f;
-
 static const float REAL_DROIDEKA_MAX_TURN          = 1.25f;
 static const float REAL_DROIDEKA_BALL_TURN         = 2.0f;
 static const float REAL_DROIDEKA_BALL_STOPPED_TURN = 2.5f;
@@ -393,9 +405,7 @@ static const float REAL_DROIDEKA_ENERGY_DRAIN_SPRINT = 30.0f;
 static const float REAL_DROIDEKA_ENERGY_MIN_SPRINT = 30.0f;
 static const float DROIDEKA_ROLL_TIME   = 0.50f;
 static const float DROIDEKA_UNROLL_TIME = 1.66f;
-
 static float g_playerHeroMaxHealth = 0.0f;
-
 static float g_playerClassMaxHealth = 0.0f;
 static bool PlayerHpOldDbg()
 {
@@ -425,7 +435,6 @@ static float PlayerMaxHealthFor(bool droideka)
     if (!PlayerHpOldDbg() && g_playerClassMaxHealth > 0.0f) return g_playerClassMaxHealth;
     return droideka ? REAL_DROIDEKA_MAX_HEALTH : g_soldierMaxHealth;
 }
-
 static void LogPlayerMaxHealth(const char* where, const std::string& cls, bool droideka)
 {
     if (!PlayerHpDbg()) return;
@@ -441,7 +450,6 @@ static float g_soldierMaxStrafeSpeed = 5.25f;
 static float g_soldierJumpForwardSpeedFactor = 1.3f;
 static float g_soldierJumpStrafeSpeedFactor  = 1.0f;
 static float g_soldierMaxTurnSpeed = 5.0f;
-
 static float g_soldierMaxPitchSpeed = 1.0f;
 static float g_soldierAcceleration = 70.0f;
 static float g_soldierJumpHeight = 1.78f;
@@ -464,7 +472,6 @@ static float RealChargedMaxDamage(const WeaponStats& w, float chargeStrength)
 
 static float RealDamageAtFlightTime(const WeaponStats& w, float flightSec)
 {
-
     if (w.finalDamage < 0.0f) return BlasterBonus(w, w.maxDamage);
     if (w.damageTransitionDelay < 0.0f) return BlasterBonus(w, w.maxDamage);
     if (flightSec <= w.damageTransitionDelay) return BlasterBonus(w, w.maxDamage);
@@ -479,16 +486,13 @@ static float g_soldierSprintAccelerateTime = 0.35f;
 static float g_soldierEnergyBar = 120.0f;
 static float g_soldierEnergyRestore = 10.0f;
 static float g_soldierEnergyRestoreIdle = 15.0f;
-
 static float g_playerHeroEnergyBar = 0.0f, g_playerHeroEnergyRestore = 0.0f, g_playerHeroEnergyRestoreIdle = 0.0f;
 static float g_playerHeroEnergyDrainSprint = 0.0f, g_playerHeroEnergyMinSprint = 0.0f;
-
 static float g_playerHeroMaxSpeed = 0.0f, g_playerHeroMaxStrafe = 0.0f, g_playerHeroMaxTurn = 0.0f, g_playerHeroJumpHeight = 0.0f;
 static float PlayerMaxSpeed() { return g_playerHeroMaxSpeed > 0.0f ? g_playerHeroMaxSpeed : g_soldierMaxSpeed; }
 static float PlayerMaxStrafeSpeed() { return g_playerHeroMaxStrafe > 0.0f ? g_playerHeroMaxStrafe : g_soldierMaxStrafeSpeed; }
 static float PlayerMaxTurnSpeed() { return g_playerHeroMaxTurn > 0.0f ? g_playerHeroMaxTurn : g_soldierMaxTurnSpeed; }
 static float PlayerJumpHeight() { return g_playerHeroJumpHeight > 0.0f ? g_playerHeroJumpHeight : g_soldierJumpHeight; }
-
 static float PlayerEnergyBarFor(bool droideka)
 {
     if (g_playerHeroEnergyBar > 0.0f) return g_playerHeroEnergyBar;
@@ -496,7 +500,6 @@ static float PlayerEnergyBarFor(bool droideka)
 }
 static float g_soldierEnergyDrainSprint = 20.0f;
 static float g_soldierEnergyMinSprint = 20.0f;
-
 static float g_soldierEnergyCostRoll = 25.0f;
 static float g_soldierRollSpeedFactor = 1.5f;
 static float g_soldierEnergyCostJump = 0.0f;
@@ -510,7 +513,6 @@ static const WeaponStats& PlayerWeapon()
     if (g_playerChargedShot && g_playerWeaponValid && g_playerWeapon.charged) return *g_playerWeapon.charged;
     return g_playerWeaponValid ? g_playerWeapon : g_baseWeaponDefaults;
 }
-
 static bool g_boltRangeOld = false;
 static float PlayerShotReach()
 {
@@ -548,7 +550,6 @@ static const ControlSpeedRow& GetControlSpeedRow(const char* name)
     for (const ControlSpeedRow& r : g_soldierControlSpeed) if (r.name == name) return r;
     return g_soldierControlSpeed[0];
 }
-
 static std::vector<ControlSpeedRow> g_playerControlSpeed;
 static const ControlSpeedRow& PlayerControlSpeedRow(const char* name)
 {
@@ -560,7 +561,6 @@ static float PlayerSprintThrust() { return PlayerControlSpeedRow("sprint").thrus
 static void PlayerBuildControlSpeed(const UnitLoadout& lo, const std::string& cls)
 {
     g_playerControlSpeed.clear();
-
     for (size_t i = 0; i < lo.classControlSpeed.size(); ++i)
     {
         char nameBuf[64]; float t = 0.0f, s = 0.0f, tu = 0.0f;
@@ -582,7 +582,6 @@ static const CRCChecksum ANIM_RUN_BWD = 0x152339e0u;
 static const CRCChecksum ANIM_SPRINT = 0x2a9a0de0u;
 static const CRCChecksum ANIM_JUMP = 0x1e0246c2u;
 static const CRCChecksum ANIM_FALL = 0x2af16969u;
-
 static const CRCChecksum ANIM_DEATH_FORWARD  = 0xba4de121u;
 static const CRCChecksum ANIM_DEATH_BACKWARD = 0xfd77eff5u;
 static const CRCChecksum ANIM_DEATH_LEFT     = 0x06bebc40u;
@@ -612,7 +611,6 @@ static float GetAnimBlendTime(CRCChecksum anim)
     if (anim == ANIM_JUMP) return 0.4f;
     if (anim == ANIM_FALL) return 0.8f;
     if (anim == ANIM_LANDHARD || anim == ANIM_LANDSOFT) return 0.05f;
-
     if (anim == ANIM_SHOOT) return 0.02f;
     if (anim == ANIM_RELOAD) return 0.5f;
     return 0.15f;
@@ -622,7 +620,6 @@ enum SoldierAimType { AIMTYPE_HEAD, AIMTYPE_TORSO };
 
 static SoldierAimType AimTypeForAnim(CRCChecksum anim)
 {
-
     if (anim == ANIM_WALK_FWD_ALERT || anim == ANIM_RUN_FWD_ALERT) return AIMTYPE_TORSO;
     return AIMTYPE_HEAD;
 }
@@ -658,7 +655,6 @@ Vector4 ModelQuatFromFacingYaw(float facingYaw)
 
 static bool AnimLoops(CRCChecksum anim)
 {
-
     return anim != ANIM_JUMP && anim != ANIM_LANDHARD && anim != ANIM_LANDSOFT
         && anim != ANIM_DIVE_FORWARD
         && anim != ANIM_DEATH_FORWARD && anim != ANIM_DEATH_BACKWARD
@@ -666,19 +662,14 @@ static bool AnimLoops(CRCChecksum anim)
 }
 
 static const CRCChecksum HP_WEAPONS_BONE_CRC = CRC::CalcLowerCRC("hp_weapons");
-
 static const CRCChecksum L_HAND_BONE_CRC = CRC::CalcLowerCRC("bone_l_hand");
 
 static const AnimationBank* g_soldierAnimBank0 = nullptr;
 static const AnimationBank* g_soldierAnimBank1 = nullptr;
-
 static const AnimationBank* g_humanBank4 = nullptr;
 extern const CRCChecksum ANIM_MINIGUN_9POSE = CRC::CalcLowerCRC("human_minigun_9pose");
-
 CRCChecksum g_riderClipByPlaced[4096];
-
 static const AnimationBank* g_droidekaAnimBank = nullptr;
-
 static const CRCChecksum ANIM_DROIDEKA_IDLE      = CRC::CalcLowerCRC("idle");
 static const CRCChecksum ANIM_DROIDEKA_DEATH     = CRC::CalcLowerCRC("death01");
 static const CRCChecksum ANIM_DROIDEKA_ROLL      = CRC::CalcLowerCRC("roll");
@@ -687,18 +678,15 @@ static const CRCChecksum ANIM_DROIDEKA_UNFOLD    = CRC::CalcLowerCRC("unfold");
 static const CRCChecksum ANIM_DROIDEKA_WALK      = CRC::CalcLowerCRC("walk_leftfoot_rightfoot");
 static const CRCChecksum ANIM_DROIDEKA_TURNLEFT  = CRC::CalcLowerCRC("turnl");
 static const CRCChecksum ANIM_DROIDEKA_TURNRIGHT = CRC::CalcLowerCRC("turnr");
-
 static const CRCChecksum ANIM_DROIDEKA_WALK_R_L   = CRC::CalcLowerCRC("walk_rightfoot_leftfoot");
 static const CRCChecksum ANIM_DROIDEKA_IDLE_TO_L  = CRC::CalcLowerCRC("idle_to_leftfoot");
 static const CRCChecksum ANIM_DROIDEKA_L_TO_IDLE  = CRC::CalcLowerCRC("leftfoot_to_idle");
 static const CRCChecksum ANIM_DROIDEKA_R_TO_IDLE  = CRC::CalcLowerCRC("rightfoot_to_idle");
 static float DekaTableClipRate(CRCChecksum a)
 {
-
     return (a == ANIM_DROIDEKA_IDLE_TO_L || a == ANIM_DROIDEKA_WALK
             || a == ANIM_DROIDEKA_WALK_R_L || a == ANIM_DROIDEKA_L_TO_IDLE || a == ANIM_DROIDEKA_R_TO_IDLE) ? kDekaTableClipRate : 1.0f;
 }
-
 static bool PlayerAnimLoops(CRCChecksum anim)
 {
     if (anim == ANIM_DROIDEKA_DEATH || anim == ANIM_DROIDEKA_FOLD || anim == ANIM_DROIDEKA_UNFOLD) return false;
@@ -706,5 +694,4 @@ static bool PlayerAnimLoops(CRCChecksum anim)
         || anim == ANIM_DROIDEKA_L_TO_IDLE || anim == ANIM_DROIDEKA_R_TO_IDLE) return false;
     return AnimLoops(anim);
 }
-
 static const AnimationBank* g_soldierAnimBank2 = nullptr;

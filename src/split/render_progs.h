@@ -1,15 +1,14 @@
 
+
 struct SoldierAnimChannel
 {
     CRCChecksum anim = 0;
     const AnimationBank* bank = nullptr;
     float clockSec = 0.0f;
     float blend = 0.0f;
-
     float targetBlend = 1.0f;
     bool  looping = false;
     bool  active = false;
-
     bool  rawSample = false;
     List<Bone> pose;
 };
@@ -22,7 +21,6 @@ static void BlendAnimChannelOnto(List<Bone>& accum, const List<Bone>& channelPos
     if (channelBlend <= 0.0f) return;
     for (size_t i = 0; i < n; ++i)
     {
-
         const float alpha = (i < perBoneMask.size() && perBoneMask[i]) ? 1.0f : 0.0f;
         const float w = channelBlend * alpha;
         if (w <= 0.0f) continue;
@@ -32,7 +30,6 @@ static void BlendAnimChannelOnto(List<Bone>& accum, const List<Bone>& channelPos
             accum[i].m_Rotation = channelPose[i].m_Rotation;
             continue;
         }
-
         accum[i].m_Position = Lerp3(accum[i].m_Position, channelPose[i].m_Position, w);
         accum[i].m_Rotation = QuatSlerp(accum[i].m_Rotation, channelPose[i].m_Rotation, w);
     }
@@ -50,7 +47,6 @@ static bool UpdateAnimChannel(SoldierAnimChannel& ch, const List<Bone>& bindBone
     if (!paused)
     {
         ch.clockSec += deltaSec;
-
         const float rate = (blendTimeSec > 0.0001f) ? (deltaSec / blendTimeSec) : 1.0f;
         if (ch.blend < ch.targetBlend)
         {
@@ -104,12 +100,10 @@ static void BuildShadowCasters(const Model& model, ModelData& out)
         if (!model.GetShadowVolume(pi, sv)) continue;
         ShadowCasterSet::Part part;
         part.verts.assign((size_t)sv.vertexCount * 12, 0.0f);
-
         for (uint32_t i = 2; i < sv.indexCount; ++i)
         {
             uint16_t a = sv.stripIndices[i - 2], b = sv.stripIndices[i - 1], c = sv.stripIndices[i];
             if (a == b || b == c || a == c || a >= sv.vertexCount || b >= sv.vertexCount || c >= sv.vertexCount) continue;
-
             if (i & 1) std::swap(a, b);
             part.tris.push_back(a); part.tris.push_back(b); part.tris.push_back(c);
         }
@@ -120,7 +114,6 @@ static void BuildShadowCasters(const Model& model, ModelData& out)
         };
         if (sv.cornerB != nullptr)
         {
-
             bool okBones = true;
             for (uint32_t v = 0; v < sv.vertexCount && okBones; ++v)
             {
@@ -132,7 +125,6 @@ static void BuildShadowCasters(const Model& model, ModelData& out)
         }
         else
         {
-
             int bone = -1;
             if (hasSkel)
                 for (size_t bi = 0; bi < skel.Size(); ++bi)
@@ -153,7 +145,6 @@ static void BuildShadowCasters(const Model& model, ModelData& out)
                 put(c, sv.positions[c], sv.positions[a], sv.positions[b], (float)bone, (float)bone, (float)bone);
             }
         }
-
         {
             struct K { float v[9]; bool operator<(const K& o) const { return memcmp(v, o.v, sizeof(v)) < 0; } };
             auto sortedKey = [](const float* A, const float* B, const float* C) {
@@ -172,7 +163,6 @@ static void BuildShadowCasters(const Model& model, ModelData& out)
                 const float* c = &part.verts[(size_t)f * 12];
                 float* d = &canon[(size_t)v * 13];
                 memcpy(d, c, 12 * sizeof(float));
-
                 float corner = 0.0f;
                 if (memcmp(o, c + 3, 12) == 0 && o[9] == c[10]) corner = 1.0f;
                 else if (memcmp(o, c + 6, 12) == 0 && o[9] == c[11]) corner = 2.0f;
@@ -190,13 +180,11 @@ static bool g_modelTexturesDxt = true;
 static bool g_texShareByName = true;
 static int g_dxtUploadMode = 0;
 static uint32_t g_dxtSegments = 0, g_rgbaSegments = 0;
-
 struct CollisionLayerSelect
 {
     bool soldierSet = false, ordnanceSet = false;
     std::vector<std::string> soldier, ordnance, vehicleOnly;
     static bool Has(const std::vector<std::string>& v, const std::string& n) { return std::find(v.begin(), v.end(), n) != v.end(); }
-
     int Select(const std::string& lowerName) const
     {
         if (Has(vehicleOnly, lowerName)) return 0;
@@ -210,7 +198,6 @@ static void BuildModelData(const Model& model, ModelData& out,
     bool worldFloorFallback = false,
     const CollisionLayerSelect* layers = nullptr)
 {
-
     struct BmdProf { uint64_t t0 = sceKernelGetProcessTimeWide(), last = t0; ~BmdProf() { g_m532BmdUs[3] += sceKernelGetProcessTimeWide() - last; } void Mark(int k) { const uint64_t t = sceKernelGetProcessTimeWide(); g_m532BmdUs[k] += t - last; last = t; } } bmdProf;
     out.debugName = model.GetName().Buffer();
     BuildShadowCasters(model, out);
@@ -255,10 +242,8 @@ static void BuildModelData(const Model& model, ModelData& out,
 
     {
         List<CollisionPrimitive> prims = model.GetCollisionPrimitives();
-
         List<Bone> primBones;
         std::vector<BoneWorldTransform> primBoneWorld;
-
         static int s_primRigidOld = -1;
         if (s_primRigidOld < 0)
         {
@@ -269,7 +254,6 @@ static void BuildModelData(const Model& model, ModelData& out,
             primBoneWorld = ComputeBoneWorldTransforms(primBones);
         for (size_t p = 0; p < prims.Size(); ++p)
         {
-
             int layerSel = -1;
             if (layers != nullptr)
             {
@@ -281,7 +265,6 @@ static void BuildModelData(const Model& model, ModelData& out,
             if (layerSel < 0 && !IsSoldierCollisionMask(prims[p].GetMaskFlags())) continue;
 
             {
-
                 const std::string pname = prims[p].GetName().Buffer();
                 if (layerSel < 0 && pname.find("vehicle") != std::string::npos) continue;
             }
@@ -320,7 +303,6 @@ static void BuildModelData(const Model& model, ModelData& out,
                 cc.localMinY = primPos.m_Y - b * 0.5f;
                 cc.localMaxY = primPos.m_Y + b * 0.5f;
                 out.collisionCircles.push_back(cc);
-
                 {
                     const Vector4 cylRot = QuatMultiply(primParentRot, prims[p].GetRotation());
                     logf("  M470 cylinder solid: %s r %.2f h %.2f\n", model.GetName().Buffer(), a, b);
@@ -345,7 +327,6 @@ static void BuildModelData(const Model& model, ModelData& out,
                         out.solidTris.push_back(CollisionFloorTri{ capTop, ring[1][e2], ring[1][e] });
                         out.solidTris.push_back(CollisionFloorTri{ capBot, ring[0][e], ring[0][e2] });
                     }
-
                     if (QuatRotateVector(cylRot, Vector3(0.0f, 1.0f, 0.0f)).m_Y > 0.7f)
                     {
                         const int capSides = std::max(12, std::min(160, (int)ceilf(6.2831853f * a / 4.0f)));
@@ -363,14 +344,11 @@ static void BuildModelData(const Model& model, ModelData& out,
             }
             else if (t == ECollisionPrimitiveType::Cube && prims[p].GetCubeDims(a, b, c))
             {
-
                 Vector4 primRot = QuatMultiply(primParentRot, prims[p].GetRotation());
                 Vector3 top[4], bot[4];
                 {
-
                     const float sx[4] = { -a,  a,  a, -a };
                     const float sz[4] = { -c, -c,  c,  c };
-
                     const Vector3 localUp = QuatRotateVector(primRot, Vector3(0.0f, 1.0f, 0.0f));
                     const float upB = (localUp.m_Y >= 0.0f) ? b : -b;
                     for (int e = 0; e < 4; ++e)
@@ -411,7 +389,6 @@ static void BuildModelData(const Model& model, ModelData& out,
                     out.solidTris.push_back(CollisionFloorTri{ top[0], top[2], top[3] });
                     out.solidTris.push_back(CollisionFloorTri{ bot[0], bot[2], bot[1] });
                     out.solidTris.push_back(CollisionFloorTri{ bot[0], bot[3], bot[2] });
-
                     for (int e = 0; e < 4; ++e)
                     {
                         const int e2 = (e + 1) % 4;
@@ -436,7 +413,6 @@ static void BuildModelData(const Model& model, ModelData& out,
             if (meshSel == 1 || (meshSel < 0 && IsSoldierCollisionMask(cm.GetMaskFlags())))
             {
                 cm.GetVertexBuffer(cmVCount, cmVerts);
-
                 cm.GetIndexBuffer(ETopology::TriangleList, cmICount, cmIndices);
             }
 
@@ -450,7 +426,6 @@ static void BuildModelData(const Model& model, ModelData& out,
                     uint32_t fvc = 0, fic = 0; Vector3* fv = nullptr; uint16_t* fi = nullptr;
                     fsegs[fs].GetVertexBuffer(fvc, fv); fsegs[fs].GetIndexBuffer(fic, fi);
                     if (fv == nullptr || fi == nullptr) continue;
-
                     if (((uint32_t)fsegs[fs].GetMaterial().GetFlags() & (uint32_t)EMaterialFlags::Transparent) != 0) continue;
                     const bool strip = fsegs[fs].GetTopology() == ETopology::TriangleStrip;
                     for (uint32_t i = 0; i + 2 < fic; i += strip ? 1 : 3)
@@ -482,7 +457,6 @@ static void BuildModelData(const Model& model, ModelData& out,
                     const Vector3& tc = cmVerts[cmIndices[i + 2]];
                     const float e1x = tb.m_X - ta.m_X, e1y = tb.m_Y - ta.m_Y, e1z = tb.m_Z - ta.m_Z;
                     const float e2x = tc.m_X - ta.m_X, e2y = tc.m_Y - ta.m_Y, e2z = tc.m_Z - ta.m_Z;
-
                     const float nx = e1y * e2z - e1z * e2y;
                     const float ny = e1z * e2x - e1x * e2z;
                     const float nz = e1x * e2y - e1y * e2x;
@@ -493,14 +467,12 @@ static void BuildModelData(const Model& model, ModelData& out,
 
                     if (fabsf(ny) / nlen > WALL_NORMAL_Y_MAX)
                     {
-
                         out.floorTris.push_back(CollisionFloorTri{ ta, tb, tc });
                         continue;
                     }
 
                     const float triMinY = fminf(ta.m_Y, fminf(tb.m_Y, tc.m_Y));
                     const float triMaxY = fmaxf(ta.m_Y, fmaxf(tb.m_Y, tc.m_Y));
-
                     {
                         CollisionSegment seg;
                         seg.localA = ta;
@@ -569,11 +541,9 @@ static void BuildModelData(const Model& model, ModelData& out,
     }
 
     bmdProf.Mark(4);
-
     for (uint32_t si = 0; si < (uint32_t)out.collisionSegments.size(); ++si)
     {
         const CollisionSegment& seg = out.collisionSegments[si];
-
         float minX = fminf(seg.localA.m_X, seg.localB.m_X);
         float maxX = fmaxf(seg.localA.m_X, seg.localB.m_X);
         float minZ = fminf(seg.localA.m_Z, seg.localB.m_Z);
@@ -649,7 +619,6 @@ static void BuildModelData(const Model& model, ModelData& out,
         {
             const float cx = (v.localA.m_X + v.localB.m_X + v.localC.m_X) / 3.0f, cy = (v.localA.m_Y + v.localB.m_Y + v.localC.m_Y) / 3.0f, cz = (v.localA.m_Z + v.localB.m_Z + v.localC.m_Z) / 3.0f;
             bool covered = false; float y;
-
             const int32_t gx = (int32_t)floorf(cx / SEGMENT_GRID_CELL), gz = (int32_t)floorf(cz / SEGMENT_GRID_CELL);
             for (int32_t dz = -1; dz <= 1 && !covered; ++dz)
             for (int32_t dx = -1; dx <= 1 && !covered; ++dx)
@@ -661,9 +630,7 @@ static void BuildModelData(const Model& model, ModelData& out,
             }
             if (!covered) { out.floorTris.push_back(v); ++kept; }
         }
-
         unsigned walls = 0;
-
         if (false && kept > 0)
         {
             for (const CollisionFloorTri& w : visWallCand)
@@ -692,7 +659,6 @@ static void BuildModelData(const Model& model, ModelData& out,
         }
         if (kept > 0) logf("M496 visible floors: \"%s\" - %u of %u drawn floor tri(s) walkable (rest covered by its collision), %u drawn stair wall(s)\n", model.GetName().Buffer(), kept, (unsigned)visCand.size(), walls);
     }
-
     {
         float mnx = 1e30f, mxx = -1e30f, mnz = 1e30f, mxz = -1e30f;
         auto acc = [&](const Vector3& p)
@@ -712,7 +678,6 @@ static void BuildModelData(const Model& model, ModelData& out,
             out.collHalfX = (mxx - mnx) * 0.5f; out.collHalfZ = (mxz - mnz) * 0.5f;
             out.collOffX = (mxx + mnx) * 0.5f; out.collOffZ = (mxz + mnz) * 0.5f;
             out.collValid = true;
-
             float mny = 1e30f, mxy = -1e30f;
             for (const CollisionFloorTri& t : out.solidTris)
                 for (int k = 0; k < 3; ++k)
@@ -760,7 +725,6 @@ static void BuildModelData(const Model& model, ModelData& out,
     for (size_t i = 0; i < segs.Size(); ++i)
     try
     {
-
         const Segment& s = segs[i];
         SegmentData sd;
         sd.tag = s.GetTag().Buffer();
@@ -799,11 +763,9 @@ static void BuildModelData(const Model& model, ModelData& out,
             if (s.GetMaterial().GetTextureName(0, tn)) { tl = tn.Buffer(); for (char& ch : tl) ch = (char)tolower((unsigned char)ch); }
             uint32_t cc = 0; LibSWBF2::Types::Color4u8* cols = nullptr;
             const bool hudSeg = (tl.compare(0, 4, "hud_") == 0 || tl == "white");
-
             if (!hudSeg && s.GetVertexColors(cc, cols) && cc == sd.vCount)
             {
                 sd.bakedColors.resize((size_t)cc * 4);
-
                 const bool keepAlpha = ((uint32_t)s.GetMaterial().GetFlags() & (uint32_t)EMaterialFlags::Transparent) != 0;
                 for (uint32_t k = 0; k < cc; ++k)
                 {
@@ -832,7 +794,6 @@ static void BuildModelData(const Model& model, ModelData& out,
                 memcpy(sd.normals, rawNormals, sizeof(Vector3) * nCount);
             }
         }
-
         if (!hasSkeleton && !sd.rigidBone.empty() && out.rigidBones.Size() > 0)
         {
             const std::vector<BoneWorldTransform>& s_rw = rigidWorld;
@@ -863,7 +824,6 @@ static void BuildModelData(const Model& model, ModelData& out,
             std::vector<uint8_t> perVertexBone;
             if (hasWeights && wCount == sd.vCount)
             {
-
                 perVertexBone.resize(sd.vCount);
                 for (uint32_t v = 0; v < sd.vCount; ++v) perVertexBone[v] = weights[v].m_BoneIndex;
             }
@@ -890,7 +850,6 @@ static void BuildModelData(const Model& model, ModelData& out,
 
             if (!perVertexBone.empty())
             {
-
                 Vector3* localVerts = new Vector3[sd.vCount];
                 uint8_t* boneIndices = new uint8_t[sd.vCount];
                 for (uint32_t v = 0; v < sd.vCount; ++v)
@@ -947,10 +906,8 @@ static void BuildModelData(const Model& model, ModelData& out,
         const Texture* tex = mat.GetTexture(0);
         if (tex != nullptr)
         {
-
             static const uint8_t kTextureMipDrop = 1;
             const uint8_t availableMips = (uint8_t)tex->GetNumMipMaps();
-
             uint16_t l0w = 0, l0h = 0; uint32_t l0f = 0; const uint8_t* l0s = nullptr; size_t l0z = 0;
             const bool smallTex = tex->GetRawImageData(0, l0w, l0h, l0f, l0s, l0z) && (l0w < 64 || l0h < 64);
             const uint8_t useMip = (!smallTex && availableMips > kTextureMipDrop) ? kTextureMipDrop : 0;
@@ -998,7 +955,6 @@ static void BuildModelData(const Model& model, ModelData& out,
             }
             if (sd.scrolling)
             {
-
                 sd.scrollU = ZeroScrollRate(mat.GetFirstParameter());
                 sd.scrollV = ZeroScrollRate(mat.GetSecondParameter());
             }
@@ -1033,7 +989,6 @@ static void BuildModelData(const Model& model, ModelData& out,
 static const int GPU_SKIN_MAX_BONES = 64;
 static GLuint g_skinProg = 0;
 static bool g_gpuSkinOk = false;
-
 struct SkProgLocs
 {
     GLint mv = -1, proj = -1, bones = -1, lightDir = -1, light2Dir = -1, light2Col = -1,
@@ -1051,16 +1006,12 @@ static float g_sunEyeDir[3] = { 0.0f, 1.0f, 0.0f };
 static float g_sunAmbient[4] = { 0, 0, 0, 1 }, g_sunDiffuse[4] = { 1, 1, 1, 1 };
 float g_fogColor[4] = { 0, 0, 0, 1 };
 float g_fogStart = 0.0f, g_fogEnd = 1.0f;
-
 float g_skyFarU[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-
 float g_fogBand[2] = { 0.0f, 0.0f };
 static GLuint g_skyFarTex = 0, g_skyFarFbo = 0;
-
 static float g_skyClearCol[3] = { 0.0f, 0.0f, 0.0f };
 static bool g_skyClearSet = false;
 static std::string g_skyClearTex;
-
 struct FarSceneRule { bool on = false, fogOn = false; float b = 0.0f, c = 0.0f, far = 0.0f, fogNear = 0.0f, fogFar = 0.0f; };
 static FarSceneRule g_farScene;
 static bool g_skyDateMask = false;
@@ -1069,11 +1020,9 @@ static bool g_alphaLeakDbg = false;
 static bool g_glowOldDbg = false;
 static bool g_ewokParkDbg = false;
 static bool g_blastGlowDbg = false;
-
 bool g_taunRateOldDbg = false;
 bool g_taunSeatStaticDbg = false;
 bool g_taunAiSeatDbg = false;
-
 bool g_riderExposeOldDbg = false;
 bool g_taunRideDbg = false;
 bool g_walkRampDbg = false;
@@ -1091,7 +1040,6 @@ static uint32_t g_gpuSkinDraws = 0, g_gpuSkinModels = 0;
 static const int DYN_LIGHTS = 2;
 struct DynLight { Vector3 pos; float radius; float r, g, b; float age, life; float raw = 1.0f; };
 static std::vector<DynLight> g_dynLights;
-
 struct LevelOmniLight { Vector3 pos; float radius, r, g, b; std::string src; };
 static std::vector<LevelOmniLight> g_levelOmniLights;
 static float g_dynWorld[DYN_LIGHTS][4] = {};
@@ -1104,7 +1052,6 @@ static void AddDynLight(const Vector3& pos, float radius, const float rgba[4], f
     const float a = rgba[3] / 255.0f;
     g_dynLights.push_back(DynLight{ pos, radius, rgba[0] / 255.0f * a, rgba[1] / 255.0f * a, rgba[2] / 255.0f * a, 0.0f, life, a > 0.0f ? 1.0f / a : 1.0f });
 }
-
 static const float SHAKE_DEG_PER_UNIT = 4.0f;
 static float g_camShakeAmp = 0.0f, g_camShakeLeft = 0.0f, g_camShakeLen = 0.0f;
 static void AddCameraShake(float amount, float length)
@@ -1125,7 +1072,6 @@ static void DynLightsToEye(const float view[16])
         g_dynEye[i][3] = w[3];
     }
 }
-
 static const int LVL_LIGHTS = 3;
 static float g_lvlWorld[LVL_LIGHTS][4] = {};
 static float g_lvlCol[LVL_LIGHTS][4] = {};
@@ -1141,7 +1087,6 @@ static void LvlLightsToEye(const float view[16])
         g_lvlEye[i][3] = w[3];
     }
 }
-
 #define DYN_LIGHT_CG \
 "uniform float4 UdynPos[2];\n" \
 "uniform float4 UdynCol[2];\n" \
@@ -1186,7 +1131,6 @@ static bool g_smDebugDraw = false;
 static bool g_smSampleOff = false;
 static bool g_smDebugTerrain = false;
 static uint64_t g_smUs = 0;
-
 static float g_shadowFactorForMap = 0.6f;
 void Mat4MultiplySm(const float a[16], const float b[16], float out[16])
 {
@@ -1194,7 +1138,6 @@ void Mat4MultiplySm(const float a[16], const float b[16], float out[16])
         for (int r = 0; r < 4; ++r)
             out[c * 4 + r] = a[0 * 4 + r] * b[c * 4 + 0] + a[1 * 4 + r] * b[c * 4 + 1] + a[2 * 4 + r] * b[c * 4 + 2] + a[3 * 4 + r] * b[c * 4 + 3];
 }
-
 static void BindShadowReceiver(GLint pLoc, GLint texLoc, bool receive = true)
 {
     const float p[4] = { (g_smActive && !g_smSampleOff && receive) ? 1.0f : 0.0f, g_shadowFactorForMap, SHADOW_MAP_BIAS, 1.0f / (float)SHADOW_MAP_SIZE };
@@ -1204,7 +1147,6 @@ static void BindShadowReceiver(GLint pLoc, GLint texLoc, bool receive = true)
     glBindTexture(GL_TEXTURE_2D, g_smActive ? g_smTex : 0);
     glActiveTexture(GL_TEXTURE0);
 }
-
 static void SetShadowReceiverModel(GLint mvpLoc, const float model[16])
 {
     if (mvpLoc < 0) return;
@@ -1332,7 +1274,6 @@ float4 main(float4 vColor : COLOR, float2 vUV : TEXCOORD0, float4 vShadow : TEXC
 
 static bool OpaqueFragCg(std::string& out)
 {
-
     static const char* const kDropDither =
         "    if (Ufade.x > 0.0f || Ufade.y > 0.0f)\n"
         "    {\n"
@@ -1444,7 +1385,6 @@ static bool CompileCgCached(GLuint sh, const char* src, GLint len)
             g_shaderCacheUs += sceKernelGetProcessTimeWide() - t0;
             return true;
         }
-
         shark_clear_output();
         ++g_shaderCacheFails;
         checkpointf("M540 shader cache: %s shader failed to compile (see the shark lines above)", frag ? "fragment" : "vertex");
@@ -1528,7 +1468,6 @@ static bool InitSkinProgVariant(GLuint& prog, SkProgLocs& L, const char* fragSrc
 static void InitGpuSkinning(const float sunDir[4], const float sunAmbient[4], const float sunDiffuse[4],
                             const float fogColor[3], float fogStart, float fogEnd)
 {
-
     float mv[16]; glGetFloatv(GL_MODELVIEW_MATRIX, mv);
     float ex = mv[0] * sunDir[0] + mv[4] * sunDir[1] + mv[8] * sunDir[2];
     float ey = mv[1] * sunDir[0] + mv[5] * sunDir[1] + mv[9] * sunDir[2];
@@ -1549,7 +1488,6 @@ static void InitGpuSkinning(const float sunDir[4], const float sunAmbient[4], co
     checkpointf("M364 GPU skinning: program READY (mv=%d proj=%d bones=%d light=%d fog=%d) sunEye=(%.2f,%.2f,%.2f)",
         (int)g_skloc.mv, (int)g_skloc.proj, (int)g_skloc.bones, (int)g_skloc.lightDir, (int)g_skloc.fogFar,
         g_sunEyeDir[0], g_sunEyeDir[1], g_sunEyeDir[2]);
-
     std::string src;
     if (OpaqueFragCg(src) && InitSkinProgVariant(g_skinOpaqueProg, g_sklocOpaque, src.c_str(), "fragment (opaque)"))
     {
@@ -1561,7 +1499,6 @@ static void InitGpuSkinning(const float sunDir[4], const float sunAmbient[4], co
 }
 
 static GLuint g_worldProg = 0; static bool g_worldProgOk = false;
-
 struct WorldProgLocs
 {
     GLint mv = -1, proj = -1, sun = -1, sunCol = -1, light2Dir = -1, light2Col = -1,
@@ -1625,7 +1562,6 @@ void main(float3 aPos, float3 aNormal, float2 aUV, float4 aColor,
     vSpec = (ndl > 0.0f) ? Uspec.rgb * pow(max(0.0f, dot(en, hv)), max(Uspec.a, 1.0f)) : float3(0.0f, 0.0f, 0.0f); // M485
 }
 )";
-
 static bool InitWorldProgVariant(GLuint& prog, WorldProgLocs& L, const char* fragSrc, const char* label)
 {
     GLuint vs = glCreateShader(GL_CG_VERTEX_SHADER_EXT);
@@ -1669,7 +1605,6 @@ static void InitWorldProgram()
     { checkpoint("M458 world program FAILED to link - fixed function stays in use"); return; }
     g_worldProgOk = true;
     checkpointf("M458 world program READY (mv=%d mode=%d sun=%d)", (int)g_wloc.mv, (int)g_wloc.mode, (int)g_wloc.sun);
-
     std::string src;
     if (OpaqueFragCg(src) && InitWorldProgVariant(g_worldOpaqueProg, g_wlocOpaque, src.c_str(), "world fragment (opaque)"))
     {
@@ -1693,7 +1628,6 @@ static void InitWorldDiagProgs()
         g_worldNoShadowOk = true;
     if (WorldFragVariant(v, false, true) && InitWorldProgVariant(g_worldNoTexProg, g_wlocNoTex, v.c_str(), "world fragment (no texture, diagnostic)"))
         g_worldNoTexOk = true;
-
     g_worldGateShadowOk = false;
     checkpointf("M533 fragab programs: noshadow %d notex %d gated-shadow %d (gate is in the base program now)",
                 (int)g_worldNoShadowOk, (int)g_worldNoTexOk, (int)g_worldGateShadowOk);
@@ -1708,12 +1642,10 @@ static GLuint WorldProgForVar(int v)
     if (v == 5) return g_worldGateShadowProg;
     return g_worldProg;
 }
-
 static void Mat4Multiply(const float a[16], const float b[16], float out[16]);
 static uint64_t g_shadowUs = 0;
 static GLuint g_shadowProg = 0; static bool g_shadowProgOk = false;
 static GLint g_uShMv = -1, g_uShProj = -1, g_uShBones = -1, g_uShLight = -1, g_uShExt = -1, g_uShPlane = -1, g_uShColor = -1;
-
 static const float SHADOW_EXTRUDE_M = 25.0f;
 static const float SHADOW_CAST_RANGE_M = 34.0f;
 struct ShadowCaster { const ModelData* md; float model[16]; float groundY; float reach = 1.0f; };
@@ -1797,10 +1729,8 @@ static void UploadShadowCasters(ShadowCasterSet& set)
     set.uploaded = true;
 }
 static uint32_t g_shadowCastersDrawn = 0;
-
 static void DrawShadowVolumes(const float view[16])
 {
-
     g_shadowCastersDrawn = 0;
     if (!g_shadowProgOk || g_shadowCasters.empty()) return;
     const uint64_t shT0 = sceKernelGetProcessTimeWide();
@@ -1817,7 +1747,6 @@ static void DrawShadowVolumes(const float view[16])
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, g_worldAlphaMask ? GL_FALSE : GL_TRUE);
-
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-1.0f, -64.0f);
     glUseProgram(g_shadowProg);
@@ -1833,14 +1762,12 @@ static void DrawShadowVolumes(const float view[16])
         if (!set.uploaded) UploadShadowCasters(set);
         float mv[16]; Mat4Multiply(view, c.model, mv);
         glUniformMatrix4fv(g_uShMv, 1, GL_FALSE, mv);
-
         auto toModelDir = [&](const float w[3], float o[3]) {
             o[0] = c.model[0] * w[0] + c.model[1] * w[1] + c.model[2] * w[2];
             o[1] = c.model[4] * w[0] + c.model[5] * w[1] + c.model[6] * w[2];
             o[2] = c.model[8] * w[0] + c.model[9] * w[1] + c.model[10] * w[2]; };
         float lm[3]; toModelDir(L, lm);
         glUniform3fv(g_uShLight, 1, lm);
-
         const float up[3] = { 0.0f, 1.0f, 0.0f };
         float nm[3]; toModelDir(up, nm);
         const float rel[3] = { 0.0f - c.model[12] * 0.0f, c.groundY - c.model[13], 0.0f };
@@ -1885,7 +1812,6 @@ void main(float3 aPos, float3 aNormal, float2 aUV, float aBone,
     vDepth = gl_Position.z * 0.5f + 0.5f;
 }
 )";
-
 static const char* kShadowCasterFragCg = R"(
 uniform float Ureach;
 float4 main(float vDepth : TEXCOORD0) : COLOR
@@ -1933,7 +1859,6 @@ static void InitShadowMap()
     checkpointf("M473 shadow map: %s (%dx%d, +-%.0f m)", g_smOk ? "READY" : "framebuffer INCOMPLETE - projected shadows stay",
         SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SHADOW_MAP_HALF_M);
 }
-
 static const int STATIC_SM_SIZE = 1024;
 static GLuint g_staticSmTex = 0;
 static float g_staticSmMat[16];
@@ -1961,7 +1886,6 @@ static void BuildStaticShadowMap(const std::vector<PlacedInstance>& placed, cons
     GLint linked = 0; glGetProgramiv(prog, GL_LINK_STATUS, &linked);
     if (!linked) { checkpoint("M485 static shadows: caster program did not link"); return; }
     const GLint uMvp = glGetUniformLocation(prog, "Umvp");
-
     const float* L = g_sunWorldDir;
     const float f[3] = { -L[0], -L[1], -L[2] };
     float sx = -f[2], sy = 0.0f, sz = f[0];
@@ -1975,7 +1899,6 @@ static void BuildStaticShadowMap(const std::vector<PlacedInstance>& placed, cons
         for (int k = 0; k < 3; ++k) { lo[k] = fminf(lo[k], v[k]); hi[k] = fmaxf(hi[k], v[k]); }
     }
     lo[2] -= 1.0f; hi[2] += 1.0f;
-
     const float view[16] = { sx, ux, -f[0], 0,  sy, uy, -f[1], 0,  sz, uz, -f[2], 0,  0, 0, 0, 1 };
     const float n = lo[2], fa = hi[2];
     const float ortho[16] = { 2.0f / (hi[0] - lo[0]), 0, 0, 0,  0, 2.0f / (hi[1] - lo[1]), 0, 0,  0, 0, -2.0f / (fa - n), 0,
@@ -2045,19 +1968,16 @@ static void BuildStaticShadowMap(const std::vector<PlacedInstance>& placed, cons
     glDeleteFramebuffers(1, &fbo); glDeleteRenderbuffers(1, &rb);
     glBindTexture(GL_TEXTURE_2D, 0);
     g_staticSmOn = true;
-
     checkpointf("M485 static shadows: %u casters (%u tris) into %dx%d over %.0f x %.0f m (light space), %.1f ms",
                 casters, tris, STATIC_SM_SIZE, STATIC_SM_SIZE, hi[0] - lo[0], hi[1] - lo[1],
                 (sceKernelGetProcessTimeWide() - t0) / 1000.0f);
 }
-
 static void RenderShadowMap(const Vector3& centre)
 {
     g_smActive = false; g_smCastersDrawn = 0; g_smUs = 0;
     if (!g_smOk || g_shadowCasters.empty()) return;
     const uint64_t t0 = sceKernelGetProcessTimeWide();
     g_shadowFactorForMap = g_shadowFactor;
-
     const float* L = g_shadowLightDir;
     const float f[3] = { -L[0], -L[1], -L[2] };
     float sx = f[1] * 0.0f - f[2] * 1.0f, sy = f[2] * 0.0f - f[0] * 0.0f, sz = f[0] * 1.0f - f[1] * 0.0f;
@@ -2076,7 +1996,6 @@ static void RenderShadowMap(const Vector3& centre)
     Mat4MultiplySm(bias, vp, g_smTexVP);
     glBindFramebuffer(GL_FRAMEBUFFER, g_smFbo);
     glViewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-
     glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
     glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_POLYGON_OFFSET_FILL);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
@@ -2130,7 +2049,6 @@ static void BeginWorldBatch(const float proj[16], bool fogOn, int variant)
     if (L.lvlPos >= 0) glUniform4fv(L.lvlPos, LVL_LIGHTS, &g_lvlEye[0][0]);
     if (L.lvlCol >= 0) glUniform4fv(L.lvlCol, LVL_LIGHTS, &g_lvlCol[0][0]);
     const float sun[4] = { g_sunColor[0] * StaticSunK(), g_sunColor[1] * StaticSunK(), g_sunColor[2] * StaticSunK(), 1.0f };
-
     const float flat[4] = { 0.5f * (g_ambTop[0] + g_ambBottom[0]), 0.5f * (g_ambTop[1] + g_ambBottom[1]), 0.5f * (g_ambTop[2] + g_ambBottom[2]), 1.0f };
     glUniform4fv(L.sunCol, 1, sun);
     glUniform4fv(L.ambTop, 1, flat);
@@ -2152,7 +2070,6 @@ static void BeginWorldBatch(const float proj[16], bool fogOn, int variant)
     glEnableVertexAttribArray(2);
     glEnableVertexAttribArray(3);
 }
-
 static void DrawWorldSegment(const SegmentData& sd, const float mv[16], const float col[4], float animClockSec)
 {
     const WorldProgLocs& L = *g_wlocCur;
@@ -2163,14 +2080,12 @@ static void DrawWorldSegment(const SegmentData& sd, const float mv[16], const fl
     const float uvOff[2] = { (sd.scrolling ? sd.scrollU * animClockSec : 0.0f) + sd.uvOffU, (sd.scrolling ? sd.scrollV * animClockSec : 0.0f) + sd.uvOffV };
     glUniform2fv(L.uvOff, 1, uvOff);
     glUniform1f(L.useTex, (sd.texId != 0 && !(g_dbgSkip & 8192)) ? 1.0f : 0.0f);
-
     if (L.glowGain >= 0) glUniform1f(L.glowGain, (sd.glow && !sd.transparent && !g_glowOldDbg) ? 1.0f : 0.0f);
     glUniform1f(L.alphaCut, sd.hardedged ? 0.5f : -1.0f);
     {
         const float sp[4] = { sd.spec[0] * g_sunColor[0], sd.spec[1] * g_sunColor[1], sd.spec[2] * g_sunColor[2], sd.spec[3] };
         glUniform4fv(L.spec, 1, sp); glUniform1f(L.gloss, sd.glossmap ? 1.0f : 0.0f);
     }
-
     glBindBuffer(GL_ARRAY_BUFFER, prelit ? sd.bakedColorVbo : sd.interleavedVbo);
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, prelit ? 0 : 32, (const void*)0);
     glBindBuffer(GL_ARRAY_BUFFER, sd.interleavedVbo);
@@ -2179,11 +2094,8 @@ static void DrawWorldSegment(const SegmentData& sd, const float mv[16], const fl
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 32, (const void*)24);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sd.indexVbo);
     const bool emissive = g_worldAlphaMask && sd.glow;
-
     const bool opaqueWrite = g_worldAlphaMask && g_opaqueAlphaWrite && g_wlocCur == &g_wlocOpaque;
-
     const bool cutout = g_worldAlphaMask && g_opaqueAlphaWrite && sd.hardedged && !sd.transparent;
-
     if (g_alphaLeakDbg) { if ((opaqueWrite || cutout || emissive) && L.alphaOut >= 0) glUniform1f(L.alphaOut, sd.glow ? 1.0f : 0.0f); }
     else if (L.alphaOut >= 0) glUniform1f(L.alphaOut, (opaqueWrite || cutout || emissive) ? (sd.glow ? 1.0f : 0.0f) : 1.0f);
     if (cutout) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -2196,6 +2108,8 @@ static void DrawWorldSegment(const SegmentData& sd, const float mv[16], const fl
 static void EnsureGpuSkinning(std::vector<ModelData>& uniqueModels)
 {
     if (!g_gpuSkinOk) return;
+    static int s_apOld = -1;
+    if (s_apOld < 0) { s_apOld = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "armposeold")) s_apOld = 1; } }
     static std::map<const void*, std::pair<GLuint, GLuint>> s_bufByMesh;
     for (ModelData& md : uniqueModels)
     {
@@ -2239,18 +2153,22 @@ static void EnsureGpuSkinning(std::vector<ModelData>& uniqueModels)
         }
         md.gpuSkin = any && ok;
         if (md.gpuSkin) ++g_gpuSkinModels;
+        if (md.gpuSkin && md.bonePalette.empty() && !s_apOld && md.animBank != nullptr && md.bindBones.Size() > 0)
+        {
+            List<Bone> bones = md.bindBones;
+            ApplyAnimationToSkeleton(bones, *md.animBank, md.animCRC, 0, nullptr, md.rootScale != 1.0f ? md.rootScale : 0.0f, true);
+            ReskinModelFromBones(md, bones, 0, nullptr, nullptr);
+        }
     }
 }
 static uint64_t g_drawStatUs[3] = { 0, 0, 0 }; static uint32_t g_drawStatN[3] = { 0, 0, 0 };
 
 static void BeginSkinnedBatch(const float proj[16], bool fogOn, bool opaque)
 {
-
     g_sklocCur = opaque ? &g_sklocOpaque : &g_skloc;
     const SkProgLocs& L = *g_sklocCur;
     glUseProgram(opaque ? g_skinOpaqueProg : g_skinProg);
     glUniformMatrix4fv(L.proj, 1, GL_FALSE, proj);
-
     glUniform3fv(L.lightDir, 1, g_sunEyeDir);
     if (L.light2Dir >= 0) { const float c2[4] = { g_light2Color[0], g_light2Color[1], g_light2Color[2], 1.0f }; glUniform3fv(L.light2Dir, 1, g_light2EyeDir); glUniform4fv(L.light2Col, 1, c2); }
     if (L.dynPos >= 0) glUniform4fv(L.dynPos, DYN_LIGHTS, &g_dynEye[0][0]);
@@ -2280,12 +2198,10 @@ static void BeginSkinnedBatch(const float proj[16], bool fogOn, bool opaque)
     glEnableVertexAttribArray(2);
     glEnableVertexAttribArray(3);
 }
-
 static void DrawSkinnedSegmentBatched(const ModelData& md, const SegmentData& sd, const float mv[16], const float col[4], float animClockSec)
 {
     const SkProgLocs& L = *g_sklocCur;
     glUniformMatrix4fv(L.mv, 1, GL_FALSE, mv);
-
     glUniform4fv(L.bones, (GLsizei)(md.bonePalette.size() / 4), md.bonePalette.data());
     glUniform4fv(L.color, 1, col);
     glUniform1f(L.lit, sd.glow ? 0.0f : 1.0f);
@@ -2324,11 +2240,9 @@ void ReskinModelFromBones(ModelData& md, const List<Bone>& bones,
 {
     if (outFound != nullptr) *outFound = false;
     if (outExtraFound != nullptr) *outExtraFound = false;
-
     if (!md.boneCacheBuilt) BuildBoneCache(md, attachBoneCRC);
     static std::vector<BoneWorldTransform> boneWorld;
     PoseSkeletonCached(md, bones, boneWorld);
-
     if (md.headBoneIdx == -2)
     {
         md.headBoneIdx = -1;
@@ -2344,7 +2258,6 @@ void ReskinModelFromBones(ModelData& md, const List<Bone>& bones,
         *outAttachTransform = boneWorld[(size_t)md.attachBoneIdx];
         if (outFound != nullptr) *outFound = true;
     }
-
     if (outExtra != nullptr && extraBoneCRC != 0)
     {
         if (md.extraBoneIdx == -2)
@@ -2473,7 +2386,6 @@ static uint32_t AnimLodPeriodVblanks(AnimLodClass c, float dist2, bool inFrustum
     default:             return d <= 45.0f ? 2 : d <= 100.0f ? 4 : 15;
     }
 }
-
 static uint32_t g_animFrameCounter = 0;
 static void UpdateAnimatedModelBlended(ModelData& md, float frame, List<Bone>& blendState, float blendWeight,
     CRCChecksum attachBoneCRC = 0, BoneWorldTransform* outAttachTransform = nullptr, bool* outFound = nullptr,
@@ -2507,7 +2419,6 @@ static void UpdateAnimatedModelBlended(ModelData& md, float frame, List<Bone>& b
     }
     else
     {
-
         for (size_t i = 0; i < blendState.Size(); ++i)
         {
             blendState[i].m_Position = targetBones[i].m_Position;
@@ -2557,7 +2468,6 @@ static void UpdateAnimatedModelBlended(ModelData& md, float frame, List<Bone>& b
 static void CreateSegmentVBOs(ModelData& md)
 {
     g_gpuCostCurrentModel = md.debugName;
-
     if (md.isAnimated) return;
 
     for (size_t si = 0; si < md.segments.size(); ++si)
@@ -2668,9 +2578,7 @@ static const AnimationBank* LoadExternalAnimationBank(const std::string& lvlPath
     const AnimationBank* bank = extLvl->GetAnimationBank(String(bankName));
     if (bank == nullptr)
     {
-
         ReleaseLevel(extLvl);
-
         {
             long bytes = 0;
             if (FILE* bf = fopen(lvlPath.c_str(), "rb")) { fseek(bf, 0, SEEK_END); bytes = ftell(bf); fclose(bf); }
@@ -2708,7 +2616,6 @@ static const AnimationBank* LoadExternalAnimationBank(const std::string& lvlPath
     }
     logf("animation bank \"%s\" loaded from %s\n", bankName, lvlPath.c_str());
     return bank;
-
 }
 
 struct LuaBufferReaderState
@@ -2731,7 +2638,6 @@ static lua_State* g_missionLuaState = nullptr;
 
 static int GenericScriptCBStub(lua_State* L)
 {
-
     const char* name = lua_tostring(L, lua_upvalueindex(1));
     int nargs = lua_gettop(L) - 1;
     std::string msg = "Lua API stub called: ";
@@ -2771,7 +2677,6 @@ static int GlobalIndexHandler(lua_State* L)
         lua_pushnil(L);
         return 1;
     }
-
     if (key != nullptr && key[0] != '\0')
     {
         bool caps = true;
@@ -2800,7 +2705,6 @@ static int GlobalIndexHandler(lua_State* L)
                 lua_rawgeti(L, LUA_REGISTRYINDEX, justCached->second);
                 return 1;
             }
-
         }
     }
 
@@ -2826,13 +2730,10 @@ static void InstallGenericAPIStubs(lua_State* L)
 }
 
 std::vector<TeamInfo> g_teams;
-
-static int g_assaultScoreLimit = 100;
-
+static int g_assaultScoreLimit = 180;
 static int g_huntScoreLimit = 50;
 static int g_huntShowScoreLimit = 0;
 static int g_uberScoreLimit = 400;
-
 static bool HuntOldRule()
 {
     static int s_old = -1;
@@ -2867,7 +2768,6 @@ static int Lua_AddCameraShot(lua_State* L)
     CameraShot c;
     c.qw = (float)lua_tonumber(L, 1); c.qx = (float)lua_tonumber(L, 2); c.qy = (float)lua_tonumber(L, 3); c.qz = (float)lua_tonumber(L, 4);
     c.pos = Vector3((float)lua_tonumber(L, 5), (float)lua_tonumber(L, 6), (float)lua_tonumber(L, 7));
-
     if (g_map.code == "uta1" && fabsf(c.pos.m_X - 162.7f) < 0.5f && fabsf(c.pos.m_Z - 40.6f) < 0.5f)
     {
         logf("N16: uta1 AddCameraShot at (%.1f %.1f %.1f) skipped - outside the cliff ring\n", c.pos.m_X, c.pos.m_Y, c.pos.m_Z);
@@ -2918,30 +2818,44 @@ bool IsFriend(int a, int b)
     }
     return false;
 }
-
 bool IsHostile(int a, int b)
 {
     return a >= 1 && b >= 1 && !IsFriend(a, b);
 }
-
 bool IsCombatTeam(int team)
 {
     return team >= 1 && team <= 3;
 }
 
 static bool g_huntUnitsOld = false;
+static bool g_campUnitsOld = false;
 static int Lua_SetUnitCount(lua_State* L)
 {
-    { char kb[512] = {}; if (FILE* kf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t kn = fread(kb, 1, sizeof(kb) - 1, kf); kb[kn] = 0; fclose(kf); g_huntUnitsOld = strstr(kb, "huntunitsold") != nullptr; } }
+    { char kb[512] = {}; if (FILE* kf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t kn = fread(kb, 1, sizeof(kb) - 1, kf); kb[kn] = 0; fclose(kf); } g_huntUnitsOld = strstr(kb, "huntunitsold") != nullptr; g_campUnitsOld = strstr(kb, "campunitold") != nullptr; }
     int teamIdx = (int)lua_tonumber(L, 1);
     int numUnits = (int)lua_tonumber(L, 2);
-    if (g_consoleOverlay && (teamIdx == 1 || teamIdx == 2))
+    bool perTeamAnswered = false;
+    if (g_consoleOverlay && !g_campUnitsOld)
+    {
+        struct TeamUnits { const char* mission; int team; int units; };
+        static const TeamUnits kCampTeamUnits[] = {
+            { "geo1c_c", 1, 23 },
+            { "geo1c_c", 2, 25 },
+        };
+        for (const TeamUnits& tu : kCampTeamUnits)
+            if (strcasecmp(g_map.mission.c_str(), tu.mission) == 0 && teamIdx == tu.team)
+            {
+                perTeamAnswered = true;
+                if (numUnits != tu.units)
+                { logf("CONSOLE DATA: %s team %d units %d (PS2 script, per team) instead of %d\n", tu.mission, teamIdx, tu.units, numUnits); numUnits = tu.units; }
+            }
+    }
+    if (!perTeamAnswered && g_consoleOverlay && (teamIdx == 1 || teamIdx == 2))
     {
         auto it = g_consoleMissionUnits.find(g_map.mission);
         if (it != g_consoleMissionUnits.end() && it->second > 0 && it->second != numUnits)
         { logf("CONSOLE DATA: %s team %d units %d (PS2 script) instead of %d (PC script)\n", g_map.mission.c_str(), teamIdx, it->second, numUnits); numUnits = it->second; }
     }
-
     if (g_consoleOverlay && !g_huntUnitsOld)
     {
         struct TeamUnits { const char* mission; int team; int units; };
@@ -2967,12 +2881,9 @@ static int Lua_AddUnitClass(lua_State* L)
 {
     int teamIdx = (int)lua_tonumber(L, 1);
     const char* className = lua_tostring(L, 2);
-
     {
-
         std::string cn = className != nullptr ? className : "";
         for (char& ch : cn) ch = (char)tolower((unsigned char)ch);
-
         std::vector<std::string>& uc = GetOrAddTeam(teamIdx).unitClasses;
         auto at = std::find(uc.begin(), uc.end(), cn);
         if (at == uc.end()) { uc.push_back(cn); at = uc.end() - 1; }
@@ -2984,7 +2895,6 @@ static int Lua_AddUnitClass(lua_State* L)
             ti.classMin[ci] = lua_isnumber(L, 3) ? (int)lua_tonumber(L, 3) : 0;
             ti.classMax[ci] = lua_isnumber(L, 4) ? (int)lua_tonumber(L, 4) : 0x7fffffff;
         }
-
         lua_pushnumber(L, (lua_Number)(at - uc.begin()));
     }
     logf("Lua: AddUnitClass(%d, \"%s\")\n", teamIdx, className != nullptr ? className : "");
@@ -3027,7 +2937,6 @@ static int Lua_SetReinforcementCount(lua_State* L)
     int teamIdx = (int)lua_tonumber(L, 1);
     int count = (int)lua_tonumber(L, 2);
     TeamInfo& team = GetOrAddTeam(teamIdx);
-
     if (count < 0)
     {
         team.reinforcementCount = -1;
@@ -3036,8 +2945,35 @@ static int Lua_SetReinforcementCount(lua_State* L)
         checkpoint(("checkpoint: MILESTONE 28 - SetReinforcementCount(" + std::to_string(teamIdx) + ", " + std::to_string(count) + ") = unlimited").c_str());
         return 0;
     }
+    {
+        static bool s_old = false, s_read = false;
+        static std::string s_mission;
+        static uint32_t s_multSet = 0;
+        if (!s_read)
+        {
+            s_read = true;
+            if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r"))
+            {
+                char b[2048] = {}; const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f);
+                s_old = strstr(b, "conmultold") != nullptr;
+            }
+        }
+        if (s_mission != g_map.mission) { s_mission = g_map.mission; s_multSet = 0; }
+        const char* us = strrchr(g_map.mission.c_str(), '_');
+        const bool isCon = us != nullptr && strcasecmp(us, "_con") == 0;
+        if (!s_old && isCon && (s_multSet & (1u << (teamIdx & 31))) == 0)
+        {
+            const int mult = ConOptionReinforcementMult();
+            s_multSet |= 1u << (teamIdx & 31);
+            if (mult != 100)
+            {
+                const int before = count;
+                count = count * mult / 100;
+                checkpointf("MODEAUDIT3 CON mult: team %d reinforcements %d -> %d (shell iCONMult %d%%, T1d 0x0058ba90)", teamIdx, before, count, mult);
+            }
+        }
+    }
     team.reinforcementCount = count;
-
     if (team.startingReinforcementCount < 0) team.startingReinforcementCount = count;
     logf("Lua: SetReinforcementCount(%d, %d)\n", teamIdx, count);
     checkpoint(("checkpoint: MILESTONE 28 - SetReinforcementCount(" + std::to_string(teamIdx) + ", " + std::to_string(count) + ")").c_str());
@@ -3050,7 +2986,6 @@ static int Lua_AddReinforcements(lua_State* L)
     int teamIdx = (int)lua_tonumber(L, 1);
     int count = (int)lua_tonumber(L, 2);
     TeamInfo& team = GetOrAddTeam(teamIdx);
-
     if (team.reinforcementCount < 0)
     {
         logf("Lua: AddReinforcements(%d, %d) -> still UNLIMITED\n", teamIdx, count);
@@ -3062,3 +2997,4 @@ static int Lua_AddReinforcements(lua_State* L)
     FireTicketCountChangeEvent(teamIdx, team.reinforcementCount);
     return 0;
 }
+

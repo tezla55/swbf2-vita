@@ -1,4 +1,3 @@
-
 #pragma once
 
 struct VcBasis { Vector3 r, u, b; };

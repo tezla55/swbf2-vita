@@ -43,7 +43,6 @@ struct GcBuyState
     std::string lastTag;
     int selected = 0;
     float offsetA = 0.0f; GcInterp carousel;
-
     std::vector<GcInterp> techRadius;
     bool focusUsing = false; int cursorPos = 1, cursorIndex = 0; GcInterp cursorZ; GcInterp hilite; float hiliteDir = 1.0f;
     float stickX = 0.0f; bool stickHeld = false;
@@ -83,7 +82,6 @@ static void GcBuyUnload()
     for (Level* l : g_buy.lvls) if (l) Level::Destroy(l);
     g_buy = GcBuyState();
 }
-
 static void GcBuyLoad()
 {
     const std::string side = g_gc.teamCode[g_gc.humanTeam];
@@ -130,7 +128,6 @@ static void GcBuyLoad()
                         }
                     u.weapon = wi;
                 }
-
                 u.base = GcBuyFindClip(lk->second.banks, lk->second.unselLower);
                 if (lk->second.unselUpper != lk->second.unselLower) u.upper = GcBuyFindClip(lk->second.banks, lk->second.unselUpper);
                 u.looping = !lk->second.oneshot;
@@ -185,13 +182,11 @@ static void GcBuyProjection(float& W, float& H)
     glMatrixMode(GL_PROJECTION); glLoadIdentity(); glFrustum(-t, t, -t * H / W, t * H / W, 1.0, 10000.0);
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
 }
-
 static Vector3 GcBuyGroupPos(float sx, float sy, float depth)
 {
     const float W = 640.0f, H = 640.0f * (float)SCREEN_H / (float)SCREEN_W, fDepth = W / (1.7320508f * (2.0f / 3.0f));
     return Vector3((sx - 0.5f) * W * depth, (0.5f - sy) * H * depth, -fDepth * depth);
 }
-
 static void GcBuyDrawModelImm(const ModelData& md, const float m[16], float bright, float alpha)
 {
     const float L[3] = { 0.0f, 0.70710678f, 0.70710678f };
@@ -207,7 +202,6 @@ static void GcBuyDrawModelImm(const ModelData& md, const float m[16], float brig
         if (blend) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
         else { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
         if (sd.texId) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, sd.texId); } else glDisable(GL_TEXTURE_2D);
-
         auto vtx = [&](uint16_t k) {
             if (k >= sd.vCount) return;
             float l = 1.0f;
@@ -239,13 +233,11 @@ static void GcBuyDrawModelImm(const ModelData& md, const float m[16], float brig
     glDepthMask(GL_TRUE); glDisable(GL_BLEND);
     glPopMatrix();
 }
-
 static void GcBuyDrawModelBatch(const ModelData& md, const float m[16], float bright, float alpha)
 {
     const float L[3] = { 0.0f, 0.70710678f, 0.70710678f };
     ++g_buyDrawModels;
     const float m0 = m[0], m1 = m[1], m2 = m[2], m4 = m[4], m5 = m[5], m6 = m[6], m8 = m[8], m9 = m[9], m10 = m[10];
-
     const float dx = m0 * L[0] + m1 * L[1] + m2 * L[2];
     const float dy = m4 * L[0] + m5 * L[1] + m6 * L[2];
     const float dz = m8 * L[0] + m9 * L[1] + m10 * L[2];
@@ -295,7 +287,6 @@ static void GcBuyDrawModel(const ModelData& md, const float m[16], float bright,
     else GcBuyDrawModelBatch(md, m, bright, alpha);
     if (g_buyTime) g_buyModelSum += (sceKernelGetProcessTimeWide() - t) / 1000.0;
 }
-
 static void GcBuyMatrix(float qs, float qx, float qy, float qz, const Vector3& t, float out[16])
 {
     QuatToMatrix(Vector4(qx, qy, qz, qs), out);
@@ -460,7 +451,6 @@ static void GcBuyInput(const SceCtrlData& pad, uint32_t pressed)
     }
     if (pressed & SCE_CTRL_START) { PlayUiSoundEffect(UI_SFX_CONFIRM); UiPush(GcBuildTurn()); }
 }
-
 static void GcBuyReplaceAnswer(bool yes)
 {
     UiPop();
@@ -485,22 +475,19 @@ static void GcBuyHud()
     const GcState& g = g_gc; const int me = g.humanTeam;
     const float sw = (float)SCREEN_W, sh = (float)SCREEN_H;
     UiBeginOverlay();
-
     const float barH = sh * 0.125f;
     glDisable(GL_TEXTURE_2D); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(0, 0, 0, 1);
     glBegin(GL_TRIANGLE_STRIP); glVertex2f(0, 0); glVertex2f(sw, 0); glVertex2f(0, barH); glVertex2f(sw, barH); glEnd();
     glBegin(GL_TRIANGLE_STRIP); glVertex2f(0, sh - barH); glVertex2f(sw, sh - barH); glVertex2f(0, sh); glVertex2f(sw, sh); glEnd();
-
     const std::string title = g_buy.kind == 1 ? LocString("ifs.freeform.navigation.units", "Units") : LocString("ifs.freeform.navigation.bonus", "Bonus");
     const float tw = RealTextWidth(g_uiFont, title.c_str(), 1.0f);
     DrawRealText(g_uiFont, title.c_str(), (sw - tw) * 0.5f, barH - 14.0f, 1.0f, UI_TITLE_R, UI_TITLE_G, UI_TITLE_B, UI_TITLE_A);
-    const std::string tabL = std::string("{btnl1} ") + (g_buy.kind == 1 ? LocString("ifs.freeform.navigation.bonus", "Bonus") : LocString("ifs.freeform.navigation.move", "Move"));
-    const std::string tabR = std::string("{btnr1} ") + (g_buy.kind == 1 ? LocString("ifs.freeform.navigation.move", "Move") : LocString("ifs.freeform.navigation.units", "Units"));
+    const std::string tabL = std::string(GcGlyphL()) + " " + (g_buy.kind == 1 ? LocString("ifs.freeform.navigation.bonus", "Bonus") : LocString("ifs.freeform.navigation.move", "Move"));
+    const std::string tabR = std::string(GcGlyphR()) + " " + (g_buy.kind == 1 ? LocString("ifs.freeform.navigation.move", "Move") : LocString("ifs.freeform.navigation.units", "Units"));
     DrawRealText(g_uiFont, tabL.c_str(), 24.0f, barH - 14.0f, 0.6f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f);
     const float rw = RealTextWidth(g_uiFont, tabR.c_str(), 0.6f);
     DrawRealText(g_uiFont, tabR.c_str(), sw - rw - 24.0f, barH - 14.0f, 0.6f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f);
-
     {
         float r, gg, b; GalTeamColor(3 - me, r, gg, b);
         (void)r; (void)gg; (void)b;
@@ -515,7 +502,6 @@ static void GcBuyHud()
             glBegin(GL_TRIANGLE_STRIP); glTexCoord2f(0, 0); glVertex2f(x0, y0); glTexCoord2f(1, 0); glVertex2f(x0 + 32, y0); glTexCoord2f(0, 1); glVertex2f(x0, y0 + 32); glTexCoord2f(1, 1); glVertex2f(x0 + 32, y0 + 32); glEnd();
             glDisable(GL_TEXTURE_2D); }
     }
-
     std::string caption, sub, text; float cr = UI_UNSEL_R, cg = UI_UNSEL_G, cb = UI_UNSEL_B, ca = 1.0f, acceptA = 1.0f;
     std::string accept;
     if (g_buy.kind == 1 && GcBuyAvailable(g_buy.selected))
@@ -556,7 +542,6 @@ static void GcBuyHud()
         for (size_t i = 0; i < lines.size() && i < 4; ++i)
             DrawRealText(g_uiFont, lines[i].c_str(), x0 + 12.0f, y0 + 50.0f + 20.0f * (float)i, 0.5f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f);
     }
-
     {
         const std::string b = std::string("{btna} ") + accept;
         DrawRealText(g_uiFont, b.c_str(), 24.0f, sh - 18.0f, 0.55f, UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, acceptA);
@@ -578,7 +563,6 @@ static void GcBuyReadPerfTokens()
     g_buyTime = strstr(b, "gcbuytime") != nullptr;
     g_buyPair = strstr(b, "gcbupair") != nullptr;
 }
-
 static void GcBuyDrawModels(bool old, float dt, bool advance)
 {
     const GcState& g = g_gc; const int me = g.humanTeam;
@@ -620,7 +604,6 @@ static void GcBuyDrawModels(bool old, float dt, bool advance)
             float m[16]; GcBuyMatrix(s2 * cosf(hr), s2 * cosf(hr), s2 * sinf(hr), -s2 * sinf(hr), Vector3(base.m_X + r * sinf(a), base.m_Y + kTechY, base.m_Z + kTechZ + r * c), m);
             GcBuyDrawModel(g_gal.models[(size_t)it->second].md, m, 1.0f, alpha);
         }
-
         const Vector3 top = GcBuyGroupPos(0.5f, 0.0f, kTechUseDepth);
         for (int k = 0; k < 3; ++k)
         {
@@ -654,7 +637,6 @@ static void GcBuyDraw(float dt)
 {
     const uint64_t t0 = g_buyTime ? sceKernelGetProcessTimeWide() : 0;
     g_buyDrawModels = 0; g_buyDrawVerts = 0;
-
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, SCREEN_W, SCREEN_H);
     glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -664,7 +646,6 @@ static void GcBuyDraw(float dt)
     glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_ALPHA_TEST);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
     GcBuyDrawModels(g_buyOldDraw, dt, true);
-
     if (g_buyPair && g_buy.kind == 1)
     {
         static bool s_pairDone = false;
@@ -705,7 +686,6 @@ static bool GcBuyFrameTop()
         GcBuyEnter(kind, !back);
     }
     if (!tag.empty()) g_buy.lastTag = tag;
-
     static bool s_wasShown = false;
     if (g_buyTime && kind == 0 && s_wasShown && g_buyDrawN > 0)
     {
@@ -718,17 +698,16 @@ static bool GcBuyFrameTop()
     s_wasShown = kind != 0;
     return kind != 0;
 }
-
 static bool GcCardOld()
 {
     static int s = -1;
     if (s < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s = strstr(b, "gccardold") ? 1 : 0; }
     return s == 1;
 }
-
 static void GcCardEnter()
 {
     g_gcBattleStage = 1;
+    g_gcCardDone = false;
     const GcState& g = g_gc;
     bool anyCard = false; for (int k = 0; k < 3; ++k) if (g.techUsing[g.humanTeam][k] > 0) anyCard = true;
     if (anyCard) GcVoiceEvent("battle card", GcVoiceCue(g, "bonus_select_play"));
@@ -744,9 +723,7 @@ static bool GcCancelOld()
     if (s < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s = strstr(b, "gccancelold") ? 1 : 0; }
     return s == 1;
 }
-
 static bool GcBattleAllowBack() { return !GcCancelOld() && g_gcUndoValid && g_gc.pendingAttacker == g_gc.humanTeam; }
-
 static void GcBattleAnnounceHud()
 {
     { static int s_f = 0; if (ProofShotsOn() && ++s_f == 30 && g_shotRequest.empty()) g_shotRequest = "gc_announce"; }
@@ -755,11 +732,10 @@ static void GcBattleAnnounceHud()
     UiBeginOverlay();
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     const bool space = g.planetFleet.count(g.pendingPlanet) && g.planetFleet.at(g.pendingPlanet) == 0;
-    const std::string caption = space ? GcFmt("ifs.freeform.fleetbattle", "Space battle at %s", GcPlanetName(g, g.pendingPlanet, true))
+    const std::string caption = space ? GcFmt("ifs.freeform.fleetbattle", "Space Battle over %s", GcPlanetName(g, g.pendingPlanet, true))
                                       : GcFmt("ifs.freeform.planetbattle", "Battle on %s", GcPlanetName(g, g.pendingPlanet));
     std::string text = space ? std::string() : LocString(("ifs.freeform.planetdesc." + g.pendingPlanet).c_str(), "");
     for (char& c : text) c = (char)toupper((unsigned char)c);
-
     const float x0 = sw * 0.033f, iw = sw * 0.931f, y0 = sh * 0.69f, ih = sh * 0.185f;
     glDisable(GL_TEXTURE_2D);
     glColor4f(0.0f, 0.0f, 0.0f, 0.45f);
@@ -781,7 +757,21 @@ static void GcBattleAnnounceHud()
 }
 static void GcBattleAnnounceInput(uint32_t pressed)
 {
-    if (pressed & SCE_CTRL_CROSS) { PlayUiSoundEffect(UI_SFX_CONFIRM); g_gcUndoValid = false; GcCardEnter(); checkpointf("GCBATTLE2 battle screen accepted - the card stage"); }
+    if (pressed & SCE_CTRL_CROSS)
+    {
+        PlayUiSoundEffect(UI_SFX_CONFIRM); g_gcUndoValid = false;
+        const std::vector<std::string> modes = GcBuiltModes(g_gc, g_gc.pendingPlanet);
+        if (modes.size() > 1)
+        {
+            checkpointf("GCBATTLE3 announce accepted - the mode screen (%u modes, Cancel no longer offered)", (unsigned)modes.size());
+            UiPush(GcBuildMode(g_gc.pendingPlanet, modes));
+        }
+        else
+        {
+            checkpointf("GCBATTLE3 announce accepted - %u mode, the card screen", (unsigned)modes.size());
+            GcBeginBattle(g_gc.pendingPlanet, modes.empty() ? std::string("con") : modes[0]);
+        }
+    }
     else if ((pressed & SCE_CTRL_CIRCLE) && GcBattleAllowBack())
     {
         PlayUiSoundEffect(UI_SFX_CANCEL);
@@ -837,7 +827,6 @@ static void GcCardDraw(float dt)
     glMatrixMode(GL_MODELVIEW); glPopMatrix();
     glDisable(GL_CULL_FACE); glDisable(GL_TEXTURE_2D); glDepthMask(GL_TRUE); glDisable(GL_DEPTH_TEST);
 }
-
 static void GcCardHud()
 {
     const UiScreenState* s = UiTop();
@@ -882,9 +871,10 @@ static void GcCardHud()
     }
     UiEndOverlay();
 }
-
 static void GcCardInput(uint32_t pressed)
 {
+    if (g_gcCardDone) return;
+    if (GcCardHoldActive()) { if (pressed & SCE_CTRL_CROSS) GcCardHoldAbort(); return; }
     UiScreenState* s = UiTop();
     if (s == nullptr || s->rows.empty()) return;
     int cards = 0;
@@ -947,15 +937,15 @@ static void GcResultDraw()
             DrawRealText(g_uiFont, res.c_str(), x0 + wpx - 15.0f * ux - rw, y, 0.55f, 1.0f, 1.0f, 32.0f / 255.0f, 1.0f);
         };
         line(25.0f, LocString(g_gcResult.winner == team ? "ifs.freeform.result.victory" : "ifs.freeform.result.defeat", g_gcResult.winner == team ? "Victory" : "Defeat"),
-             GcFmt("ifs.freeform.result.creditadd", "+%s", std::to_string(g_gcResult.battle[team])));
+             GcFmt("ifs.freeform.result.creditadd", "%s0 Credits", std::to_string(g_gcResult.battle[team])));
         float dyTotal = 40.0f;
         if (g_gcResult.planetRes[team] > 0)
         {
             int owned = 0; for (const auto& kv : g.planetTeam) if (kv.second == team) ++owned;
-            line(40.0f, GcFmt("ifs.freeform.result.planets", "Planets: %s", std::to_string(owned)), GcFmt("ifs.freeform.result.creditadd", "+%s", std::to_string(g_gcResult.planetRes[team])));
+            line(40.0f, GcFmt("ifs.freeform.result.planets", "%s Planets", std::to_string(owned)), GcFmt("ifs.freeform.result.creditadd", "%s0 Credits", std::to_string(g_gcResult.planetRes[team])));
             dyTotal = 55.0f;
         }
-        line(dyTotal, LocString("ifs.freeform.result.total", "Total"), GcFmt("ifs.freeform.result.creditequal", "=%s", std::to_string(g_gcResult.battle[team] + g_gcResult.planetRes[team])));
+        line(dyTotal, LocString("ifs.freeform.result.total", "Total"), GcFmt("ifs.freeform.result.creditequal", "%s0 Credits", std::to_string(g_gcResult.battle[team] + g_gcResult.planetRes[team])));
     }
     {
         const std::string a = std::string("{btna} ") + LocString("ifs.freeform.done", "Done");

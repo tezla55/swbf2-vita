@@ -1,14 +1,12 @@
 static uint64_t g_flyGroundUs = 0; static uint32_t g_flyGroundN = 0;
 
 static Vector3 V3Norm(const Vector3& a) { const float l = sqrtf(Vec3Dot(a, a)); return l > 1e-6f ? Vec3Scale(a, 1.0f / l) : a; }
-
 static Vector3 V3RotAxis(const Vector3& v, const Vector3& axis, float ang)
 {
     const float c = cosf(ang), s = sinf(ang);
     const Vector3 k = Vec3Cross(axis, v);
     return Vec3Add(Vec3Add(Vec3Scale(v, c), Vec3Scale(k, s)), Vec3Scale(axis, Vec3Dot(axis, v) * (1.0f - c)));
 }
-
 static Vector4 QuatFromRows(const Vector3& R, const Vector3& U, const Vector3& F)
 {
     const float m00 = R.m_X, m01 = U.m_X, m02 = F.m_X, m10 = R.m_Y, m11 = U.m_Y, m12 = F.m_Y, m20 = R.m_Z, m21 = U.m_Z, m22 = F.m_Z;
@@ -22,7 +20,6 @@ static Vector4 QuatFromRows(const Vector3& R, const Vector3& U, const Vector3& F
 }
 static float Clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
 static bool g_flyPauseOldDbg = false;
-
 struct SpeedAiStats
 {
     unsigned cand = 0, tgt = 0, shots0 = 0, shots1 = 0;
@@ -42,9 +39,7 @@ static float g_speedAiLogT = 0.0f;
 static bool IsAtAtClass(const std::string& cls) { return LowerStr(cls).find("atat") != std::string::npos; }
 static bool g_speedAiOldAimDbg = false;
 static bool g_speedAiNoAttackDbg = false;
-
 static bool g_flyStrafeOldDbg = false;
-
 static bool g_aiTakeoffOldDbg = false;
 static bool g_aiTakeoffDbg = false;
 struct AiTakeoffRec
@@ -55,7 +50,6 @@ struct AiTakeoffRec
     bool haveFrom = false, loggedTakeoff = false, loggedFly = false, loggedLeft = false;
 };
 static std::map<size_t, AiTakeoffRec> s_aiTakeoff;
-
 static bool g_flyerNavOldDbg = false;
 static bool g_flyerNavDbg = false;
 struct FlyerNavRec
@@ -73,12 +67,9 @@ struct FlyerNavRec
 };
 static std::map<size_t, FlyerNavRec> s_flyerNav;
 static unsigned g_flyerNavSerial = 0;
-
 static bool g_flyerHullDbg = false;
 static int  g_flyerHullMode = 0;
-
 static bool g_flyerBounceDbg = false;
-
 struct FlyerHullRec
 {
     int   pilot = -1;
@@ -92,13 +83,11 @@ struct FlyerHullRec
     unsigned stuckRuns3 = 0;
     std::string blk;
     Vector3 samplePos;
-
     unsigned swHits = 0, pushFrames = 0, blends = 0;
     float holdSec = 0.0f;
 };
 static std::map<size_t, FlyerHullRec> s_flyerHull;
 static unsigned g_flyerHullSerial = 0;
-
 static bool g_flyHullDbg = false;
 static bool g_flyHullOldDbg = false;
 struct FlyHullHist { float t; Vector3 pos, f; float trn, pit, thr; };
@@ -118,7 +107,6 @@ static const char* kFlyHullBody[5] = { "frigate", "capital", "asteroid", "hangar
 static int FlyHullBodyClass(const std::string& modelName)
 {
     const std::string n = LowerStr(modelName);
-
     if (n.find("frig") != std::string::npos || n.find("fedcruiser") != std::string::npos) return 0;
     if (n.find("asteroid") != std::string::npos || n.find("rock") != std::string::npos) return 2;
     if (n.find("_cap") != std::string::npos || n.find("cap1") != std::string::npos ||
@@ -128,7 +116,6 @@ static int FlyHullBodyClass(const std::string& modelName)
         n.find("bay") != std::string::npos) return 3;
     return 4;
 }
-
 static bool g_arcTakeoffDbg = false;
 static bool g_arcTakeoffOldDbg = false;
 struct ArcTakeoffRec
@@ -144,7 +131,6 @@ struct ArcTakeoffRec
 };
 static std::map<size_t, ArcTakeoffRec> s_arcTakeoff;
 static unsigned g_arcTakeoffN = 0, g_arcTakeoffContactN = 0;
-
 struct PilotSwapRec { int pilot = -1; int state = 0; int seat = 0; };
 static std::map<size_t, PilotSwapRec> s_pilotSwap;
 static unsigned g_psAir[4] = {};
@@ -187,29 +173,21 @@ static void PilotSwapWatch(const std::vector<PlacedInstance>& placedRef)
         r.pilot = v.pilot; r.state = v.flyState; r.seat = 0;
     }
 }
-
 static bool g_flyCamOldDbg = false;
 static bool g_flyCamDbg = false;
-
 static bool g_spaceAiDbg = false;
-
 static bool g_flyPopDbg = false;
-
 static unsigned g_fpReason[3][8] = { { 0 } };
 static unsigned g_spaceAiBoardCount[3] = { 0, 0, 0 };
-
 static bool g_chairBoardOldDbg = false;
-
 static bool g_boardDbg = false;
 static unsigned g_boardLand[3] = { 0u, 0u, 0u }, g_boardLandEnemy[3] = { 0u, 0u, 0u };
 static unsigned g_boardExit[3] = { 0u, 0u, 0u }, g_boardExitEnemy[3] = { 0u, 0u, 0u };
 static unsigned g_boardNoPad = 0u;
 static double   g_boardEnemySec[3] = { 0.0, 0.0, 0.0 }, g_boardHoldSec[3] = { 0.0, 0.0, 0.0 };
-
 extern bool g_boardFightOldDbg;
 extern bool g_padLandOldDbg;
 extern bool g_boardLiveOldDbg;
-
 static bool g_chairOfferOldDbg = false;
 static bool g_dmHuntGateOldDbg = false;
 static bool g_offerNearOldDbg = false;
@@ -217,17 +195,12 @@ static bool g_huntRoamOldDbg = false;
 static bool g_dmRunPointOldDbg = false;
 static bool g_boardWalkOldDbg = false;
 static uint32_t g_psChairRefused = 0, g_psHuntFlyer = 0, g_psHuntNoRoute = 0, g_psRunPoint = 0, g_psBoardRoutes = 0;
-
 static bool g_runEnemyOldDbg = false;
 static uint32_t g_huntKeySerial = 0;
-
 static bool g_spaceNotifyOldDbg = false;
-
 static bool g_dogfightDbg = false;
-
 static bool g_dogfightNewDbg = false;
 static bool g_dogfightConeDbg = false;
-
 static double   g_dogEngageSec[3] = { 0.0, 0.0, 0.0 };
 static double   g_dogEngageNoShotSec[3] = { 0.0, 0.0, 0.0 };
 static unsigned g_dogEngageEpisodes[3] = { 0u, 0u, 0u };
@@ -236,7 +209,6 @@ static double   g_dogPairSec = 0.0;
 static unsigned g_dogShotsAtFlyer[3] = { 0u, 0u, 0u };
 static float    g_dogLastShotT[3] = { -1e9f, -1e9f, -1e9f };
 static std::map<std::string, double> g_dogShotsByCls, g_dogAirByCls, g_dogBldgByCls, g_dogVehByCls, g_dogNoneByCls;
-
 static bool g_visGatherOldDbg = false;
 static std::map<size_t, unsigned> g_turretShots;
 static std::map<size_t, unsigned> g_turretShotsVeh;
@@ -244,7 +216,6 @@ static bool g_exitRingOld = false;
 static bool g_flyBubbleOld2 = false;
 static bool g_multiCrewOldDbg = false; static bool g_multiCrewDbg = false;
 static bool g_visFovOnDbg = false;
-
 static bool g_flyAiDbg = false;
 static bool g_autoPlayerNoDamage = false;
 static bool g_flyFootOldDbg = false;
@@ -252,10 +223,8 @@ static bool g_flyHangarOldDbg = false;
 static bool g_flyChaseOffDbg = false;
 static uint32_t g_flyAiFootSteerSkips = 0, g_flyAiHangarSteerSkips = 0, g_flyAiFootNoWeapon = 0;
 static uint32_t g_flyFovCulled = 0;
-
 static bool g_fireConeDbg = false;
 static bool g_fireConeOldDbg = false;
-
 static bool g_dogfightVulnDbg = false;
 static unsigned g_dogfightDeaths = 0;
 struct FireConeTally
@@ -281,7 +250,6 @@ static void FireConeDump(const char* when)
     checkpointf("FIRECONE %s: unit/vehicle targets %u shot(s), %u with the target OUTSIDE the 22.5 deg lined-up cone (worst %.1f deg off the nose, worst bolt %.1f) | capital-ship systems (strafe run) %u shot(s), %u outside (worst %.1f / bolt %.1f) | AI vehicle bolts on the PLAYER's hull %u for %.0f damage",
                 when, t.shots[0], t.outside[0], t.maxDeg[0], t.maxBolt[0], t.shots[1], t.outside[1], t.maxDeg[1], t.maxBolt[1], t.playerHits, t.playerDmg);
 }
-
 static bool g_hoverSpdDbg = false;
 struct HoverSpdTally
 {
@@ -292,7 +260,6 @@ struct HoverSpdTally
 };
 static HoverSpdTally g_hwTally;
 static float g_hwSumSec = 0.0f;
-
 static bool g_gunLosDbg = false;
 static bool g_gunLosOldDbg = false;
 struct GunLosTally
@@ -301,7 +268,6 @@ struct GunLosTally
     unsigned holdFire = 0;
 };
 static GunLosTally g_gunLos;
-
 static bool g_aimBoxOld = false;
 static bool VehicleBodyAimPoint(const VehicleState& v, const std::vector<PlacedInstance>& placedRef,
                                 const std::vector<ModelData>& models, Vector3& out)
@@ -313,7 +279,6 @@ static bool VehicleBodyAimPoint(const VehicleState& v, const std::vector<PlacedI
     else if (pi.modelIndex < models.size() && !models[pi.modelIndex].solidTris.empty()) md = &models[pi.modelIndex];
     else if (v.liveModel < models.size() && !models[v.liveModel].solidTris.empty()) md = &models[v.liveModel];
     if (md == nullptr) return false;
-
     if (g_aimBoxOld || md->aimCtrData != (const void*)md->solidTris.data() || md->aimCtrCount != md->solidTris.size())
     {
         Vector3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
@@ -331,17 +296,13 @@ static bool VehicleBodyAimPoint(const VehicleState& v, const std::vector<PlacedI
     out = Vector3(pi.position.m_X + c.m_X, pi.position.m_Y + c.m_Y, pi.position.m_Z + c.m_Z);
     return true;
 }
-
 static void VehicleExitSphere(const VehicleState& v, const std::vector<PlacedInstance>& placedRef,
                              const std::vector<ModelData>& models, Vector3& centre, float& radius);
 
 static bool g_vehCrashOldDbg = false;
-
 static bool g_vehCrashAiOldDbg = true;
 static bool g_vehCrashDbg = false;
-
 static bool g_laatAiDbg = false;
-
 static bool g_vehCrashWallCoolDbg = false;
 unsigned g_flyerCrashHits = 0;
 float g_flyerCrashDmg = 0.0f;
@@ -356,9 +317,7 @@ static float FlyerWorldCrash(size_t vi, const Vector3& nIn, std::vector<PlacedIn
     auto dit = g_vehicleClassDefs.find(v.cls);
     if (dit == g_vehicleClassDefs.end() || !v.alive) return 0.0f;
     const VehicleClassDef& d = dit->second;
-
     const bool aiPiloted = (v.pilot >= 0) || g_laatAiDbg;
-
     if (aiPiloted && g_vehCrashAiOldDbg) return 0.0f;
     const float nl = sqrtf(Vec3Dot(nIn, nIn));
     if (nl < 1e-4f) return 0.0f;
@@ -381,7 +340,6 @@ static float FlyerWorldCrash(size_t vi, const Vector3& nIn, std::vector<PlacedIn
     }
     if (otherMaxHealth > 0.0f) dmg = fminf(dmg, otherMaxHealth * 0.5f);
     if (!(dmg > 0.0f)) return 0.0f;
-
     if (g_flyHullDbg && aiPiloted && v.placedIndex < placedRef.size())
     {
         const Vector3& cp = placedRef[v.placedIndex].position;
@@ -402,7 +360,6 @@ static float FlyerWorldCrash(size_t vi, const Vector3& nIn, std::vector<PlacedIn
                 (aiPiloted ? " AI-PILOTED" : ""),
                 approach, fUp, fFront, thr, dmg, hpBefore, fmaxf(v.hitPoints, 0.0f),
                 (v.alive ? "" : " - DESTROYED (CRASHED)"));
-
     if (v.alive)
     {
         const float fBounce = approach * -1.4f;
@@ -438,7 +395,6 @@ static bool FlyerDoTrick(VehicleState& v, const VehicleClassDef& d, int trick, f
     }
     const float before = v.boostEnergy;
     v.boostEnergy = fmaxf(0.0f, v.boostEnergy - cost);
-
     if (!g_flySoundOldDbg) PlayVehicleCue(v.cls, (trick == 0) ? VEH_CUE_TRICK : VEH_CUE_FLIP, 1.0f, 1.0f, srcPos,
                                           v.pilot == -2);
     v.flyTrickArm = 0.0f; v.flyTrickDbl = false;
@@ -447,7 +403,6 @@ static bool FlyerDoTrick(VehicleState& v, const VehicleClassDef& d, int trick, f
     static const char* kFlipName[7] = { "SIDE_ROLL", "FLIP_UP", "FLIP_DOWN", "FLIP_UP_RIGHT", "FLIP_UP_LEFT", "FLIP_DOWN_RIGHT", "FLIP_DOWN_LEFT" };
     if (trick == 0)
     {
-
         float sx = sideX, sy = sideY;
         const float n = sqrtf(sx * sx + sy * sy);
         if (n > 1e-4f) { sx /= n; sy /= n; }
@@ -459,7 +414,6 @@ static bool FlyerDoTrick(VehicleState& v, const VehicleClassDef& d, int trick, f
     }
     else
     {
-
         const float rollMag = (v.flySpeed >= (v.flyCapMin + v.flyCapMid) * 0.5f) ? 10.210176f : 3.926991f;
         v.flyFlipTarget = ((trick == 2 || trick == 5 || trick == 6) ? 1.0f : -1.0f) * 3.1415927f;
         if (trick >= 3) v.flyTrickRem += ((trick == 3 || trick == 6) ? 1.0f : -1.0f) * rollMag;
@@ -501,7 +455,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     const TerrainData& terrainData, const std::vector<ModelData>& uniqueModels, std::vector<PlacedInstance>& placedRef)
 {
     if (vi >= g_vehicles.size() || dt <= 0.0f) return;
-
     if (!g_flyPauseOldDbg && UiPausesGame()) { if ((int)vi == g_playerVehicle) { g_flyerTakeoffLand = false; g_flyerTrickPress = false; } return; }
     VehicleState& v = g_vehicles[vi];
     auto dit = g_vehicleClassDefs.find(v.cls);
@@ -509,9 +462,7 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     const VehicleClassDef& d = dit->second;
     PlacedInstance& pi = placedRef[v.placedIndex];
     auto pick = [](float x, float def) { return x > 0.0f ? x : def; };
-
     const float kMinRaw = pick(d.minSpeed, 10.0f), kMidRaw = pick(d.midSpeed, 20.0f), kMaxRaw = pick(d.walkMaxSpeed, 30.0f);
-
     float landFactor = 0.0f;
     int landRegion = -1;
     if (!g_landingOldDbg && g_landingRegionsExist)
@@ -560,16 +511,13 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     const float kPitchBU = pick(d.pitchBuildup, 1.0f), kTurnBU = pick(d.turnBuildup, 1.0f);
     const float kBank = pick(d.bankAngle, 0.5f), kBankF = pick(d.bankFilter, 2.0f), kLevelF = pick(d.levelFilter, 3.0f);
     const float kLevelFL = pick(d.levelFilterLanding, 5.0f), kRollRate = pick(d.rollRate, 3.15f), kRollF = 4.0f;
-
     const float kTrickCost = d.energyTrickSingle >= 0.0f ? d.energyTrickSingle : 15.0f;
     const float kTrickSpeed = d.trickRollSpeed > 0.0f ? d.trickRollSpeed : 1.0f;
-
     const float kTrickFlipCost = d.energyTrickDouble >= 0.0f ? d.energyTrickDouble : 50.0f;
     const float kTrickFlipSpeed = d.trickFlipSpeed > 0.0f ? d.trickFlipSpeed : 1.0f;
     const float kTrickStrafe = d.trickSideRollStrafe > 0.0f ? d.trickSideRollStrafe : 0.0f;
     const float kThrPitch = d.thrustPitchAngle > 0.0f ? d.thrustPitchAngle : 0.0f, kMomF = pick(d.momentumFilter, 8.0f);
     const float kToH = pick(d.takeoffHeight, 5.0f), kToT = pick(d.takeoffTime, 5.0f), kToS = pick(d.takeoffSpeed, 3.0f);
-
     const float kLaT = pick(d.landingTime, 5.0f), kLaS = pick(d.landingSpeed, 3.0f), kLanded = v.landedH;
     const float kTopSpeed = fmaxf(kMaxRaw, kBoost);
     const Vector3 kUp(0.0f, 1.0f, 0.0f);
@@ -580,7 +528,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         v.flyVel = Vector3(0, 0, 0); v.flyW = Vector3(0, 0, 0); v.flyBasisOk = true;
         v.flyState = v.flying ? 2 : 0; v.flyFrac = v.flying ? 1.0f : 0.0f;
     }
-
     float groundY = 0.0f; Vector3 gnormal(0.0f, 1.0f, 0.0f);
     const uint64_t flyG0 = g_ordProf ? sceKernelGetProcessTimeWide() : 0;
     const bool haveGround = GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef, pi.position.m_X, pi.position.m_Y + 0.5f,
@@ -591,18 +538,15 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     const bool manned = (v.pilot != -1) || VehicleHasGunnerAboard(v);
     const bool cmd = ((int)vi == g_playerVehicle) ? g_flyerTakeoffLand : false;
     if ((int)vi == g_playerVehicle) g_flyerTakeoffLand = false;
-
     const bool trickPress = ((int)vi == g_playerVehicle) ? g_flyerTrickPress : false;
     const bool trickDbl = ((int)vi == g_playerVehicle) ? g_flyerTrickDbl : false;
     if ((int)vi == g_playerVehicle) { g_flyerTrickPress = false; g_flyerTrickDbl = false; }
     const bool aiPilot = v.pilot >= 0;
     auto playClip = [](const char* nm) { auto it = g_soundClipIndexByName.find(nm); if (it != g_soundClipIndexByName.end()) PlaySoundClip(it->second, 1.0f); };
-
     auto landCue = [&]() {
         if (g_flySoundOldDbg) return;
         PlayVehicleCue(v.cls, VEH_CUE_LAND, 1.0f, 1.0f, &pi.position, v.pilot == -2);
     };
-
     if (!aiPilot)
     {
         v.aiCrewWaitT = -1.0f;
@@ -670,7 +614,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     }
     if ((v.flyState == 1 || v.flyState == 2) && !manned) { v.flyState = 4; v.flyStateT = 0.5f; }
     else if (v.flyState == 4 && manned) v.flyState = 1;
-
     FlyerNavRec* nav = nullptr;
     if (g_flyerNavDbg)
     {
@@ -691,11 +634,9 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     {
     case 0:
         v.flyFrac = 0.0f;
-
         if (cmd || (aiPilot && thr > 0.5f && (g_aiTakeoffOldDbg || v.aiTakeoffHoldT <= 0.0f)))
         {
             v.flyState = 1;
-
             if (aiPilot && !cmd && !g_flyerNavOldDbg)
             {
                 float hd; Vector3 hp;
@@ -715,7 +656,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 }
             }
             if (nav) nav->liftAge = nav->age;
-
             if (g_flySoundOldDbg) { playClip("GO_HvrTrnsprt"); if (v.pilot == -2) NotePlayerCue(VEH_CUE_TAKEOFF); }
             else PlayVehicleCue(v.cls, VEH_CUE_TAKEOFF, 1.0f, 1.0f, &pi.position, v.pilot == -2);
             checkpointf("FLYER \"%s\": takeoff (%s)", v.cls.c_str(), cmd ? "Cross" : "AI driver");
@@ -727,7 +667,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         break;
     case 2:
         v.flyFrac = 1.0f;
-
         {
             bool landNow = cmd;
             if (!landNow && aiPilot && v.aiLandReq)
@@ -739,8 +678,11 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             if (!landNow) break;
         }
         {
-
-            if (g_landingOldDbg || !g_landingGateDbg || landFactor > 0.99f || !g_landingRegionsExist)
+            bool canLand;
+            if (g_landingOldDbg || g_landingAnywhereDbg) canLand = true;
+            else if (g_landingGateDbg) canLand = (landFactor > 0.99f || !g_landingRegionsExist);
+            else canLand = (landFactor > 0.0f || !g_landingRegionsExist || (haveGround && h <= kLanded + kToH));
+            if (canLand)
             { v.flyState = 3; landCue(); checkpointf("FLYER \"%s\": landing (Cross, landing region %s factor %.2f)", v.cls.c_str(),
                                           landRegion >= 0 ? g_landingRegions[(size_t)landRegion].name.c_str() : "-", landFactor); }
             else checkpointf("SPACECAP \"%s\": landing REFUSED - not inside a landing region (factor %.2f at (%.1f,%.1f,%.1f))",
@@ -750,18 +692,15 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     case 3:
         if (cmd && v.flyFrac < 0.05f) { v.flyState = 1; break; }
         v.flyFrac = fmaxf(0.0f, v.flyFrac - dt / kLaT);
-
         if (haveGround && h < kLanded + 0.2f && Vec3Dot(gnormal, v.flyU) > 0.9375f)
         {
             v.flyState = 0; v.flyFrac = 0.0f;
             v.flyVel = Vector3(0, 0, 0); v.flyW = Vector3(0, 0, 0); v.flyCmdSpeed = 0.0f;
-
             if (g_flySoundOldDbg) { playClip("C_FlyVehCar_land01"); if (v.pilot == -2) NotePlayerCue(VEH_CUE_LAND); }
             checkpointf("FLYER \"%s\": landed at y %.2f (ground %.2f)", v.cls.c_str(), pi.position.m_Y, groundY);
             if (v.pilot == -2) CampFireLandedFlyer(g_playerSoldierForScripts, pi.instName);
             else if (v.pilot >= 0) CampFireLandedFlyer(AIUnitHandle((size_t)v.pilot), pi.instName);
             if (aiPilot && v.aiLandReq) v.aiLanded = true;
-
             if (!aiPilot && !g_landExitOldDbg)
             {
                 const Vector3 rgtE = GetRight(v.yaw);
@@ -777,7 +716,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                         PlacedInstance& gp = placedRef[ga.placedIndex];
                         const float side = (g & 1) ? 1.0f : -1.0f, off = d.hullRadius + 1.2f + 1.5f * (float)(g / 2);
                         gp.position = Vector3(pi.position.m_X + rgtE.m_X * side * off, groundY, pi.position.m_Z + rgtE.m_Z * side * off);
-
                         { Vector3 ep; if (RetailExitPoint(v, uniqueModels, placedRef, g, groundY, ep)) { gp.position = ep; checkpointf("EXITRING unit %d exits \"%s\" on the retail ring", gi, v.cls.c_str()); } }
                         gp.inVehicle = false; gp.riderVisible = false; gp.riderExposed = false;
                     }
@@ -811,17 +749,14 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     }
 
     if (aiPilot) str = 0.0f;
-
     if (v.flyState != 2) v.flyInFlip = false;
     if (v.flyState != 2) { v.flyTrickRem = 0.0f; v.flyRollCur = 0.0f; v.flyRollDelta = 0.0f; v.flyTrickArm = 0.0f; v.flyFlipCur = 0.0f; v.flyFlipTarget = 0.0f;
                            v.flySideX = v.flySideY = 0.0f; v.flyStrafeX = v.flyStrafeY = 0.0f; }
     if (aiPilot && v.flyState == 2 && !v.aiFlyRetail)
     {
-
         const float want = fmaxf(-0.35f, fminf(0.35f, (30.0f - h) * 0.03f));
         pit = fmaxf(-1.0f, fminf(1.0f, (want - asinf(fmaxf(-1.0f, fminf(1.0f, v.flyF.m_Y)))) * 4.0f));
     }
-
     const bool canBoost = kBoost > 0.0f && boost && v.flyState == 2 && thr >= 0.2f && v.flySpeed >= kMinRaw * 0.3f && v.boostEnergy > 0.0f;
     if (canBoost) v.boostEnergy = fmaxf(0.0f, v.boostEnergy - d.energyBoostDrain * dt);
     else if (v.flySpeed - 0.0001f <= kMaxRaw) v.boostEnergy = fminf(d.energyBar, v.boostEnergy + d.energyAutoRestore * dt);
@@ -834,9 +769,7 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             target = (target >= kMin) ? fminf(target, kMax) : kMin;
         }
         const float acc = ((canBoost || v.flySpeed > kMaxRaw) && kBoostAcc > 0.0f ? kBoostAcc : kAcc) * dt;
-
         const float decelMul = (landFactor != 0.0f) ? 3.0f : 1.0f;
-
         const float getSpeed = (g_hullBounceOld || v.flyState != 2) ? v.flySpeed : Vec3Dot(v.flyVel, v.flyF);
         v.flyCmdSpeed = fmaxf(getSpeed - acc * decelMul, fminf(getSpeed + acc, target));
     }
@@ -845,7 +778,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     float pitchRateNow = fminf(kPitchRate, kTurnRate), turnRateNow = pitchRateNow;
     if (aTrn >= 0.7f) { const float k = Clamp01((aTrn - 0.7f) * 3.3333333f); turnRateNow = turnRateNow * (1.0f - k) + kTurnRate * k; }
     if (aPit >= 0.7f) { const float k = Clamp01((aPit - 0.7f) * 3.3333333f); pitchRateNow = pitchRateNow * (1.0f - k) + kPitchRate * k; }
-
     float pitchMul = 1.0f, turnMul = 1.0f;
     if (v.flySpeed > kMaxRaw + 0.0001f && kBoost > 0.0f && kBoost > kMaxRaw)
     {
@@ -859,7 +791,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         if (v.flyFullT[1] > 0.5f) pitchMul = 1.0f + 2.0f * (kPitchBU - 1.0f) * (v.flyFullT[1] - 0.5f);
         if (v.flyFullT[0] > 0.5f) turnMul = 1.0f + 2.0f * (kTurnBU - 1.0f) * (v.flyFullT[0] - 0.5f);
     }
-
     float rollStick = 0.0f;
     if (landFactor == 0.0f && fabsf(str) >= 0.3f) rollStick = fmaxf(-1.0f, fminf(1.0f, (str > 0.0f ? str - 0.3f : str + 0.3f) * 1.4285715f));
 
@@ -871,7 +802,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     Vector3 latAcc(0, 0, 0);
     if (v.flyState == 1 || v.flyState == 3)
     {
-
         const float hf = Clamp01(h / kToH), lowF = 1.0f - v.flyFrac;
         const Vector3 gUp = haveGround ? gnormal : kUp;
         v.flyW.m_X = v.flyW.m_X * fmaxf(0.0f, 1.0f - kLevelFL * lowF * dt) + kLevelFL * Vec3Dot(v.flyF, gUp) * 0.5f * lowF;
@@ -884,7 +814,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     }
     else if (v.flyState == 2)
     {
-
         v.flyRollIn += (rollStick - v.flyRollIn) * kRollF * dt;
         if (fabsf(v.flyRollIn) > 0.0001f)
         {
@@ -893,7 +822,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             if (rollStick != 0.0f) v.flyLevelT = 0.0f;
         }
         else v.flyRollIn = 0.0f;
-
         v.flyTrickArm = fmaxf(-1.0f, v.flyTrickArm - dt);
         const bool inTrick = (v.flyTrickRem != 0.0f || v.flyFlipTarget != 0.0f || v.flyRollCur != 0.0f);
         const bool trickAllowed = (landFactor == 0.0f);
@@ -904,7 +832,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             v.flyTrickArm = 1.0f;
             v.flyTrickDbl = trickDbl && (kTrickFlipCost != 0.0f);
         }
-
         else if (trickPress && kTrickCost == 0.0f)
         {
             static std::set<std::string> s_noTrickNamed;
@@ -912,10 +839,8 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 checkpointf("FLYERTRICK \"%s\" #%u: dodge press IGNORED - the class authors EnergyTrickDrainSingleTap 0, so retail's press gate (T1d EntityFlyer.cpp:3587) never opens the trick window and DoTrick refuses (T1d 0x004b18f0, ps2ee +0xe18). Nothing to port: this class has no dodge on PC or PS2.",
                             v.cls.c_str(), (unsigned)vi);
         }
-
         {
             const float wantX = v.flySideX * kTrickStrafe, wantY = v.flySideY * kTrickStrafe;
-
             const float kFrames = g_flyStrafeDecayOldDbg ? dt : dt * 30.0f;
             const float stepX = (v.flySideX == 0.0f) ? kAcc * 0.0333333f * kFrames : (g_flyStrafeDecayOldDbg ? kAcc * dt : kAcc);
             const float stepY = (v.flySideY == 0.0f) ? kAcc * 0.0333333f * kFrames : (g_flyStrafeDecayOldDbg ? kAcc * dt : kAcc);
@@ -937,7 +862,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 }
                 else
                 {
-
                     if (fabsf(pit) > fabsf(trn)) trick = (pit < 0.0f) ? 2 : 1;
                     else trick = 0;
                     dirNote = (trick == 0) ? (trn < 0.0f ? "stick left - barrel roll" : "stick right - barrel roll")
@@ -947,7 +871,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 FlyerDoTrick(v, d, trick, trn, -pit, "FLYERTRICK", dirNote, vi, &pi.position);
             }
         }
-
         if (aiPilot && !g_aiEvadeOldDbg)
         {
             if (v.aiFreeFlyT > 0.0f)
@@ -967,10 +890,8 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 }
                 v.aiFreeFlyT = fmaxf(0.0f, v.aiFreeFlyT - dt);
             }
-
             if (v.aiNextTrickT > 0.0f) v.aiNextTrickT = fmaxf(0.0f, v.aiNextTrickT - dt);
         }
-
         if (v.flyFlipTarget != 0.0f)
         {
             const float s = (v.flyFlipTarget < 0.0f) ? -1.0f : 1.0f;
@@ -1032,7 +953,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         }
         else if (v.flyRollCur != 0.0f && v.flyFlipTarget == 0.0f && fabsf(v.flyRollDelta) < 0.25f)
         {
-
             const float k = roundf(v.flyRollCur / 6.2831853f) * 6.2831853f;
             v.flyRollCur -= k; v.flyTiltR -= k;
             if (fabsf(fabsf(v.flyRollCur) - 3.1415927f) < 0.001f)
@@ -1040,7 +960,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             else v.flyTrickRem = -v.flyRollCur;
             v.flyTrickAng = 0.0f; v.flyTrickT = 0.0f;
         }
-
         {
             const bool isPlayer = ((int)vi == g_playerVehicle);
             const float lo = isPlayer ? g_minPlayerFlyHeight : g_minFlyHeight, hi = isPlayer ? g_maxPlayerFlyHeight : g_maxFlyHeight;
@@ -1053,7 +972,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 pit = level + (pit - level) * f * f;
             }
         }
-
         auto approach = [dt](float cur, float want, float acc, float dec) {
             const float a = ((cur >= 0.0f && want >= cur) || (cur <= 0.0f && want <= cur)) ? acc : dec;
             if (cur < want) return fminf(want, cur + a * dt);
@@ -1062,7 +980,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         };
         v.flyW.m_X = approach(v.flyW.m_X, -pitchRateNow * pit * pitchMul, kPitchF, kPitchFD);
         v.flyW.m_Y = approach(v.flyW.m_Y, -turnRateNow * trn * turnMul, kTurnF, kTurnFD);
-
         if (landFactor != 0.0f) v.flyLevelT = 1.0f;
         else if (v.flyLevelT != 0.0f && v.flyLevelT < 0.8f)
         {
@@ -1072,11 +989,9 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         else if (v.flyLevelT == 0.0f && aTrn > 0.3f) v.flyLevelT = 0.01f;
         if (v.flyLevelT >= 0.8f) { v.flyW.m_Z = -kLevelF * Vec3Dot(v.flyR, kUp); v.flyRollIn = 0.0f; }
         else v.flyW.m_Z = 0.0f;
-
         const float k = Clamp01(kMomF * dt);
         v.flyVel = Vec3Add(Vec3Scale(v.flyVel, 1.0f - k), Vec3Scale(vAir, k));
         const float along = Vec3Dot(v.flyVel, v.flyF);
-
         if (!g_hullBounceOld)
         {
             if (fabsf(along) > 1e-5f && (along > v.flyCmdSpeed + 1e-5f || (v.flyCmdSpeed > along + 1e-5f && along > 0.0f)))
@@ -1087,14 +1002,11 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     }
     else if (v.flyState >= 4)
     {
-
         v.flyVel.m_Y += -9.8f * (1.0f - v.flyFrac) * dt;
         if (v.flyState == 4) { v.flyStateT -= dt; if (v.flyStateT < 0.0f) v.flyState = 5; }
-
         if (v.flyState == 5 && !g_flyCrashOldDbg && v.alive)
         {
             checkpointf("FLYER \"%s\" #%u: unmanned for 0.5 s in the air -> destroyed (T1d CRASHING -> CRASHED)", v.cls.c_str(), (unsigned)vi);
-
             ApplyDamageToVehicle(vi, v.hitPoints + 1.0f, placedRef, "crash");
             return;
         }
@@ -1115,7 +1027,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             const Vector3 ax = Vec3Scale(wWorld, 1.0f / wl);
             v.flyR = V3RotAxis(v.flyR, ax, wl * dt); v.flyU = V3RotAxis(v.flyU, ax, wl * dt); v.flyF = V3RotAxis(v.flyF, ax, wl * dt);
         }
-
         v.flyF = V3Norm(v.flyF); v.flyR = V3Norm(Vec3Cross(v.flyU, v.flyF)); v.flyU = Vec3Cross(v.flyF, v.flyR);
         latAcc = Vec3Scale(Vec3Cross(wWorld, v.flyVel), 1.0f / fmaxf(kTopSpeed, 1.0f));
     }
@@ -1126,17 +1037,14 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         const float lo = isPlayer ? g_minPlayerFlyHeight : g_minFlyHeight, hi = isPlayer ? g_maxPlayerFlyHeight : g_maxFlyHeight;
         np.m_Y = fmaxf(lo - 0.2f, fminf(hi + 0.2f, np.m_Y));
     }
-
     if (v.flyState >= 1 && v.flyState <= 3)
     {
         const float fr = (v.flyState == 2) ? 1.0f : v.flyFrac;
-
         const float wantP = thr * kThrPitch * fr + (g_flyTrickFrameOldDbg ? v.flyFlipCur : -v.flyFlipCur);
         const float wantR = -Vec3Dot(latAcc, v.flyR) * kBank + v.flyRollCur;
         v.flyTiltP += (wantP - v.flyTiltP) * kBankF * dt;
         v.flyTiltR += (wantR - v.flyTiltR) * kBankF * dt;
         v.flyRollDelta = wantR - v.flyTiltR;
-
         if (v.flyFlipTarget != 0.0f) v.flyInFlip = true;
         else if (v.flyInFlip && fabsf(wantP - v.flyTiltP) < 0.01f) v.flyInFlip = false;
     }
@@ -1172,7 +1080,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     Vector3 sbSweptNp = np;
     if (v.flyState != 0)
     {
-
         bool wallContact = false;
         Vector3 preResolve = np;
         Vector3 sweepHit(0.0f, 0.0f, 0.0f);
@@ -1185,7 +1092,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             if (sl > 0.01f)
             {
                 float hd; Vector3 hp; size_t blockedIdx = SIZE_MAX;
-
                 const bool roofRule = !g_spaceBoardOld;
                 const float roofReach = (roofRule && stp.m_Y > 0.0f) ? d.hullRadius : 0.0f;
                 g_rayBlockFromBelow = roofRule; g_rayWantNormal = !g_hullBounceOld;
@@ -1200,13 +1106,11 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 if (roofHit) { roofContact = true; roofN = g_rayHitBelowNormal; }
                 if (swept)
                 {
-
                     const float keep = roofHit
                         ? fmaxf(hd - roofReach - 0.25f, -0.25f) / sl
                         : (g_flyerHullMode == 3)
                         ? fmaxf(0.0f, hd - 0.25f) / sl
                         : (hd - 0.25f) / sl;
-
                     np = Vector3(pos.m_X + stp.m_X * keep, pos.m_Y + stp.m_Y * keep, pos.m_Z + stp.m_Z * keep);
                     wallContact = true;
                     preResolve = np;
@@ -1216,7 +1120,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                     if (g_flyerHullDbg && blockedIdx != SIZE_MAX && blockedIdx < placedRef.size()
                         && placedRef[blockedIdx].modelIndex < uniqueModels.size())
                         s_flyerHull[vi].blk = uniqueModels[placedRef[blockedIdx].modelIndex].debugName;
-
                     if (g_flyHullDbg && aiPilot && blockedIdx != SIZE_MAX && blockedIdx < placedRef.size()
                         && placedRef[blockedIdx].modelIndex < uniqueModels.size())
                     {
@@ -1244,7 +1147,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                             const float cdl = sqrtf(Vec3Dot(cd, cd));
                             const float offNose = (cdl > 0.5f) ? acosf(fmaxf(-1.0f, fminf(1.0f, Vec3Dot(cd, nose) / cdl))) * 57.29578f : 0.0f;
                             const float contactM = sqrtf((hp.m_X - pos.m_X) * (hp.m_X - pos.m_X) + (hp.m_Y - pos.m_Y) * (hp.m_Y - pos.m_Y) + (hp.m_Z - pos.m_Z) * (hp.m_Z - pos.m_Z));
-
                             float bAng = -1.0f, trn1 = 0.0f, pit1 = 0.0f, thr1 = 0.0f;
                             for (const FlyHullHist& hh : r.hist)
                             {
@@ -1260,7 +1162,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                             checkpointf("FLYHULL t=%.1f \"%s\" #%u pilot %d BODY \"%s\" class %s | contact %.1f m ahead, approach %.0f deg, speed %.1f, alt %.1f, body %.0f deg off the nose | 1 s before: body %.0f deg off the nose, turn %.2f pitch %.2f thr %.2f | state %d takeoffrun %d pos (%.1f,%.1f,%.1f) | episode %u",
                                         now, v.cls.c_str(), (unsigned)vi, v.pilot, mn.c_str(), kFlyHullBody[bc], contactM, appr, sp, h, offNose, bAng, trn1, pit1, thr1,
                                         v.flyState, v.aiTakeoffRun ? 1 : 0, pos.m_X, pos.m_Y, pos.m_Z, r.episodes[bc]);
-
                             {
                                 Vector3 pf(v.flyF.m_X, 0.0f, v.flyF.m_Z);
                                 const float pfl = sqrtf(Vec3Dot(pf, pf));
@@ -1305,12 +1206,10 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 if (pdx * pdx + pdz * pdz > 0.0001f) s_flyerHull[vi].pushFrames++;
             }
             {
-
                 const float pdx = np.m_X - before.m_X, pdz = np.m_Z - before.m_Z;
                 if (pdx * pdx + pdz * pdz > 0.0001f) wallContact = true;
             }
         }
-
         if ((g_flyerHullMode == 0 || g_flyerHullMode == 3 || g_flyerHullMode == 4 || !g_vehCrashOldDbg) && wallContact && v.flyState == 2)
         {
             const Vector3 push(np.m_X - preResolve.m_X, 0.0f, np.m_Z - preResolve.m_Z);
@@ -1326,13 +1225,11 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 const float dl = sqrtf(Vec3Dot(d, d));
                 if (dl > 0.05f) { n = Vec3Scale(d, -1.0f / dl); haveN = true; }
             }
-
             const bool closing = haveN && Vec3Dot(n, v.flyVel) < 0.0f;
             if (!g_vehCrashOldDbg && haveN)
             {
                 float otherInflict = 1.0f, otherMax = 0.0f;
                 const bool otherIsVehicle = (wallPlaced != SIZE_MAX && wallPlaced < placedRef.size() && placedRef[wallPlaced].isVehicle);
-
                 if (!otherIsVehicle && (g_vehCrashWallCoolDbg || v.wallCrashCool <= 0.0f))
                 {
                     FlyerWorldCrash(vi, n, placedRef, otherInflict, otherMax, "world");
@@ -1367,7 +1264,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                     if (g_flyerHullDbg) s_flyerHull[vi].blends++;
                     if (!g_hullBounceOld)
                     {
-
                         v.flyStrafeX = Vec3Dot(v.flyVel, v.flyR);
                         v.flyStrafeY = Vec3Dot(v.flyVel, v.flyU);
                     }
@@ -1378,15 +1274,12 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     if (g_flyRouteTrace == (int)vi && v.flyState == 2) checkpointf("HBDBG wall t=%.2f pos (%.2f,%.2f,%.2f) swept (%.2f,%.2f,%.2f) np (%.2f,%.2f,%.2f) roof %d vel (%.1f,%.1f,%.1f) F (%.2f,%.2f,%.2f) cmd %.1f", MissionClockSec(), pos.m_X, pos.m_Y, pos.m_Z, sbSweptNp.m_X, sbSweptNp.m_Y, sbSweptNp.m_Z, np.m_X, np.m_Y, np.m_Z, roofContact ? 1 : 0, v.flyVel.m_X, v.flyVel.m_Y, v.flyVel.m_Z, v.flyF.m_X, v.flyF.m_Y, v.flyF.m_Z, v.flyCmdSpeed);
     if (roofContact)
     {
-
         const float into = -Vec3Dot(v.flyVel, roofN);
         if (into > 0.0f) v.flyVel = Vec3Add(v.flyVel, Vec3Scale(roofN, into));
     }
     float newGround = groundY; Vector3 gn2(0.0f, 1.0f, 0.0f);
     const uint64_t flyG1 = g_ordProf ? sceKernelGetProcessTimeWide() : 0;
-
     const float groundQueryY = ((!g_spaceBoardOld && v.flyState != 0 && pos.m_Y > np.m_Y) ? pos.m_Y : np.m_Y) + 0.5f;
-
     if (!g_spaceBoardOld && v.flyState != 0 && !crossedFloor) g_groundStepReachOverride = -0.5f;
     const bool haveNewGround = GetCombinedGroundHeightAt(terrainData, uniqueModels, placedRef, np.m_X, groundQueryY, np.m_Z, v.groundHint, newGround, gn2, v.placedIndex);
     g_groundStepReachOverride = -1000.0f;
@@ -1408,7 +1301,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         {
             if (v.flyState == 2 && into > 0.0f && v.crashCooldown <= 0.0f && !g_vehCrashOldDbg)
             {
-
                 Vector3 gn = gn2;
                 const float gnl = sqrtf(Vec3Dot(gn, gn));
                 if (gnl > 1e-4f) gn = Vec3Scale(gn, 1.0f / gnl);
@@ -1418,14 +1310,12 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             else if (into > 4.0f && v.crashCooldown <= 0.0f && v.flyState == 2)
             {
                 const float dmg = (into - 4.0f) * 30.0f;
-
                 if (!g_spaceAssaultOn) ApplyDamageToVehicle(vi, dmg, placedRef, "crash");
                 else { static uint32_t s_scrape = 0; if (s_scrape++ < 30) checkpointf("FLYER \"%s\": space hull scrape at %.1f m/s (no damage, OURS; replace: attack pattern)", v.cls.c_str(), into); }
                 v.crashCooldown = 0.9f;
             }
             if (!g_hullBounceOld && v.flyState == 2 && v.alive)
             {
-
                 Vector3 gn = gn2;
                 const float gnl = sqrtf(Vec3Dot(gn, gn));
                 if (gnl > 1e-4f) hullRespond(Vec3Scale(gn, 1.0f / gnl));
@@ -1437,7 +1327,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             }
         }
     }
-
     if (!g_spaceBoardOld && v.flyState != 0)
     {
         const Vector3 mv(np.m_X - sbSweptNp.m_X, np.m_Y - sbSweptNp.m_Y, np.m_Z - sbSweptNp.m_Z);
@@ -1453,7 +1342,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
             if (fmHit)
             {
                 if (g_flyRouteTrace == (int)vi) checkpointf("HBDBG final t=%.2f pos (%.2f,%.2f,%.2f) swept (%.2f,%.2f,%.2f) np (%.2f,%.2f,%.2f) hd %.3f sl %.3f nOk %d n (%.2f,%.2f,%.2f) ground %d %.2f kL %.2f crossed %d roof %d vel (%.1f,%.1f,%.1f)", MissionClockSec(), pos.m_X, pos.m_Y, pos.m_Z, sbSweptNp.m_X, sbSweptNp.m_Y, sbSweptNp.m_Z, np.m_X, np.m_Y, np.m_Z, hd, sl, g_rayHitNormalOk ? 1 : 0, g_rayHitNormal.m_X, g_rayHitNormal.m_Y, g_rayHitNormal.m_Z, haveNewGround ? 1 : 0, newGround, kLanded, crossedFloor ? 1 : 0, roofContact ? 1 : 0, v.flyVel.m_X, v.flyVel.m_Y, v.flyVel.m_Z);
-
                 if (!g_hullBounceOld && !crossedFloor && np.m_Y > sbSweptNp.m_Y + 1e-3f && haveNewGround && sbSweptNp.m_Y > newGround)
                     np = sbSweptNp;
                 else
@@ -1461,13 +1349,11 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                 const float keep = (hd - 0.25f) / sl;
                 np = Vector3(pos.m_X + stp.m_X * keep, pos.m_Y + stp.m_Y * keep, pos.m_Z + stp.m_Z * keep);
                 }
-
                 if (!g_hullBounceOld && v.flyState == 2 && v.alive)
                     hullRespond(g_rayHitNormalOk ? g_rayHitNormal : Vector3(-stp.m_X / sl, -stp.m_Y / sl, -stp.m_Z / sl));
             }
         }
     }
-
     if (g_mapBoundsValid)
     {
         const float m = 8.0f;
@@ -1591,11 +1477,9 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
                         g_aiClock, s_sbPass[1][0], s_sbPass[1][1], s_sbPass[1][2], s_sbPass[0][0], s_sbPass[0][1], s_sbPass[0][2], s_sbRoofStop[1], s_sbRoofStop[0]);
         }
     }
-
     if (g_flyHullDbg && aiPilot && v.flyState != 0)
     {
         {
-
             static bool s_flyHullRegionsListed = false;
             if (!s_flyHullRegionsListed)
             {
@@ -1640,7 +1524,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     }
 
     {
-
         const float normNow = (kMaxRaw > 0.1f) ? Vec3Dot(v.flyVel, v.flyF) / kMaxRaw : 0.0f;
         const float normPrev = (kMaxRaw > 0.1f) ? v.flySpeed / kMaxRaw : 0.0f;
         if (v.flyState == 2 && !g_flySoundOldDbg) FlyerBoostSounds(v.cls, normNow, normPrev, &pi.position);
@@ -1649,7 +1532,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     v.flying = (v.flyState != 0);
     v.landing = (v.flyState == 3);
     v.yaw = atan2f(-v.flyF.m_X, -v.flyF.m_Z);
-
     if (g_arcTakeoffDbg && v.pilot >= 0 && fabsf(trn) > 0.3f && v.flyState != 0)
     {
         static std::map<size_t, std::pair<float, float>> s_turnPrev;
@@ -1669,7 +1551,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
     v.liftVelY = v.flyVel.m_Y; v.turnVel = -v.flyW.m_Y;
     v.driveVelX = 0.0f; v.driveVelZ = 0.0f;
     v.throttleIn = thr;
-
     if (aiPilot && !g_flyerNavOldDbg && v.aiTakeoffRun && v.flyState != 0)
     {
         v.aiTakeoffRoofT -= dt;
@@ -1735,7 +1616,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
 
     {
         Vector3 R = v.flyR, U = v.flyU, F = v.flyF;
-
         if (!g_flyTrickFrameOldDbg)
         {
             if (v.flyTiltR != 0.0f) { R = V3RotAxis(R, F, v.flyTiltR); U = V3RotAxis(U, F, v.flyTiltR); }
@@ -1744,7 +1624,6 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         else
         {
         if (v.flyTiltP != 0.0f) { U = V3RotAxis(U, R, -v.flyTiltP); F = V3RotAxis(F, R, -v.flyTiltP); }
-
         if (v.flyTiltR != 0.0f) { R = V3RotAxis(R, F, v.flyTiltR); U = V3RotAxis(U, F, v.flyTiltR); }
         }
         pi.rotation = QuatFromRows(R, U, F);
@@ -1762,3 +1641,4 @@ void DriveFlyerVehicle(size_t vi, float thr, float str, float trn, float pit, bo
         }
     }
 }
+

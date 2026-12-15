@@ -1,12 +1,9 @@
 
 float g_sunWorldDir[3] = { 0.412f, 0.225f, -0.883f };
-
 static float g_sunLightDir[3] = { 0.0f, 0.0f, 0.0f }; static bool g_sunLightDirOk = false;
 static float g_sunColor[3]    = { 0.862745f, 0.862745f, 0.862745f };
-
 static float g_light2WorldDir[3] = { 0.0f, 1.0f, 0.0f }, g_light2Color[3] = { 0.0f, 0.0f, 0.0f }, g_light2EyeDir[3] = { 0.0f, 1.0f, 0.0f };
 static bool g_sunStatic = true;
-
 static float g_staticSunPct = -1.0f;
 static float StaticSunK() { return g_staticSunPct >= 0.0f ? g_staticSunPct * 0.01f : (g_sunStatic ? 0.0f : 0.35f); }
 static float g_shadowFactor = 0.55f;
@@ -14,7 +11,6 @@ static bool g_shadowFactorFromBake = false;
 static float g_ambTop[3]      = { 227.0f / 255.0f, 206.0f / 255.0f, 114.0f / 255.0f };
 static float g_ambBottom[3]   = { 139.0f / 255.0f, 112.0f / 255.0f, 55.0f / 255.0f };
 static float g_viewUpEye[3]   = { 0.0f, 1.0f, 0.0f };
-
 static float g_shadowLightDir[3] = { 0.3660f, 0.5000f, -0.7849f };
 
 struct SkyDomeModelDef
@@ -26,7 +22,6 @@ struct SkyDomeModelDef
     float rotAxis[3] = { 0.0f, 1.0f, 0.0f };
     std::vector<std::pair<std::string, std::string>> effects;
 };
-
 struct SkyObjectDef
 {
     std::string geometry; int count = 0;
@@ -39,7 +34,6 @@ static std::vector<SkyObjectDef> g_skyObjectDefs;
 static std::vector<std::vector<SkyObjectInst>> g_skyObjects;
 static float g_skyAngleDeg = 0.0f;
 static float g_skyAmbient[3] = { 1.0f, 1.0f, 1.0f };
-
 SkySceneInfo g_skyScene;
 static void LoadSkySceneInfo(const Level* lvl)
 {
@@ -65,7 +59,6 @@ static void LoadSkySceneInfo(const Level* lvl)
     }
     if (g_consoleOverlay)
     {
-
         auto get = [&](const char* k) -> const std::vector<float>* {
             std::string key = g_map.code + "|" + k; for (char& ch : key) ch = (char)tolower((unsigned char)ch);
             auto it = g_consoleSky.find(key); return it == g_consoleSky.end() ? nullptr : &it->second; };
@@ -77,7 +70,6 @@ static void LoadSkySceneInfo(const Level* lvl)
             if (const auto* v = get("FogRange")) if (v->size() >= 2) { g_skyScene.fogNear = (*v)[0]; g_skyScene.fogFar = (*v)[1]; g_skyScene.fogRangeSet = true; }
             if (const auto* v = get("NearSceneRange")) { g_skyScene.nearSceneN = 0; for (size_t i = 0; i < v->size() && i < 4; ++i) g_skyScene.nearScene[i] = (*v)[i], g_skyScene.nearSceneN = (int)i + 1; }
             if (const auto* v = get("FarSceneRange")) { g_skyScene.farSceneN = 0; for (size_t i = 0; i < v->size() && i < 2; ++i) g_skyScene.farScene[i] = (*v)[i], g_skyScene.farSceneN = (int)i + 1; }
-
             g_skyScene.depthFade = g_skyScene.farSceneN >= 1 && g_skyScene.farScene[g_skyScene.farSceneN - 1] <= 0.0f && g_skyScene.nearSceneN >= 3;
             logf("CONSOLE DATA: %s SkyInfo from the PS2 map: near scene %.1f..%.1f, far %.0f, fog %s, depth fade %d\n", g_map.code.c_str(),
                  g_skyScene.nearScene[1], g_skyScene.nearScene[g_skyScene.nearSceneN - 1], g_skyScene.farSceneN ? g_skyScene.farScene[g_skyScene.farSceneN - 1] : -1.0f,
@@ -85,7 +77,6 @@ static void LoadSkySceneInfo(const Level* lvl)
         }
     }
 }
-
 struct LowResSheet
 {
     bool cfg = false;
@@ -103,7 +94,6 @@ struct LowResSheet
     GLuint prog = 0; GLint uMvp = -1, uTex = -1, uDet = -1, uDetail = -1, uFog = -1, uFogC = -1, uCam = -1; bool progTried = false;
 };
 static LowResSheet g_lowRes;
-
 extern const int g_fightOff = getenv("SWBF2_FIGHT_OFF") ? atoi(getenv("SWBF2_FIGHT_OFF")) : 0;
 static bool g_playerFiredSince = false;
 static size_t g_playerPlacedIdx = SIZE_MAX;
@@ -185,17 +175,14 @@ static void LoadLowResTerrainConfig(const Level* lvl)
     }
     if (g_lowRes.cfg && !g_lowRes.detail.empty()) GrabLvlTexture(lvl, g_lowRes.detail.c_str());
 }
-
 static void LoadLowResSheet(const std::string& lvlPath)
 {
     if (!g_lowRes.cfg) return;
-
     if (g_consoleOverlay && g_map.code == "tat2") { logf("FARSCENE sheet: tat2 - none on the PS2 disc (re-lowr.md 4), not drawn\n"); return; }
     FILE* f = fopen(lvlPath.c_str(), "rb");
     if (f == nullptr) return;
     auto hdr = [&](long at, char tag[4], uint32_t& size) -> bool { if (fseek(f, at, SEEK_SET) != 0) return false; uint8_t b[8];
         if (fread(b, 1, 8, f) != 8) return false; memcpy(tag, b, 4); size = (uint32_t)b[4] | ((uint32_t)b[5] << 8) | ((uint32_t)b[6] << 16) | ((uint32_t)b[7] << 24); return true; };
-
     auto findIn = [&](long at, long end, const char* want, long& outAt, uint32_t& outSize) -> bool {
         char t[4]; uint32_t sz = 0;
         while (at + 8 <= end && hdr(at, t, sz)) { if (memcmp(t, want, 4) == 0) { outAt = at; outSize = sz; return true; } at += 8 + (long)sz; at = (at + 3) & ~3L; }
@@ -262,7 +249,6 @@ static void LoadLowResSheet(const std::string& lvlPath)
     float zMin = 1.0e9f;
     for (size_t k = 0; k < vtx.size(); k += 5) zMin = fminf(zMin, vtx[k + 2]);
     if (zMin > -half && zMin < 0.0f) g_lowRes.gridUnit = half + zMin;
-
     g_lowRes.extent = extent;
     const float ts = g_lowRes.texScale / extent, off = 0.5f * g_lowRes.gridUnit * ts;
     for (size_t k = 0; k < vtx.size(); k += 5)
@@ -283,12 +269,10 @@ static void LoadLowResSheet(const std::string& lvlPath)
          (unsigned)g_lowRes.patches.size(), g_lowRes.stripLen, (unsigned)(g_lowRes.vtx.size() / 5), extent, g_lowRes.tex.c_str(),
          g_lowRes.texScale, g_lowRes.maxDist);
 }
-
 static bool SkyFogOn()
 {
     return g_skyScene.fogRangeSet && g_skyScene.fogFar > g_skyScene.fogNear && g_skyScene.fogFar > 0.0f;
 }
-
 static float SkyObjectDrawDistance()
 {
     if (g_skyScene.nearSceneN >= 4) return g_skyScene.nearScene[3];
@@ -335,7 +319,6 @@ static std::vector<SkyDomeModelDef> LoadSkyDomeInfo(const Level* lvl, bool readS
         {
             List<const Field*> a = di[d]->m_Scope.GetFields(H_ANGLE);
             if (a.Size() > 0 && a[0]->GetNumValues() > 0) g_skyAngleDeg = a[0]->GetFloat(0);
-
             List<const Field*> am = di[d]->m_Scope.GetFields(H_AMBIENT);
             if (am.Size() > 0 && am[0]->GetNumValues() >= 3)
                 for (int i = 0; i < 3; ++i) g_skyAmbient[i] = fminf(am[0]->GetFloat((uint8_t)i) / 128.0f, 1.0f);
@@ -430,7 +413,6 @@ static void ApplyConsoleSkyStars(const char* subLvl)
     snprintf(key, sizeof key, "%08x|stars", h);
     auto it = g_consoleSky.find(key);
     const std::vector<float>* v = (it != g_consoleSky.end() && it->second.size() >= 8) ? &it->second : nullptr;
-
     static const struct { uint32_t hash; float v[8]; } kPs2SkyStars[] = {
         { 0xfc8de42fu, { 1, 700, 10, 10, 0.2f, 0.5f, 0.1f, 1 } }, { 0xe64f2523u, { 1, 700, 10, 10, 0.2f, 0.5f, 0.1f, 1 } },
         { 0x6a8e75aau, { 1, 700, 10, 10, 0.2f, 0.5f, 0.1f, 1 } }, { 0xc702b708u, { 1, 700, 10, 10, 0.2f, 0.5f, 0.1f, 1 } },
@@ -809,7 +791,6 @@ static void LoadWorldLighting(const Level* lvl)
         List<const Field*> fs = cfgs[c]->GetFields();
         for (size_t k = 0; k < fs.Size() && !gotSun; ++k)
         {
-
             if (fs[k]->GetNameHash() != LibSWBF2::FNV::Hash(String("light")) || fs[k]->GetNumValues() < 1) continue;
             std::string nm = fs[k]->GetString(0).Buffer();
             for (char& ch : nm) ch = (char)tolower((unsigned char)ch);
@@ -820,13 +801,10 @@ static void LoadWorldLighting(const Level* lvl)
                 if (sub[q]->GetNameHash() == LibSWBF2::FNV::Hash(String("color")) && sub[q]->GetNumValues() >= 3)
                 { for (int i = 0; i < 3; ++i) g_sunColor[i] = sub[q]->GetFloat((uint8_t)i); gotSun = true; }
                 if (sub[q]->GetNameHash() == LibSWBF2::FNV::Hash(String("static"))) g_sunStatic = true;
-
                 if (sub[q]->GetNameHash() == 0x21ac415fu && sub[q]->GetNumValues() >= 4)
                 {
-
                     const Vector4 rq(sub[q]->GetFloat(1), sub[q]->GetFloat(2), sub[q]->GetFloat(3), sub[q]->GetFloat(0));
                     Vector3 d = QuatRotateVector(rq, Vector3(0.0f, 0.0f, -1.0f));
-
                     if (d.m_Y < -0.05f) { d = Vector3(-d.m_X, -d.m_Y, -d.m_Z); g_lightAxisFlip = true; }
                     const float l = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
                     if (l > 0.5f && d.m_Y > 0.05f)
@@ -839,7 +817,6 @@ static void LoadWorldLighting(const Level* lvl)
             }
         }
     }
-
     checkpointf("M530 sun axis %s", g_lightAxisFlip ? "FLIPPED (its local -Z pointed down)" : "local -Z");
     for (char& ch : light2Name) ch = (char)tolower((unsigned char)ch);
     for (size_t c = 0; c < cfgs.Size() && !light2Name.empty(); ++c)
@@ -874,7 +851,6 @@ static void LoadWorldLighting(const Level* lvl)
         g_ambTop[0] * 255.0f, g_ambTop[1] * 255.0f, g_ambTop[2] * 255.0f, gotTop ? "lvl" : "default",
         g_ambBottom[0] * 255.0f, g_ambBottom[1] * 255.0f, g_ambBottom[2] * 255.0f, gotBottom ? "lvl" : "default",
         g_sunWorldDir[0], g_sunWorldDir[1], g_sunWorldDir[2], g_sunLightDirOk ? "the light's rotation" : "fallback fit");
-
     if (!g_sunStatic && g_shadowFactorFromBake)
     {
         const float sunLum = (g_sunColor[0] + g_sunColor[1] + g_sunColor[2]) / 3.0f * fmaxf(g_sunWorldDir[1], 0.0f);
@@ -885,7 +861,6 @@ static void LoadWorldLighting(const Level* lvl)
 
 static void LoadUiChrome()
 {
-
     int fromModTools = 0;
     auto L = [&](const char* n) {
         const GLuint t = LoadTGATexture((std::string("ux0:data/swbf2/BF2_ModTools/data/Common/interface/") + n + ".tga").c_str());
@@ -915,13 +890,104 @@ static void LoadUiChrome()
         fromModTools, (unsigned)g_uiChrome.flag, (unsigned)g_uiChrome.flash, (unsigned)g_uiChrome.atte);
 }
 
+static bool g_uiBlitOldDbg = false;
+static void MenuTextProbe(const char* where)
+{
+    if (!g_menuTextDbg) return;
+    static int s_left = 48;
+    if (s_left <= 0) return;
+    --s_left;
+    GLint pd = 0, md = 0, pmax = 0, mmax = 0;
+    GLfloat p[16] = {0};
+    glGetIntegerv(GL_MAX_PROJECTION_STACK_DEPTH, &pmax);
+    glGetIntegerv(GL_MAX_MODELVIEW_STACK_DEPTH, &mmax);
+    glGetFloatv(GL_PROJECTION_MATRIX, p);
+    checkpointf("MENUTEXT probe %-22s maxDepth proj %d mv %d proj = [%.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f]",
+                where, (int)pmax, (int)mmax,
+                p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15]);
+}
+static int g_uiDrawSeq = 0;
+static bool g_uiBlkWhiteDbg = false;
+static bool g_uiBlkPushOldDbg = false;
+static GLfloat g_uiSavedProj[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+static GLfloat g_uiSavedMv[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+static void UiSet2DBlock()
+{
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+static void UiBlkProbe(const char* stage, const char* tag, GLuint tex, float x, float y, float w, float h, float a)
+{
+    if (!g_menuTextDbg) return;
+    static bool s_started = false;
+    if (!s_started)
+    {
+        if (tag && strcmp(tag, "border") == 0 && a > 0.5f) s_started = true;
+        else return;
+    }
+    static int s_left = 400;
+    if (s_left <= 0) return;
+    --s_left;
+    GLfloat p[16] = {0};
+    glGetFloatv(GL_PROJECTION_MATRIX, p);
+    float nx0 = 1e9f, nx1 = -1e9f, ny0 = 1e9f, ny1 = -1e9f, nw0 = 1e9f, nw1 = -1e9f;
+    const float xs[4] = { x, x + w, x + w, x }, ys[4] = { y, y, y + h, y + h };
+    for (int i = 0; i < 4; ++i)
+    {
+        const float cx = p[0] * xs[i] + p[4] * ys[i] + p[12];
+        const float cy = p[1] * xs[i] + p[5] * ys[i] + p[13];
+        const float cw = p[3] * xs[i] + p[7] * ys[i] + p[15];
+        const float ix = (cw > 1e-6f || cw < -1e-6f) ? cx / cw : 1e9f;
+        const float iy = (cw > 1e-6f || cw < -1e-6f) ? cy / cw : 1e9f;
+        nx0 = fminf(nx0, ix); nx1 = fmaxf(nx1, ix); ny0 = fminf(ny0, iy); ny1 = fmaxf(ny1, iy);
+        nw0 = fminf(nw0, cw); nw1 = fmaxf(nw1, cw);
+    }
+    GLint bound = -1, bsrc = -1, bdst = -1, vp[4] = {0,0,0,0};
+    GLboolean cmask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLfloat col[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &bsrc); glGetIntegerv(GL_BLEND_DST_ALPHA, &bdst);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glGetBooleanv(GL_COLOR_WRITEMASK, cmask);
+    glGetFloatv(GL_CURRENT_COLOR, col);
+    checkpointf("MENUBLOCKS %-9s #%d %-10s tex %u (live %d) quad %.1f,%.1f %.1fx%.1f a %.2f | NDC x %.3f..%.3f y %.3f..%.3f w %.3f..%.3f | proj[0,5,10,15]=%.5f,%.5f,%.3f,%.3f | tex2d %d blend %d (%d,%d) depth %d cull %d alpha %d scissor %d | col %.2f,%.2f,%.2f,%.2f mask %d%d%d%d | bound %d vp %d,%d %dx%d | arrays v %d c %d t %d n %d | err %d",
+                stage, g_uiDrawSeq, tag ? tag : "?", (unsigned)tex, (int)glIsTexture(tex), x, y, w, h, a,
+                nx0, nx1, ny0, ny1, nw0, nw1, p[0], p[5], p[10], p[15],
+                (int)glIsEnabled(GL_TEXTURE_2D), (int)glIsEnabled(GL_BLEND), bsrc, bdst,
+                (int)glIsEnabled(GL_DEPTH_TEST), (int)glIsEnabled(GL_CULL_FACE), (int)glIsEnabled(GL_ALPHA_TEST),
+                (int)glIsEnabled(GL_SCISSOR_TEST), col[0], col[1], col[2], col[3],
+                (int)cmask[0], (int)cmask[1], (int)cmask[2], (int)cmask[3], bound, vp[0], vp[1], vp[2], vp[3],
+                (int)glIsEnabled(GL_VERTEX_ARRAY), (int)glIsEnabled(GL_COLOR_ARRAY), (int)glIsEnabled(GL_TEXTURE_COORD_ARRAY),
+                (int)glIsEnabled(GL_NORMAL_ARRAY), (int)glGetError());
+}
 static void UiBlit(GLuint tex, float x, float y, float w, float h,
-                   float r, float g, float b, float a)
+                   float r, float g, float b, float a, const char* tag = "blit")
 {
     if (tex == 0) return;
+    ++g_uiDrawSeq;
+    UiBlkProbe("inherit", tag, tex, x, y, w, h, a);
+    if (g_uiBlkWhiteDbg) { r = g = b = 1.0f; a = 1.0f; }
+    if (!g_uiBlitOldDbg)
+    {
+        if (g_uiBlkPushOldDbg)
+        {
+            glMatrixMode(GL_PROJECTION);
+            glPushMatrix();
+            glLoadIdentity();
+            glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+            glMatrixMode(GL_MODELVIEW);
+            glPushMatrix();
+            glLoadIdentity();
+        }
+        else UiSet2DBlock();
+    }
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, tex);
     glColor4f(r, g, b, a);
+    UiBlkProbe("draw", tag, tex, x, y, w, h, a);
     glBegin(GL_TRIANGLES);
     glTexCoord2f(0.0f, 0.0f); glVertex2f(x,     y);
     glTexCoord2f(1.0f, 0.0f); glVertex2f(x + w, y);
@@ -932,15 +998,28 @@ static void UiBlit(GLuint tex, float x, float y, float w, float h,
     glEnd();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     glDisable(GL_TEXTURE_2D);
+    if (!g_uiBlitOldDbg)
+    {
+        if (g_uiBlkPushOldDbg)
+        {
+            glMatrixMode(GL_MODELVIEW);
+            glPopMatrix();
+            glMatrixMode(GL_PROJECTION);
+            glPopMatrix();
+            glMatrixMode(GL_MODELVIEW);
+            MenuTextProbe("UiBlit after pop");
+        }
+        else UiSet2DBlock();
+    }
 }
 
 static void UiDrawRowStrip(GLuint capL, GLuint centre, GLuint capR,
                            float x, float y, float w, float h, float a)
 {
     const float cap = h;
-    UiBlit(capL,   x,             y, cap,             h, 1,1,1, a);
-    UiBlit(centre, x + cap,       y, w - cap * 2.0f,  h, 1,1,1, a);
-    UiBlit(capR,   x + w - cap,   y, cap,             h, 1,1,1, a);
+    UiBlit(capL,   x,             y, cap,             h, 1,1,1, a, "strip.L");
+    UiBlit(centre, x + cap,       y, w - cap * 2.0f,  h, 1,1,1, a, "strip.C");
+    UiBlit(capR,   x + w - cap,   y, cap,             h, 1,1,1, a, "strip.R");
 }
 
 static bool LoadRealFont(const char* path, int pixelSize, RealFont& out)
@@ -1006,6 +1085,14 @@ static bool LoadRealFont(const char* path, int pixelSize, RealFont& out)
         rgba[i * 4 + 0] = 255; rgba[i * 4 + 1] = 255;
         rgba[i * 4 + 2] = 255; rgba[i * 4 + 3] = atlas[i];
     }
+    if (g_menuTextDbg)
+    {
+        size_t nz = 0; unsigned mx = 0;
+        for (uint8_t v : atlas) { if (v) ++nz; if (v > mx) mx = v; }
+        checkpointf("MENUTEXT atlas \"%s\": %dx%d (%d x %d cells), coverage %u of %u bytes (%.1f%%), max alpha %u, lineHeight %d",
+                    path, aw, ah, cellW, cellH, (unsigned)nz, (unsigned)atlas.size(),
+                    100.0f * (float)nz / (float)atlas.size(), mx, out.lineHeight);
+    }
     glGenTextures(1, &out.texId);
     glBindTexture(GL_TEXTURE_2D, out.texId);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -1026,19 +1113,18 @@ static bool g_hudHiddenForPopup = false;
 static bool g_campPopupOld = false;
 struct ButtonGlyphDef { const char* token; const char* file; };
 static const ButtonGlyphDef kButtonGlyphs[] = {
-
     { "{btna}", "cross" }, { "{btnb}", "circle" }, { "{btnmisc}", "square" }, { "{btnmisc2}", "triangle" },
     { "{btnr1}", "r" }, { "{btnl1}", "touch" }  , { "{btnr2}", "dpad_up" }, { "{btnl2}", "dpad_down" }, { "{btn_r2}", "dpad_up" }, { "{btn_l2}", "dpad_down" },
+    { "{btn_l1}", "l" }, { "{btn_r1}", "r" },
+
     { "{btn_analog_l}", "lstick" }, { "{btn_analog_r}", "rstick" }, { "{btn_analog_l_down}", "lstick" }, { "{btn_analog_r_down}", "rstick" },
     { "{btn_select}", "select" }, { "{btn_start}", "start" }, { "{OptionL}", "dpad_left" }, { "{OptionR}", "dpad_right" }, { "{GuiAccept}", "cross" }, { "{Map}", "select" },
     { "{usebutton}", "triangle" }, { "{useButton}", "triangle" }, { "{lockTargetButton}", "square" }, { "{crouchButton}", "circle" },
-
     { "[MOUSE BUTTON 1]", "r" }, { "[Mouse Button 1]", "r" }, { "[MOUSE BUTTON 2]", "touch" }, { "[SPACE]", "cross" }, { "[SPACEBAR]", "cross" },
     { "[ENTER]", "cross" }, { "[E]", "triangle" }, { "[Q]", "square" }, { "[F]", "square" }, { "[SHIFT]", "l" }, { "[ALT]", "circle" },
     { "[C]", "circle" }, { "[CAPS LOCK]", "circle" }, { "[Z]", "touchpad" }  , { "[M]", "select" }, { "[1]", "dpad_right" },
     { "[MOUSE WHEEL UP]", "circle" }, { "[MOUSE WHEEL DOWN]", "circle" }, { "[W]", "lstick" }, { "[A]", "lstick" }, { "[S]", "lstick" }, { "[D]", "lstick" },
 };
-
 struct ButtonGlyphTexInfo { GLuint tex = 0; float aspect = 1.0f; };
 static const ButtonGlyphTexInfo& ButtonGlyphTex(const char* file)
 {
@@ -1067,7 +1153,6 @@ static const ButtonGlyphTexInfo& ButtonGlyphTex(const char* file)
     checkpointf("GLYPHS: \"%s\" loaded (GL texture %u, aspect %.3f)", path.c_str(), (unsigned)info.tex, info.aspect);
     return s_tex[file] = info;
 }
-
 static const char* ButtonGlyphAt(const char* p, size_t& len)
 {
     if (*p != '{' && *p != '[') return nullptr;
@@ -1095,10 +1180,38 @@ static float RealTextWidth(const RealFont& f, const char* text, float scale)
 }
 
 static void DrawRealText(const RealFont& f, const char* text, float x, float baselineY,
-                         float scale, float r, float g, float b, float a)
+                         float scale, float r, float g, float b, float a, const char* tag = "?")
 {
-    if (!f.valid) return;
-
+    if (!f.valid)
+    {
+        if (g_menuTextDbg)
+        {
+            static std::map<std::string, int> s_bad;
+            char key[320]; snprintf(key, sizeof(key), "%s|%.3f|%.40s", tag, scale, text ? text : "");
+            if (s_bad.find(key) == s_bad.end() && s_bad.size() < 32)
+            {
+                s_bad[key] = 1;
+                checkpointf("MENUTEXT %-11s \"%.40s\" scale %.2f: font INVALID (id %u atlas %dx%d lineH %d) - draw SKIPPED",
+                            tag, text ? text : "", scale, (unsigned)f.texId, f.atlasW, f.atlasH, f.lineHeight);
+            }
+        }
+        return;
+    }
+    const bool ownProj = !g_menuTextOldDbg;
+    if (ownProj)
+    {
+        if (g_uiBlkPushOldDbg)
+        {
+            glMatrixMode(GL_PROJECTION);
+            glPushMatrix();
+            glLoadIdentity();
+            glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+            glMatrixMode(GL_MODELVIEW);
+            glPushMatrix();
+            glLoadIdentity();
+        }
+        else UiSet2DBlock();
+    }
     ApplyPass(PASS_UI);
     glBindTexture(GL_TEXTURE_2D, f.texId);
     glColor4f(r, g, b, a);
@@ -1110,7 +1223,6 @@ static void DrawRealText(const RealFont& f, const char* text, float x, float bas
         size_t tl = 0;
         if (const char* gf = ButtonGlyphAt(p, tl))
         {
-
             const float sz = ButtonGlyphSize(f, scale);
             const ButtonGlyphTexInfo& gti = ButtonGlyphTex(gf);
             const float gsz = shadowPass ? 0.0f : sz * gti.aspect;
@@ -1152,6 +1264,65 @@ static void DrawRealText(const RealFont& f, const char* text, float x, float bas
     }
     glEnd();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    ++g_uiDrawSeq;
+    if (g_menuTextDbg)
+    {
+        static std::map<std::string, int> s_seen;
+        char key[320];
+        snprintf(key, sizeof(key), "%s|%.3f|%.40s", tag, scale, text ? text : "");
+        if (s_seen.find(key) == s_seen.end() && s_seen.size() < 64)
+        {
+            s_seen[key] = 1;
+            int drawn = 0, zero = 0, high = 0, glyphs = 0; float penEnd = x;
+            int fw = 0, fh = 0, fb = 0, fadv = 0; float fu0 = 0, fv0 = 0, fu1 = 0, fv1 = 0;
+            for (const char* p = text; p && *p; ++p)
+            {
+                size_t tl = 0;
+                if (ButtonGlyphAt(p, tl)) { p += tl - 1; ++glyphs; continue; }
+                const unsigned char c = (unsigned char)*p;
+                if (c >= 128) { ++high; continue; }
+                const RealGlyph& gl = f.glyphs[c];
+                if (gl.w > 0 && gl.h > 0)
+                {
+                    if (!drawn) { fw = gl.w; fh = gl.h; fb = gl.bearingY; fadv = gl.advance; fu0 = gl.u0; fv0 = gl.v0; fu1 = gl.u1; fv1 = gl.v1; }
+                    ++drawn;
+                }
+                else ++zero;
+                penEnd += gl.advance * scale;
+            }
+            GLint bound = -1, bsrc = -1, bdst = -1; GLfloat col[4] = {0, 0, 0, 0};
+            GLfloat proj[16] = {0}, mv[16] = {0};
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA, &bsrc); glGetIntegerv(GL_BLEND_DST_ALPHA, &bdst);
+            glGetFloatv(GL_CURRENT_COLOR, col);
+            glGetFloatv(GL_PROJECTION_MATRIX, proj);
+            glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+            checkpointf("MENUTEXT %-11s \"%.40s\" scale %.2f: font id %u valid %d isTex %d atlas %dx%d lineH %d asc %d | glyphs drawn %d zero-size %d icon %d nonascii %d | first glyph %dx%d bear %d adv %d uv %.3f,%.3f..%.3f,%.3f | pen %.1f->%.1f | GL tex2d %d bound %d blend %d (%d,%d) depth %d cull %d col %.2f,%.2f,%.2f,%.2f | proj[0,5,10,11,15]=%.5f,%.5f,%.3f,%.3f,%.3f mv[0,5,12,13,15]=%.4f,%.4f,%.2f,%.2f,%.3f",
+                        tag, text ? text : "", scale, (unsigned)f.texId, (int)f.valid, (int)glIsTexture(f.texId),
+                        f.atlasW, f.atlasH, f.lineHeight, f.ascender,
+                        drawn, zero, glyphs, high, fw, fh, fb, fadv, fu0, fv0, fu1, fv1, x, penEnd,
+                        (int)glIsEnabled(GL_TEXTURE_2D), bound, (int)glIsEnabled(GL_BLEND), bsrc, bdst,
+                        (int)glIsEnabled(GL_DEPTH_TEST), (int)glIsEnabled(GL_CULL_FACE), col[0], col[1], col[2], col[3],
+                        proj[0], proj[5], proj[10], proj[11], proj[15], mv[0], mv[5], mv[12], mv[13], mv[15]);
+            if (ProofShotsOn())
+            {
+                if (!strcmp(tag, "shell") && g_shotRequest.empty()) g_shotRequest = "menutext_shell";
+                else if (!strcmp(tag, "pause.row") && g_shotRequest.empty()) g_shotRequest = "menutext_pause";
+            }
+        }
+    }
+    if (ownProj)
+    {
+        if (g_uiBlkPushOldDbg)
+        {
+            glMatrixMode(GL_MODELVIEW);
+            glPopMatrix();
+            glMatrixMode(GL_PROJECTION);
+            glPopMatrix();
+            glMatrixMode(GL_MODELVIEW);
+        }
+        else UiSet2DBlock();
+    }
 }
 
 static GLboolean g_uiSavedDepth = GL_FALSE;
@@ -1167,34 +1338,51 @@ static void UiBeginOverlay()
     g_uiSavedCull      = glIsEnabled(GL_CULL_FACE);
     g_uiSavedBlend     = glIsEnabled(GL_BLEND);
     g_uiSavedTexture2D = glIsEnabled(GL_TEXTURE_2D);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
+    if (g_uiBlkPushOldDbg)
+    {
+        glMatrixMode(GL_PROJECTION);
+        glPushMatrix();
+        glLoadIdentity();
+        glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+        glMatrixMode(GL_MODELVIEW);
+        glPushMatrix();
+        glLoadIdentity();
+    }
+    else
+    {
+        glGetFloatv(GL_PROJECTION_MATRIX, g_uiSavedProj);
+        glGetFloatv(GL_MODELVIEW_MATRIX, g_uiSavedMv);
+        UiSet2DBlock();
+    }
     ApplyPass(PASS_UI);
 }
 
 static void UiEndOverlay()
 {
-
     if (g_uiSavedBlend)     glEnable(GL_BLEND);      else glDisable(GL_BLEND);
     if (g_uiSavedCull)      glEnable(GL_CULL_FACE);  else glDisable(GL_CULL_FACE);
     if (g_uiSavedLighting)  glEnable(GL_LIGHTING);   else glDisable(GL_LIGHTING);
     if (g_uiSavedDepth)     glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (g_uiSavedTexture2D) glEnable(GL_TEXTURE_2D); else glDisable(GL_TEXTURE_2D);
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
+    if (g_uiBlkPushOldDbg)
+    {
+        glMatrixMode(GL_MODELVIEW);
+        glPopMatrix();
+        glMatrixMode(GL_PROJECTION);
+        glPopMatrix();
+        glMatrixMode(GL_MODELVIEW);
+        return;
+    }
     glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
+    glLoadMatrixf(g_uiSavedProj);
     glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(g_uiSavedMv);
 }
 
 static void UiDrawQuad(float x, float y, float w, float h, float r, float g, float b, float a)
 {
+    ++g_uiDrawSeq;
     glDisable(GL_TEXTURE_2D);
     glColor4f(r, g, b, a);
     glBegin(GL_TRIANGLES);
@@ -1207,14 +1395,12 @@ static void UiDrawQuad(float x, float y, float w, float h, float r, float g, flo
 
 static void UiDrawConsoleScreen(const UiScreenState& scr, float anim);
 static void UiDrawMissionEnd(float anim);
-
 static std::string LocString(const std::string& key, const std::string& fallback);
 static bool g_popupShotDbg = false;
 static void UiDrawObjectivePopup(const UiScreenState* scr, float sw, float sh)
 {
     if (g_popupShotDbg)
     {
-
         static size_t s_lastHash = 0; static int s_frames = 0, s_n = 0;
         size_t h = 1469598103934665603ULL;
         for (char c : scr->prompt) h = (h ^ (unsigned char)c) * 1099511628211ULL;
@@ -1227,7 +1413,6 @@ static void UiDrawObjectivePopup(const UiScreenState* scr, float sw, float sh)
     glEnable(GL_TEXTURE_2D);
     const float lh = (float)g_uiFont.lineHeight > 0.0f ? (float)g_uiFont.lineHeight : 24.0f;
     const float w43 = (4.0f / 3.0f) / (sw / sh);
-
     auto fit = [&](const char* ref, float frac) { const float w1 = RealTextWidth(g_uiFont, ref, 1.0f); return w1 > 0.0f ? frac * w43 * sw / w1 : 1.0f; };
     const float sTitle = fit("-New Objective-", 0.380f), sText = fit("Follow the yellow Objective Arrow to", 0.728f), sPress = fit("Press {btna} to continue", 0.406f);
     {
@@ -1251,7 +1436,6 @@ static void UiDrawObjectivePopup(const UiScreenState* scr, float sw, float sh)
         }
     }
     {
-
         const std::string p = "Press {GuiAccept} to continue";
         const float tw = RealTextWidth(g_uiFont, p.c_str(), sPress);
         DrawRealText(g_uiFont, p.c_str(), (sw - tw) * 0.5f, 0.875f * sh + lh * sPress * 0.78f, sPress, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -1261,7 +1445,9 @@ static void UiDraw(float screenW, float screenH)
 {
     const UiScreenState* scr = UiTop();
     if (scr == nullptr) return;
+    MenuTextProbe("UiDraw entry");
     UiBeginOverlay();
+    MenuTextProbe("after UiBeginOverlay");
     if (scr->id == UI_SCREEN_OBJECTIVE && !g_campPopupOld)
     {
         UiDrawObjectivePopup(scr, screenW, screenH);
@@ -1274,7 +1460,6 @@ static void UiDraw(float screenW, float screenH)
         UiEndOverlay();
         return;
     }
-
     const bool topIsSelect = scr->id == UI_SCREEN_FACTION || scr->id == UI_SCREEN_POST || scr->id == UI_SCREEN_UNIT;
     if (UiSpawnFlowActive() && (topIsSelect || g_pauseBlankOldDbg))
     {
@@ -1293,31 +1478,40 @@ static void UiDraw(float screenW, float screenH)
     const float gutter = 4.0f;
     const float x0    = (screenW - rowW) * 0.5f;
     const float titleH = rowH;
-
-    const int maxRows = std::max(4, (int)((screenH - 110.0f) / (rowH + gutter)) - 1);
+    const float kTopMargin = 8.0f;
+    const float kFooterH   = 48.0f;
+    const int fitRows = std::max(4, (int)((screenH - kTopMargin - kFooterH - titleH - gutter) / (rowH + gutter)));
+    const int maxRows = gcList ? std::max(4, (int)((screenH - 110.0f) / (rowH + gutter)) - 1) : fitRows;
     size_t firstRow = 0, endRow = scr->rows.size();
-    if (gcList && (int)scr->rows.size() > maxRows)
+    if ((int)scr->rows.size() > maxRows)
     {
         firstRow = (size_t)std::max(0, std::min((int)scr->rows.size() - maxRows, scr->cursor - maxRows / 2));
         endRow = firstRow + (size_t)maxRows;
     }
     const float total = titleH + gutter + (endRow - firstRow) * (rowH + gutter);
     float y = (screenH - total) * 0.5f;
+    if ((int)scr->rows.size() > maxRows) y = kTopMargin;
+    const float boxTopY = y;
+
+    static int s_rdId = -2, s_rdN = -1, s_rdCur = -1, s_rdH = 0;
+    const bool rdLog = g_rdMenuDbg && (s_rdId != (int)scr->id || s_rdN != (int)scr->rows.size()
+                                       || s_rdCur != scr->cursor || s_rdH != (int)screenH);
+    if (rdLog) { s_rdId = (int)scr->id; s_rdN = (int)scr->rows.size(); s_rdCur = scr->cursor; s_rdH = (int)screenH; }
 
     if (!scr->prompt.empty())
     {
         const float pw = RealTextWidth(g_uiFont, scr->prompt.c_str(), 0.62f);
         DrawRealText(g_uiFont, scr->prompt.c_str(), (screenW - pw) * 0.5f, y - 14.0f, 0.62f,
-                     UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f * uiAnim);
+                     UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.9f * uiAnim, "pause.prompt");
     }
-
     if (!scr->title.empty())
     {
         UiDrawRowStrip(g_uiChrome.topL, g_uiChrome.titleC, g_uiChrome.topR, x0, y, rowW, titleH, 0.9f * uiAnim);
+        MenuTextProbe("ui title strip");
         const float tw = RealTextWidth(g_uiFont, scr->title.c_str(), 1.0f);
         DrawRealText(g_uiFont, scr->title.c_str(), (screenW - tw) * 0.5f,
                      y + titleH * 0.72f, 1.0f,
-                     UI_TITLE_R, UI_TITLE_G, UI_TITLE_B, UI_TITLE_A * uiAnim);
+                     UI_TITLE_R, UI_TITLE_G, UI_TITLE_B, UI_TITLE_A * uiAnim, "pause.title");
         y += titleH + gutter;
     }
 
@@ -1339,6 +1533,10 @@ static void UiDraw(float screenW, float screenH)
         else                   { r = UI_UNSEL_R; g = UI_UNSEL_G; b = UI_UNSEL_B; }
 
         const float baseline = y + rowH * 0.74f;
+        if (rdLog)
+            checkpointf("RDMENU row %d \"%s\" [value \"%s\"]: band y %.1f..%.1f, baseline %.1f, %s",
+                        (int)i, row.label.c_str(), row.detail.c_str(), y, y + rowH, baseline,
+                        (i >= firstRow && i < endRow) ? "drawn" : (i < firstRow ? "HIDDEN above the window" : "HIDDEN below the window"));
         if (gcList)
         {
             const float dScale = 0.6f;
@@ -1357,22 +1555,48 @@ static void UiDraw(float screenW, float screenH)
         else
         {
             const float lw = RealTextWidth(g_uiFont, row.label.c_str(), 0.85f);
-            DrawRealText(g_uiFont, row.label.c_str(), (screenW - lw) * 0.5f, baseline, 0.85f, r, g, b, a * uiAnim);
+            DrawRealText(g_uiFont, row.label.c_str(), (screenW - lw) * 0.5f, baseline, 0.85f, r, g, b, a * uiAnim, "pause.row");
 
             if (!row.detail.empty())
             {
                 const float dw = RealTextWidth(g_uiFont, row.detail.c_str(), 0.55f);
                 DrawRealText(g_uiFont, row.detail.c_str(), x0 + rowW - dw - 10.0f,
-                             baseline, 0.55f, UI_DIM, UI_DIM, UI_DIM, UI_TEXT_A);
+                             baseline, 0.55f, r, g, b, a * uiAnim, "pause.detail");
             }
         }
         y += rowH + gutter;
     }
 
+    if (rdLog)
+    {
+        const int n = (int)scr->rows.size();
+        const float totalAll = titleH + gutter + n * (rowH + gutter);
+        const float yAll = (screenH - totalAll) * 0.5f;
+        const float firstAll = yAll + (scr->title.empty() ? 0.0f : titleH + gutter);
+        int offTop = 0, offBottom = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const float ry = firstAll + i * (rowH + gutter);
+            if (ry < kTopMargin) ++offTop;
+            if (ry + rowH > screenH - kFooterH) ++offBottom;
+        }
+        checkpointf("RDMENU layout id %d \"%s\": screen %.0fx%.0f, %d row(s), rowH %.1f (font lineHeight %d + 6), "
+                    "gutter %.1f, titleH %.1f, top margin %.0f, footer %.0f -> fitRows %d, window %d row(s) rows %d..%d, cursor %d",
+                    (int)scr->id, scr->title.c_str(), screenW, screenH, n, rowH, g_uiFont.lineHeight, gutter, titleH,
+                    kTopMargin, kFooterH, maxRows, (int)(endRow - firstRow), (int)firstRow, (int)endRow - 1, scr->cursor);
+        checkpointf("RDMENU before (all %d rows, centred, no window): box %.1f px in %.0f px, top y %.1f, first row %.1f, "
+                    "last row bottom %.1f -> %d row(s) above y=%.0f, %d row(s) into the footer band below y=%.0f",
+                    n, totalAll, screenH, yAll, firstAll, firstAll + (n - 1) * (rowH + gutter) + rowH,
+                    offTop, kTopMargin, offBottom, screenH - kFooterH);
+        checkpointf("RDMENU after (window): box %.1f px at y %.1f, first row %.1f, last row bottom %.1f (screen 0..%.0f) "
+                    "-> %d row(s) hidden above, %d hidden below",
+                    total, boxTopY, boxTopY + (scr->title.empty() ? 0.0f : titleH + gutter),
+                    boxTopY + total - gutter, screenH, (int)firstRow, n - (int)endRow);
+    }
+
     {
         const float gl = 22.0f;
         const float fy = screenH - 15.0f - gl;
-
         DrawRealText(g_uiFont, "{btnb} Back", 18.0f, fy + gl * 0.78f, 0.55f,
                      UI_UNSEL_R, UI_UNSEL_G, UI_UNSEL_B, 0.8f);
         const char* accept = "{btna} Select";
@@ -1398,7 +1622,7 @@ static void DrawHudText(const char* text, float x, float baselineY, float scale,
 
     ApplyPass(PASS_HUD_2D);
 
-    DrawRealText(g_uiFont, text, x, baselineY, scale, r, g, b, a);
+    DrawRealText(g_uiFont, text, x, baselineY, scale, r, g, b, a, "hud");
 
     ApplyPass(PASS_WORLD_BASELINE);
 
@@ -1488,7 +1712,6 @@ static void DrawHudBar(GLuint texId, float xFrac, float yFrac, float wFrac, floa
     const float y0 = yFrac * SCREEN_H;
     const float x1 = x0 + wFrac * SCREEN_W * fill;
     const float y1 = y0 + hFrac * SCREEN_H;
-
     const float uR = l + (rr - l) * fill;
 
     const float verts[12] = { x0,y0, x1,y0, x1,y1,  x0,y0, x1,y1, x0,y1 };
@@ -1521,7 +1744,6 @@ static void DrawHudBar(GLuint texId, float xFrac, float yFrac, float wFrac, floa
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
     if (texId != 0) glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-
     ApplyPass(PASS_WORLD_BASELINE);
 
     glMatrixMode(GL_PROJECTION);
@@ -1556,7 +1778,6 @@ static void DrawHudBarV(GLuint texId, float xFrac, float yFrac, float wFrac, flo
     const float x0 = xFrac * SCREEN_W, x1 = x0 + wFrac * SCREEN_W;
     const float yB = (yFrac + hFrac) * SCREEN_H, yT = yB - hFrac * SCREEN_H * fill;
     const float uR = l + (rr - l) * fill;
-
     const float verts[12] = { x0,yB, x0,yT, x1,yT,  x0,yB, x1,yT, x1,yB };
     const float uvs[12]   = { l,t,   uR,t,  uR,bb,  l,t,   uR,bb, l,bb };
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
@@ -1593,7 +1814,6 @@ static Vector4 QuatFromToRotation(const Vector3& from, const Vector3& to)
     if (dot > 0.99999f) return Vector4(0.0f, 0.0f, 0.0f, 1.0f);
     if (dot < -0.99999f)
     {
-
         Vector3 axis = (fabsf(from.m_X) < 0.9f) ? Vector3(1.0f, 0.0f, 0.0f) : Vector3(0.0f, 1.0f, 0.0f);
         Vector3 perp(
             from.m_Y * axis.m_Z - from.m_Z * axis.m_Y,
@@ -1652,7 +1872,6 @@ bool PointInRegion(const Vector3& regionPos, const Vector4& regionRot, const Vec
     const std::string& regionType, const Vector3& worldPoint)
 {
     Vector3 rel(worldPoint.m_X - regionPos.m_X, worldPoint.m_Y - regionPos.m_Y, worldPoint.m_Z - regionPos.m_Z);
-
     Vector4 invRot(-regionRot.m_X, -regionRot.m_Y, -regionRot.m_Z, regionRot.m_W);
     Vector3 local = QuatRotateVector(invRot, rel);
 
@@ -1708,3 +1927,4 @@ static float g_collMaxPush = 0.0f;
 static char g_collLastModel[64] = { 0 };
 
 static const float PLAYER_COLLISION_RADIUS = 0.4f;
+

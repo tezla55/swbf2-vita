@@ -199,11 +199,34 @@ static void CampMarkerPositions(const CampMarker& m, std::vector<Vector3>& out)
             std::string c = e.className; for (char& ch : c) ch = (char)tolower((unsigned char)ch);
             if (c == m.className) out.push_back(e.position);
         }
+        auto near = [&](const Vector3& p) {
+            for (const Vector3& q : out) { const float dx = q.m_X - p.m_X, dy = q.m_Y - p.m_Y, dz = q.m_Z - p.m_Z; if (dx * dx + dy * dy + dz * dz < 0.01f) return true; }
+            return false;
+        };
+        static const bool s_campMarkOld = AutotestHas("campmarkold");
+        if (g_placedForScripts != nullptr && !s_campMarkOld)
+        {
+            for (const VehicleState& v : g_vehicles)
+            {
+                if (!v.alive || v.placedIndex >= g_placedForScripts->size()) continue;
+                std::string c = v.cls; for (char& ch : c) ch = (char)tolower((unsigned char)ch);
+                if (c != m.className) continue;
+                const Vector3& p = (*g_placedForScripts)[v.placedIndex].position;
+                if (!near(p)) out.push_back(p);
+            }
+            for (const AIUnitState& au : g_aiUnits)
+            {
+                if (au.life != AI_LIFE_ALIVE || au.placedIndex >= g_placedForScripts->size()) continue;
+                std::string c = (*g_placedForScripts)[au.placedIndex].unitClass; for (char& ch : c) ch = (char)tolower((unsigned char)ch);
+                if (c != m.className) continue;
+                const Vector3& p = (*g_placedForScripts)[au.placedIndex].position;
+                if (!near(p)) out.push_back(p);
+            }
+        }
     }
 }
 
 static std::map<std::string, std::string> g_campLocCache;
-
 static std::string g_campLocArena;
 static std::unordered_map<uint32_t, uint32_t> g_campLocDb;
 static size_t g_campLocResidentBytes = 0;
@@ -212,7 +235,6 @@ static bool g_campLocOld = false;
 static int g_campLocReads = 0;
 static int g_campLocMisses = 0;
 static int g_campLocDbEntries = 0;
-
 static void CampWideText(const uint16_t* ch, uint32_t n, std::string& out)
 {
     out.clear();
@@ -240,7 +262,6 @@ static void CampLevelLocRead(const std::string& key, std::string& out)
     }
     Level::Destroy(lvl);
 }
-
 static void CampLocPreloadDatabase()
 {
     if (g_campLocDbReady) return;
@@ -249,7 +270,6 @@ static void CampLocPreloadDatabase()
       if (af) { char b[512] = {0}; fread(b, 1, sizeof(b) - 1, af); fclose(af);
                 if (strstr(b, "camplocold")) g_campLocOld = true; } }
     if (g_campLocOld) { checkpoint("CAMPLOC camplocold: the per-key read is the rule this run"); g_campLocDbReady = false; return; }
-
     const uint64_t t0 = PerfRealUs();
     g_campLocArena.clear(); g_campLocArena.reserve(192 * 1024);
     g_campLocDb.clear();
@@ -290,7 +310,6 @@ static void CampLocPreloadDatabase()
                 g_map.worldLvl.c_str(), g_campLocDbEntries, (unsigned)chars, (unsigned)g_campLocResidentBytes,
                 (double)(PerfRealUs() - t0) / 1000.0, (double)coreUs / 1000.0, (double)worldUs / 1000.0);
 }
-
 static std::string NormalizeKeyNames(std::string t)
 {
     static int s_old = -1;
@@ -341,7 +360,6 @@ static int Lua_CampShowMessageText(lua_State* L)
 {
     if (!lua_isstring(L, 1)) return 0;
     const char* key = lua_tostring(L, 1);
-
     if (g_gameRules != 2 && !g_msgFreezeOld) { checkpointf("MSGFREEZE ShowMessageText(\"%s\") not shown (Instant Action)", key); return 0; }
     const unsigned int mask = CampTeamMaskArg(L, 2);
     if ((mask & (1u << g_playerTeam)) == 0) return 0;
@@ -463,5 +481,4 @@ static void ResetCampMessages()
     g_campMarkers.clear();
     g_campCenterText.clear(); g_campCenterT = 0.0f;
     g_campPopupKind = 0; g_campPopupKey.clear(); g_campPopupText.clear();
-
 }

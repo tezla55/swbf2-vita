@@ -1,4 +1,3 @@
-
 #pragma once
 
 static bool g_targetMgrOldDbg = false;
@@ -40,7 +39,6 @@ static bool TmgrIsFlyer(const VehicleState& t)
     auto it = g_vehicleClassDefs.find(t.cls);
     return it != g_vehicleClassDefs.end() && it->second.IsFlyer();
 }
-
 static Vector3 TmgrVehCenter(const VehicleState& t, const std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels)
 {
     const PlacedInstance& pi = placedRef[t.placedIndex];
@@ -51,7 +49,6 @@ static Vector3 TmgrVehCenter(const VehicleState& t, const std::vector<PlacedInst
     }
     return Vector3(pi.position.m_X, pi.position.m_Y + 1.5f, pi.position.m_Z);
 }
-
 static Vector3 TmgrCenter(int id, const std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels)
 {
     if (id >= kTmgrSys) return g_criticalSystems[(size_t)(id - kTmgrSys)].aimPos;
@@ -63,12 +60,10 @@ static bool TmgrIdValid(int id)
     if (id >= kTmgrSys) { const size_t si = (size_t)(id - kTmgrSys); return si < g_criticalSystems.size() && g_criticalSystems[si].alive && g_criticalSystems[si].sysHealth > 0.0f; }
     return id >= 0 && (size_t)id < g_vehicles.size() && g_vehicles[(size_t)id].alive;
 }
-
 static bool TmgrAllowed(int id, int myTeam, bool noLockon, int mask)
 {
     if (id >= kTmgrSys)
     {
-
         if (!g_spaceAssaultOn || !TmgrIdValid(id)) return false;
         const CriticalSystemState& cs = g_criticalSystems[(size_t)(id - kTmgrSys)];
         const bool enabled = g_spaceLockOnNames.find(cs.lower) != g_spaceLockOnNames.end();
@@ -80,7 +75,6 @@ static bool TmgrAllowed(int id, int myTeam, bool noLockon, int mask)
     if (!t.alive || t.hitPoints <= 0.0f || t.placedIndex == SIZE_MAX) return false;
     if (!((1 << TmgrHealthType(t)) & mask)) return false;
     if (t.team < 1) return false;
-
     if (!g_targetMgrEmptyOldDbg && t.pilot == -1 && !VehicleHasGunnerAboard(t) && !t.autoTurret)
     {
         auto cit = g_vehicleClassDefs.find(t.cls);
@@ -152,7 +146,6 @@ static void UpdateTargetMgr(int ownVeh, int myTeam, const Vector3& eye, const Ve
     }
 
     if (g_tmgr.forceNewLock > 0) --g_tmgr.forceNewLock;
-
     for (TargetMgrSlot& s : g_tmgr.slot)
         if (s.veh >= 0 && !TmgrAllowed(s.veh, myTeam, s.veh != g_tmgr.lockedVeh, g_tmgr.mask))
         { if (s.veh == g_tmgr.lockedVeh) TmgrSetLocked(-1); s = TargetMgrSlot(); }
@@ -194,7 +187,6 @@ static void UpdateTargetMgr(int ownVeh, int myTeam, const Vector3& eye, const Ve
     if (startIdx != endIdx)
     {
         const bool forced = g_tmgr.forceNewLock > 0;
-
         int raysLeft = 4;
         static std::vector<uint8_t> s_marked; s_marked.assign(g_vehicles.size() + g_criticalSystems.size(), 0);
         for (const TargetMgrSlot& o : g_tmgr.slot)
@@ -256,7 +248,6 @@ static void UpdateTargetMgr(int ownVeh, int myTeam, const Vector3& eye, const Ve
 static int TargetMgrLauncherTarget(const WeaponStats* w, const Vector3& eye, const Vector3& eyeDir,
                                    const std::vector<PlacedInstance>& placedRef, const std::vector<ModelData>& uniqueModels)
 {
-
     if (!g_tmgr.active || w == nullptr || g_tmgr.lockedVeh < 0 || g_tmgr.lockedVeh >= kTmgrSys || (size_t)g_tmgr.lockedVeh >= g_vehicles.size()) return -1;
     const VehicleState& t = g_vehicles[(size_t)g_tmgr.lockedVeh];
     if (!t.alive || !((1 << TmgrHealthType(t)) & w->lockTypesMask)) return -1;

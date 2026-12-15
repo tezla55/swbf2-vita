@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 
 float FxRand();
@@ -21,7 +20,6 @@ struct FxEmitterDef
     std::string texName; GLuint tex = 0; bool texLooked = false; float sparkLen = 0.5f;
     bool rideAlong = false;
     float blur = 0.0f;
-
     int animFrames = 0, animCols = 1, animRows = 1; float animFrameTime = 0.05f; bool animLoop = false;
     std::vector<FxEmitterDef> children;
 };
@@ -40,7 +38,6 @@ static const uint32_t ParticleEmitter = 0xcebb215f, MaxParticles = 0x865d5c88, S
     NoRegisterStep = 0xa7fc4de1,
     TimePerFrame = 0x413495b0, FrameSize = 0xfaf59ea7, TotalFrames = 0x55799c97, Looping = 0x7593992d;
 }
-
 struct FxTxtNode;
 struct FxTxtStr { std::string s; const char* Buffer() const { return s.c_str(); } };
 struct FxTxtList { std::vector<const FxTxtNode*> v; size_t Size() const { return v.size(); } const FxTxtNode* operator[](size_t i) const { return v[i]; } };
@@ -52,14 +49,12 @@ struct FxTxtNode
     float GetFloat(uint8_t i) const { return i < vals.size() ? (float)atof(vals[i].c_str()) : 0.0f; }
     FxTxtStr GetString(uint8_t i) const { return FxTxtStr{ i < vals.size() ? vals[i] : std::string() }; }
 };
-
 static const FxTxtNode* FxF(const FxTxtScope& s, uint32_t h) { for (const FxTxtNode& k : s.kids) if (k.h == h) return &k; return nullptr; }
 static const Field* FxF(const LibSWBF2::Wrappers::Scope& s, uint32_t h)
 {
     List<const Field*> f = s.GetFields(h);
     return f.Size() > 0 ? f[0] : nullptr;
 }
-
 static const Field* FxLast(const LibSWBF2::Wrappers::Scope& s, uint32_t h)
 {
     List<const Field*> f = s.GetFields(h);
@@ -91,7 +86,6 @@ template <class N> static void FxKeys(const N* first, std::vector<FxKey>& out)
         k = FxF(s, FxH::Next);
     }
 }
-
 template <class N> static void FxParseEmitter(const N& em, FxEmitterDef& d, const Level* lvl);
 template <class L> static void FxParseEmitterList(const L& fields, std::vector<FxEmitterDef>& out, const Level* lvl)
 {
@@ -176,3 +170,4 @@ template <class N> static void FxParseEmitter(const N& em, FxEmitterDef& d, cons
 void LoadEffectDefs(const Level* lvl, const char* what, const char* nameFilter);
 
 void LoadConsoleEffects();
+

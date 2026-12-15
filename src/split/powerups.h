@@ -1,4 +1,3 @@
-
 static int VehicleHitTeam(size_t vi, const std::vector<PlacedInstance>& placedRef)
 {
     if (vi >= g_vehicles.size()) return 0;
@@ -51,7 +50,6 @@ static float BlastDistanceToInstance(const Vector3& centre, const PlacedInstance
         const float dx = lp.m_X - md.boundCenter.m_X, dy = lp.m_Y - md.boundCenter.m_Y, dz = lp.m_Z - md.boundCenter.m_Z;
         return fmaxf(0.0f, sqrtf(dx * dx + dy * dy + dz * dz) - md.boundRadius);
     }
-
     static int s_bpOld = -1;
     if (s_bpOld < 0)
     {
@@ -79,7 +77,6 @@ static float BlastDistanceToInstance(const Vector3& centre, const PlacedInstance
     return sqrtf(best);
 }
 static const std::vector<ModelData>* g_blastModels = nullptr;
-
 static bool BlastOccluded(const Vector3& centre, const Vector3& target, const std::vector<PlacedInstance>& placedRef, size_t targetPlaced)
 {
     if (g_blastWallOld || g_blastModels == nullptr) return false;
@@ -88,7 +85,6 @@ static bool BlastOccluded(const Vector3& centre, const Vector3& target, const st
     if (len < 0.05f) return false;
     d = Vector3(d.m_X / len, d.m_Y / len, d.m_Z / len);
     float hd; Vector3 hp;
-
     if (FireRayHitTest(centre, d, len, *g_blastModels, placedRef, hd, hp, targetPlaced, true, nullptr,  false, true,  false,  false,  !g_turPerfOld)) return true;
     if (g_rscTerrain != nullptr)
     {
@@ -98,7 +94,6 @@ static bool BlastOccluded(const Vector3& centre, const Vector3& target, const st
     return false;
 }
 static uint32_t g_blastSysOccluded = 0, g_blastSysApplied = 0;
-
 static Vector3 BlastTargetPoint(const PlacedInstance& pi)
 {
     if (g_blastModels != nullptr && pi.modelIndex < g_blastModels->size())
@@ -127,7 +122,6 @@ static void DestroyStation(size_t si, std::vector<PlacedInstance>& placedRef, co
     const Vector3 centre(s.position.m_X, s.position.m_Y + 1.0f, s.position.m_Z);
     if (s.explosion.valid)
     {
-
         const RealExplosion& rx = s.explosion;
         WeaponStats tmp;
         tmp.name = rx.name;
@@ -218,7 +212,6 @@ static void UpdateStationPoses(float dt, const Vector3& camPos, std::vector<Mode
         const float cdx = s.position.m_X - camPos.m_X, cdz = s.position.m_Z - camPos.m_Z;
         if (cdx * cdx + cdz * cdz > 60.0f * 60.0f) continue;
         const ModelData& bm = uniqueModels[s.poseModel];
-
         bool turning = false;
         if (s.idleRotateSpeed > 0.0f)
         {
@@ -240,7 +233,6 @@ static void UpdateStationPoses(float dt, const Vector3& camPos, std::vector<Mode
         s.wobbleAmt = turning ? fminf(1.0f, s.wobbleAmt + dt) : fmaxf(0.0f, s.wobbleAmt - dt);
         s.wobblePhase += dt * 4.0f;
         const float wob = sinf(s.wobblePhase);
-
         s.activeTimer = fmaxf(0.0f, s.activeTimer - dt);
         {
             s.spinAngle = fmodf(s.spinAngle + 360.0f * DEG * dt, 6.2831853f);
@@ -275,7 +267,6 @@ static void UpdateStationPoses(float dt, const Vector3& camPos, std::vector<Mode
             rot(s.boneActive[k], Vector4(sinf(s.activeAngle[k] * 0.5f), 0.0f, 0.0f, cosf(s.activeAngle[k] * 0.5f)));
         rot(s.boneSpin, Vector4(0.0f, 0.0f, sinf(s.spinAngle * 0.5f), cosf(s.spinAngle * 0.5f)));
         ReskinModelFromBones(uniqueModels[s.poseModel], bones, 0, nullptr, nullptr);
-
         static std::set<size_t> s_poseLogged;
         if (s_poseLogged.insert((size_t)(&s - &g_stations[0])).second)
         {
@@ -311,8 +302,8 @@ void ResolvePlacedDestructibles()
         if (StationIndexForPlaced(i) >= 0) continue;
         auto mh = g_classMaxHealth.find(pi.worldClass);
         if (mh == g_classMaxHealth.end() || mh->second <= 0.0f) continue;
-
-        if (g_classDeadGeometry.find(pi.worldClass) == g_classDeadGeometry.end()) continue;
+        if (g_classDeadGeometry.find(pi.worldClass) == g_classDeadGeometry.end()
+            && g_classDestructibleNoDead.find(pi.worldClass) == g_classDestructibleNoDead.end()) continue;
         if (models == nullptr || pi.modelIndex >= models->size() || pi.modelIndex == MODEL_LOAD_FAILED) continue;
         PlacedDestructibleState s;
         s.placed = i; s.name = pi.instName; s.lower = pi.instName;
@@ -324,7 +315,6 @@ void ResolvePlacedDestructibles()
         s.maxHp = mh->second; s.hp = s.maxHp;
         auto dm = g_placedDestructibleDeadModel.find(pi.worldClass);
         if (dm != g_placedDestructibleDeadModel.end()) s.deadModel = dm->second;
-
         if (models != nullptr && pi.modelIndex < models->size())
         {
             const ModelData& md = (*models)[pi.modelIndex];
@@ -339,10 +329,8 @@ void ResolvePlacedDestructibles()
     }
     checkpointf("SYSDAMAGE: %u placed building(s) with authored health registered (not critical systems/vehicles/stations)", (unsigned)g_placedDestructibles.size());
 }
-
 static bool ApplyPlacedDestructibleDamage(size_t placedIdx, float damage, int attackerTeam, const char* source, int* outTeam = nullptr, bool byPlayer = true)
 {
-
     static int s_gOld = -1;
     if (s_gOld < 0) { s_gOld = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "grounddmgold")) s_gOld = 1; } }
     if ((!g_spaceAssaultOn && s_gOld == 1) || g_sysDamageOldDbg || damage <= 0.0f) return false;
@@ -370,14 +358,13 @@ static bool ApplyPlacedDestructibleDamage(size_t placedIdx, float damage, int at
     g_killedObjectNames.insert(s.lower);
     checkpointf("SYSDAMAGE \"%s\" (%s) DESTROYED by team %d (%s) - model -> %s", s.name.c_str(), s.cls.c_str(), attackerTeam, source,
                 s.deadModel != SIZE_MAX ? "its DestroyedGeometryName" : "removed (none authored)");
-    FireObjectKillName(s.name);
+    FireObjectKillName(s.name, byPlayer ? 0 : -1);
     CampFireObjectKill(s.cls, s.name, s.team, byPlayer ? 0 : -1, source);
     return true;
 }
 
 bool SpaceSystemDamageHit(size_t placedIdx, float damage, int attackerTeam, const char* source, int* outTeam, bool byPlayer)
 {
-
     g_sysHitByPlayer = byPlayer;
     const bool hit = ApplyCriticalSystemDamage(placedIdx, damage, attackerTeam, source, nullptr, outTeam);
     g_sysHitByPlayer = false;
@@ -404,11 +391,9 @@ static void ApplyBlastToVehicles(const Vector3& centre, const WeaponStats& wpn, 
         if (g_blastModels != nullptr) dist = BlastDistanceToInstance(centre, placedRef[v.placedIndex], *g_blastModels, 1.0f, wpn.explRadiusOuter);
         else { const float dx = p.m_X - centre.m_X, dy = p.m_Y + 1.0f - centre.m_Y, dz = p.m_Z - centre.m_Z; dist = sqrtf(dx * dx + dy * dy + dz * dz); }
         const float t = RealExplosionFalloff(dist, wpn.explRadiusInner, wpn.explRadiusOuter);
-
         if (t > 0.0f && BlastOccluded(centre, BlastTargetPoint(placedRef[v.placedIndex]), placedRef, v.placedIndex)) continue;
         if (t > 0.0f)
         {
-
             const float hp0 = v.hitPoints;
             ApplyDamageToVehicle(vi, wpn.explDamage * t * wpn.explVehicleScale, placedRef, wpn.name.c_str());
             if (!g_splashOldDbg && g_vehicleShooter == -1 && v.hitPoints < hp0) PlayerHitMarker(VehicleHitTeam(vi, placedRef), false);
@@ -440,7 +425,6 @@ static bool ExplosionEffectVisible(const Vector3& at, float visibleRadius = 60.0
     const float ang = acosf(fmaxf(-1.0f, fminf(1.0f, c))) - asinf(visibleRadius / d);
     return ang <= 42.0f * 0.01745329f;
 }
-
 static bool BlastCreditOldRule()
 {
     static int s_old = -1;
@@ -451,7 +435,6 @@ static bool BlastCreditOldRule()
     }
     return s_old == 1;
 }
-
 static void FlagNearbyMinesForChainReaction(const Vector3& centre, float radiusSq);
 
 static bool HurtOwnerOldToken()
@@ -467,7 +450,6 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
     struct SpaceMulScope { SpaceMulScope(const Vector3& c) { g_soundSpaceMul = SoundSpaceGain(c); } ~SpaceMulScope() { g_soundSpaceMul = 1.0f; } } spaceMul(centre);
     if (!wpn.hasExplosion || wpn.explRadiusOuter <= 0.0f)
     {
-
         static int s_zeroOld = -1;
         if (s_zeroOld < 0)
         {
@@ -509,7 +491,6 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
         const PlacedInstance& pi = placedRef[au.placedIndex];
         if (pi.team < 0) continue;
         if (au.life != AI_LIFE_ALIVE) continue;
-
         if (ui == shooterAiIndex && !rx.hurtOwner && !HurtOwnerOldToken()) continue;
         if (pi.inVehicle && !pi.riderExposed) continue;
         const float qx = pi.position.m_X - centre.m_X;
@@ -523,7 +504,6 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
         if (BlastOccluded(centre, Vector3(pi.position.m_X, pi.position.m_Y + 0.9f, pi.position.m_Z), placedRef, au.placedIndex)) continue;
         if (e.damage > 0.0f)
         {
-
             const bool playerBlast = g_splashOldDbg ? (shooterAiIndex == SIZE_MAX && excludePlayerOwner) : g_blastByPlayer;
             g_damageByPlayer = playerBlast;
             const bool blastCreditOld = BlastCreditOldRule();
@@ -533,6 +513,9 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
             if (!blastCreditOld && !playerBlast && shooterAiIndex < g_aiUnits.size())
                 g_damageByAi = (int)shooterAiIndex;
             ApplyDamageToAIUnit(ui, e.damage, placedRef);
+            if (JetRocketTrace())
+                checkpointf("JETROCKET damage t=%.3f weapon=\"%s\" ai %u hp %.0f -> %.0f (dmg %.0f)",
+                            MissionClockSec(), wpn.name.c_str(), (unsigned)ui, hp0, au.health, e.damage);
             g_damageByAi = -2;
             g_damageSource = savedSrc;
             g_damageByPlayer = false; blastHits++;
@@ -552,7 +535,6 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
             au.pushVelX += e.push.m_X;
             au.pushVelY += e.push.m_Y;
             au.pushVelZ += e.push.m_Z;
-
             const bool throws = PushThrows(au.pushVelX, au.pushVelY, au.pushVelZ);
             if (throws) AIBeginThrown(au, placedRef[au.placedIndex], e.push);
             checkpointf("M454 blast push AI %u: push (%.1f,%.1f,%.1f) vel (%.1f,%.1f,%.1f) life %d -> %s", (unsigned)ui,
@@ -579,9 +561,7 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
             if (attackerTeam >= 1 && !IsHostile(attackerTeam, s.team)) continue;
             const float bdx = s.colCenter.m_X - centre.m_X, bdy = s.colCenter.m_Y - centre.m_Y, bdz = s.colCenter.m_Z - centre.m_Z;
             const float raw = sqrtf(bdx * bdx + bdy * bdy + bdz * bdz);
-
             if (raw - s.colRadius > broadOuter) continue;
-
             const float eff = RealExplosionFalloff(raw - s.colRadius * 0.5f * s.radiusDamageSizeScale,
                                                    rx.dmgRadiusInner, rx.dmgRadiusOuter);
             if (eff <= 0.0f) continue;
@@ -599,10 +579,8 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
                             oldE.damage, sd, wpn.explPersonScale);
             }
             if (blastByPlayer) PlayerHitMarker(s.team, false);
-
             {
                 static std::map<std::string, std::pair<unsigned, unsigned>> s_sys;
-
                 Vector3 tp = s.colCenter; float tsd = 0.0f;
                 SystemClosestSurface((int)si, centre, tp, tsd);
                 const bool occ = BlastOccluded(centre, tp, placedRef, s.placed);
@@ -618,7 +596,6 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
             DamageCriticalSystemIndex(si, dmg, attackerTeam, wpn.name.c_str());
             g_sysHitByPlayer = false;
         }
-
         if (!g_sysDamageOldDbg)
         {
             ResolvePlacedDestructibles();
@@ -641,7 +618,6 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
     }
     else if (!g_sysDamageOldDbg)
     {
-
         const int attackerTeam = blastByPlayer ? g_playerTeamForScripts
             : ((shooterAiIndex < g_aiUnits.size()) ? g_aiUnits[shooterAiIndex].homeTeam : -1);
         ResolvePlacedDestructibles();
@@ -685,11 +661,9 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
         const float k = RealExplosionFalloff(sqrtf(dx * dx + dy * dy + dz * dz), rx.shakeRadiusInner, rx.shakeRadiusOuter);
         if (k > 0.0f) AddCameraShake(rx.shake * k, rx.shakeLength > 0.05f ? rx.shakeLength : 0.5f);
     }
-
     if (rx.valid && rx.lightRadius > 0.0f && rx.lightColor[3] > 0.0f)
         AddDynLight(Vector3(centre.m_X, centre.m_Y + 1.0f, centre.m_Z), rx.lightRadius, rx.lightColor,
                     rx.lightDuration > 0.05f ? rx.lightDuration : 0.5f);
-
     else if (wpn.explRadiusOuter > 0.0f)
     {
         if (g_blastFlashes.size() >= MAX_BLAST_FLASHES) g_blastFlashes.erase(g_blastFlashes.begin());
@@ -732,4 +706,9 @@ void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
         wpn.name.c_str(), (int)blastFromPlayer, centre.m_X, centre.m_Y, centre.m_Z,
         wpn.explDamage, wpn.explRadiusInner, wpn.explRadiusOuter, pushOuterTop, blastHits,
         (int)playerHit, playerDist);
+    if (JetRocketTrace())
+        checkpointf("JETROCKET blast t=%.3f weapon=\"%s\" fromPlayer=%d units=%d at (%.1f,%.1f,%.1f)",
+                    MissionClockSec(), wpn.name.c_str(), (int)blastFromPlayer, blastHits,
+                    centre.m_X, centre.m_Y, centre.m_Z);
 }
+

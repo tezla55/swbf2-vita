@@ -1,10 +1,25 @@
 
+
+static bool AiProjOldToken()
+{
+    static const bool s = AutotestHas("aiprojold");
+    return s;
+}
+bool JetRocketTrace()
+{
+    static const bool s = AutotestHas("jetrocket");
+    return s;
+}
+static bool JetMarkerOldToken()
+{
+    static const bool s = AutotestHas("markerfireold");
+    return s;
+}
+
 float g_playerBlastDamagePending = 0.0f;
 Vector3 g_playerBlastPushPending(0.0f, 0.0f, 0.0f);
-
 Vector3 g_playerBlastPos(0.0f, 0.0f, 0.0f);
 bool    g_playerBlastPosValid = false;
-
 int     g_playerTeam = -1;
 
 float RealExplosionFalloff(float dist, float inner, float outer)
@@ -99,7 +114,6 @@ struct PowerupStationState
     float rebuild = 0.0f;
     bool alive = true;
     RealExplosion explosion;
-
     float idleRotateSpeed = 0.0f, idleWaitTime = 0.0f, idleWobbleFactor = 0.0f;
     std::string wobbleNode, wobbleFootL, wobbleFootR, spinNode, ambientSound;
     std::vector<std::string> activeNodes;
@@ -112,7 +126,6 @@ struct PowerupStationState
     std::vector<float> activeAngle, activeTarget;
     float activeTimer = 0.0f;
     float chatterClock = 0.0f;
-
     uint32_t serves = 0, servesPlayer = 0;
 };
 static std::vector<PowerupStationState> g_stations;
@@ -122,44 +135,29 @@ static int g_stationModelWriteTag = -1;
 
 static int SaberTokenRead(const char* want)
 {
-    static bool s_read = false;
-    static char s_buf[256] = {};
-    if (!s_read)
-    {
-        s_read = true;
-        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(s_buf, 1, sizeof(s_buf) - 1, f); s_buf[n] = 0; fclose(f); }
-    }
-    return strstr(s_buf, want) != nullptr ? 1 : 0;
+    return AutotestHas(want) ? 1 : 0;
 }
 bool SaberOldToken() { return SaberTokenRead("saberold") != 0; }
 bool GrievOldToken() { return SaberTokenRead("grievold") != 0; }
 
 std::vector<WeaponStats> g_weaponTable;
-
 static std::map<std::string, std::string> g_weaponGeometry;
 static std::map<std::string, bool> g_classIsScout;
 
 struct HudNameMesh { const char* weapon; const char* mesh; };
-
 static const HudNameMesh kHudNameMesh[] = {
     { "cis_weap_inf_wrist_blaster", "hud_cis_wristblaster" },
     { "cis_weap_inf_wrist_trishot", "hud_cis_trishot" },
     { "cis_weap_inf_wrist_rocket",  "hud_cis_wristrocket" },
     { nullptr, nullptr },
 };
-
 static std::map<std::string, std::string> g_weaponHudMesh;
-
 static size_t g_hudInfiniteAmmoModel = (size_t)-1;
 static size_t g_hudWeaponBackdropModel[2] = { (size_t)-1, (size_t)-1 };
-
 static std::map<std::string, size_t> g_hudIconMeshIndex;
-
 static std::map<std::string, std::string> g_ordnanceGeometry;
 static std::map<std::string, int> g_unitClassWeapon;
-
 static std::map<std::string, int> g_classUnlockCost;
-
 static void ReadClassUnlockCost(Level* lvl, const std::string& cls)
 {
     if (lvl == nullptr || g_classUnlockCost.count(cls)) return;
@@ -171,13 +169,12 @@ static void ReadClassUnlockCost(Level* lvl, const std::string& cls)
 static std::map<std::string, std::string> g_unitClassSkeleton;
 static std::map<std::string, std::string> g_unitClassAnimName;
 static std::map<std::string, float> g_unitClassRootScale;
-
 struct SkeletonBankRequest
 {
     std::string lvlPath;
     std::vector<std::string> classes;
 };
 static std::map<std::string, SkeletonBankRequest> g_skeletonBankRequests;
-
 static std::map<std::string, const AnimationBank*> g_characterAnimBanks;
 static std::string LowerStr(const std::string& in);
+

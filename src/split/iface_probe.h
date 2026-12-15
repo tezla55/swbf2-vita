@@ -1,4 +1,3 @@
-
 #include <algorithm>
 #include <map>
 #include <string>
@@ -58,7 +57,6 @@ static int Iface0LogIndex(lua_State* L)
     int line = 0;
     if (lua_getstack(L, 1, &ar) && lua_getinfo(L, "Sl", &ar))
     {
-
         const std::string src = Iface0Base(ar.source);
         if (!src.empty() && src != "(none)" && src != "?" && src != "[string") caller = src;
         line = ar.currentline;
@@ -79,7 +77,6 @@ static int Iface0LogIndex(lua_State* L)
 }
 
 static bool g_ifConsoleScripts = false;
-
 static const char* g_ifaceShellPlatform = "PS2";
 
 static void Iface0SetConsoleScripts(bool on)
@@ -131,7 +128,6 @@ static bool Iface0LoadScript(const char* name)
     std::map<std::string, int>::iterator seen = g_iface0Loaded.find(name);
     if (seen != g_iface0Loaded.end()) { return true; }
     if (g_ifConsoleScripts && Iface0LoadConsoleSource(name)) return true;
-
     const Script* sc = nullptr;
     if (g_iface0Lvl != nullptr) sc = g_iface0Lvl->GetScript(String(name));
     if (sc == nullptr && g_iface0Common != nullptr)
@@ -408,7 +404,6 @@ static void RunShellLuaProbe(bool bSkipEntryPoints = false)
     }
     g_iface0L = lua_open();
     if (g_iface0L == nullptr) { checkpoint("IFACE1 lua_open() failed"); return; }
-
     luaopen_base(g_iface0L);
     luaopen_table(g_iface0L);
     luaopen_string(g_iface0L);
@@ -474,7 +469,6 @@ static void RunShellLuaProbe(bool bSkipEntryPoints = false)
     Iface0Report("after the load");
     IfTreeReport("after the load");
     {
-
         const char* names[] = { "gIFShellScreenTemplate_fnEnter", "gIFShellScreenTemplate_fnUpdate",
                                 "gIFShellScreenTemplate_CommonUpdate", "AnimationMgr_AddAnimation",
                                 "gHelptext_fnMoveIcon", "IFObj_fnSetVis", "IFText_fnSetString",
@@ -526,7 +520,6 @@ static void RunShellLuaProbe(bool bSkipEntryPoints = false)
 
     Iface0Log("IFACE1 done: %u element(s), %u screen(s), %u script(s)", (unsigned)g_ifNodes.size(),
               (unsigned)g_ifScreens.size(), (unsigned)g_iface0Loaded.size());
-
     g_iface0Lvl = nullptr;
     g_iface0Common = nullptr;
 }

@@ -56,6 +56,9 @@ static int CampRegisterRegionCb(lua_State* L, bool enter, int filter)
     cb.ref = luaL_ref(L, LUA_REGISTRYINDEX);
     if (cb.region < 0) checkpointf("CAMP1 On%sRegion: region \"%s\" not in this level", enter ? "Enter" : "Leave", lua_isstring(L, 2) ? lua_tostring(L, 2) : "?");
     g_campRegionCbs.push_back(cb);
+    checkpointf("CAMP1 On%sRegion(\"%s\") registered: handle %d%s", enter ? "Enter" : "Leave",
+                (cb.region >= 0) ? g_scriptRegions[(size_t)cb.region].name.c_str() : "?", cb.ref,
+                cb.objName.empty() ? "" : " (object filter)");
     lua_pushnumber(L, (lua_Number)cb.ref);
     return 1;
 }
@@ -73,7 +76,6 @@ static int CampReleaseRegionCb(lua_State* L)
         if (g_campRegionCbs[i].ref == ref) { g_campRegionCbs.erase(g_campRegionCbs.begin() + (long)i); luaL_unref(L, LUA_REGISTRYINDEX, ref); break; }
     return 0;
 }
-
 struct CampCharPos { void* handle; Vector3 pos; int team; std::string name; };
 static std::vector<CampCharPos> g_campChars;
 static void CampInside(int ri, std::vector<void*>& out)
@@ -87,17 +89,22 @@ static void CampInside(int ri, std::vector<void*>& out)
 static int Lua_ActivateRegion(lua_State* L)
 {
     const int ri = CampRegionIndex(L, 1);
-    if (ri < 0) return 0;
+    if (ri < 0) { checkpointf("CAMP1 ActivateRegion(\"%s\"): no such region in this level", lua_isstring(L, 1) ? lua_tostring(L, 1) : "?"); return 0; }
     for (const CampActiveRegion& a : g_campActiveRegions) if (a.region == ri) return 0;
     CampActiveRegion a; a.region = ri; CampInside(ri, a.inside);
     g_campActiveRegions.push_back(a);
+    checkpointf("CAMP1 ActivateRegion(\"%s\"): active (%u inside now)", g_scriptRegions[(size_t)ri].name.c_str(), (unsigned)a.inside.size());
     return 0;
 }
 static int Lua_DeactivateRegion(lua_State* L)
 {
     const int ri = CampRegionIndex(L, 1);
     for (size_t i = 0; i < g_campActiveRegions.size(); ++i)
-        if (g_campActiveRegions[i].region == ri) { g_campActiveRegions.erase(g_campActiveRegions.begin() + (long)i); break; }
+        if (g_campActiveRegions[i].region == ri)
+        {
+            checkpointf("CAMP1 DeactivateRegion(\"%s\"): removed", ri >= 0 ? g_scriptRegions[(size_t)ri].name.c_str() : "?");
+            g_campActiveRegions.erase(g_campActiveRegions.begin() + (long)i); break;
+        }
     return 0;
 }
 static int Lua_IsCharacterInRegion(lua_State* L)
@@ -119,11 +126,20 @@ static void CampFireRegion(int ri, void* ch, bool enter)
     lua_State* L = g_missionLuaState;
     const CampCharPos* cp = nullptr;
     for (const CampCharPos& c : g_campChars) if (c.handle == ch) { cp = &c; break; }
-
     std::vector<CampRegionCb> cbs = g_campRegionCbs;
+    {
+        static std::set<int> s_said;
+        if (enter && cp != nullptr && ch == g_playerSoldierForScripts && s_said.insert(ri).second)
+            checkpointf("CAMP1 player ENTERED region \"%s\": %u callback(s), player object name \"%s\"", g_scriptRegions[(size_t)ri].name.c_str(),
+                        (unsigned)cbs.size(), cp->name.c_str());
+    }
     for (const CampRegionCb& cb : cbs)
     {
         if (cb.enter != enter || cb.region != ri) continue;
+        if (enter && ch == g_playerSoldierForScripts && (!cb.objName.empty() || cb.team >= 0))
+            checkpointf("CAMP1 filter check region \"%s\": cb objName \"%s\" vs player \"%s\" -> %d", g_scriptRegions[(size_t)ri].name.c_str(),
+                        cb.objName.c_str(), (cp != nullptr) ? cp->name.c_str() : "?",
+                        (int)(cb.objName.empty() || (cp != nullptr && strcasecmp(cp->name.c_str(), cb.objName.c_str()) == 0)));
         if (cb.team >= 0 && (cp == nullptr || cp->team != cb.team)) continue;
         if (!cb.objName.empty() && (cp == nullptr || strcasecmp(cp->name.c_str(), cb.objName.c_str()) != 0)) continue;
         lua_rawgeti(L, LUA_REGISTRYINDEX, cb.ref);
@@ -140,7 +156,6 @@ static void CampFireRegion(int ri, void* ch, bool enter)
         }
     }
 }
-
 static void UpdateCampRegions()
 {
     std::vector<void*> now;
@@ -181,7 +196,6 @@ static bool CampDormantOldToken()
     if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "campdormantold")) s = 1; } }
     return s == 1;
 }
-
 static int g_shellGameRules = 0;
 static void CampLocPreloadDatabase();
 static int Lua_ScriptCB_SetGameRules(lua_State* L)
@@ -190,7 +204,6 @@ static int Lua_ScriptCB_SetGameRules(lua_State* L)
     static const char* const kRules[4] = { "instantaction", "mp", "campaign", "metagame" };
     const char* r = lua_tostring(L, 1);
     for (int i = 0; i < 4; ++i) if (strcmp(r, kRules[i]) == 0) { g_gameRules = i; checkpointf("CAMP1 game rules \"%s\"", r); break; }
-
     if (g_gameRules == 2) CampLocPreloadDatabase();
     return 0;
 }
@@ -215,7 +228,6 @@ static void CampSkipTick(float dt)
         char b[512] = {};
         if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t nb = fread(b, 1, sizeof(b) - 1, f); b[nb] = 0; fclose(f); }
         if (const char* p = strstr(b, "campskip")) { g_campSkipOn = 1; if (p[8] == '=') g_campSkipEvery = (float)atof(p + 9); }
-
         if (const char* p = strstr(b, "gcwin=")) { g_campSkipOn = 2; g_campSkipEvery = 20.0f; g_campSkipWinTeam = atoi(p + 6); }
         checkpointf("CAMPSKIP test tooling: mode %d (gcwin team %d), every %.1f s", g_campSkipOn, g_campSkipWinTeam, g_campSkipEvery);
     }

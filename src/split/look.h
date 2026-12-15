@@ -5,14 +5,11 @@ static int  g_optLookScaleX[CTRL_MODE_COUNT] = { 4, 4, 4, 4, 4 };
 static int  g_optLookScaleY[CTRL_MODE_COUNT] = { 4, 4, 4, 4, 4 };
 static bool g_optFlipY[CTRL_MODE_COUNT]      = { false, false, true, false, false };
 static const bool kRetailFlipY[CTRL_MODE_COUNT] = { false, false, true, false, false };
-
 static int  g_optGyroMode = 1;
 static int  g_optGyroScale = 5;
 static const char* const kGyroModeName[3] = { "Off", "While Zoomed", "Always" };
 static float g_lookBuildup = 0.0f;
-
 static bool g_lookRampLog = false;
-
 static bool g_lookOldRule = getenv("SWBF2_LOOKOLD") != nullptr;
 
 static float RetailLookSensitivity(float v, int n)
@@ -32,11 +29,9 @@ static float RetailLookSensitivity(float v, int n)
     const float r = scale * v;
     return r > 1.0f ? 1.0f : r < -1.0f ? -1.0f : r;
 }
-
 static float Ps2LookStick(uint8_t raw, uint8_t centre)
 {
     if (centre < 96 || centre > 160) centre = 128;
-
     const float span = (raw >= centre) ? (255.0f - (float)centre) : (float)centre;
     float v = ((float)raw - (float)centre) / span;
     v = v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v;
@@ -46,7 +41,6 @@ static float Ps2LookStick(uint8_t raw, uint8_t centre)
     const float w = (a - dz) / (1.0f - dz);
     return v > 0.0f ? fminf(w, 1.0f) : -fminf(w, 1.0f);
 }
-
 static void PlayerLookStick(uint8_t rx, uint8_t ry, uint8_t cx, uint8_t cy, int mode, float& lookX, float& lookY)
 {
     if (mode < 0 || mode >= CTRL_MODE_COUNT) mode = CTRL_MODE_SOLDIER;
@@ -55,13 +49,11 @@ static void PlayerLookStick(uint8_t rx, uint8_t ry, uint8_t cx, uint8_t cy, int 
     lookY = -RetailLookSensitivity(Ps2LookStick(ry, cy), g_optLookScaleY[mode]);
     if (g_optFlipY[mode] != kRetailFlipY[mode]) lookY = -lookY;
 }
-
 static void UpdateLookBuildup(float lookX, float lookY, float dt)
 {
     if (lookX * lookX + lookY * lookY >= 0.9f) g_lookBuildup = fminf(g_lookBuildup + dt, 1.0f);
     else g_lookBuildup = 0.0f;
 }
-
 static float PlayerYawOmega(float maxTurn, float maxPitch)
 {
     if (g_lookOldRule) return maxTurn;
@@ -70,6 +62,13 @@ static float PlayerYawOmega(float maxTurn, float maxPitch)
 
 static bool g_gyroStarted = false;
 static bool g_gyroLog = false;
+static float g_gyroRigYawRate = 0.0f, g_gyroRigPitchRate = 0.0f;
+static bool g_gyroZoomOldDbg = false;
+static float GyroZoomGain(float zoom)
+{
+    if (g_gyroZoomOldDbg || !(zoom > 1.0f)) return 1.0f;
+    return 1.0f / zoom;
+}
 static void GyroStart()
 {
 #ifndef SWBF2_HEADLESS
@@ -79,22 +78,27 @@ static void GyroStart()
     checkpointf("AIMPS2 gyro: sceMotionStartSampling -> 0x%08x", (unsigned)r);
 #endif
 }
-
-static void GyroLookDelta(float dt, bool zoomed, float& dYaw, float& dPitch)
+static void GyroLookDelta(float dt, bool zoomed, float zoom, float& dYaw, float& dPitch)
 {
     dYaw = dPitch = 0.0f;
     if (g_optGyroMode == 0 || (g_optGyroMode == 1 && !zoomed)) return;
+    const float zGain = GyroZoomGain(zoom);
+    if (g_gyroRigYawRate != 0.0f || g_gyroRigPitchRate != 0.0f)
+    {
+        dYaw = g_gyroRigYawRate * zGain * dt;
+        dPitch = g_gyroRigPitchRate * zGain * dt;
+        return;
+    }
 #ifndef SWBF2_HEADLESS
     if (!g_gyroStarted) GyroStart();
     if (!g_gyroStarted) return;
     SceMotionSensorState st;
     memset(&st, 0, sizeof(st));
     if (sceMotionGetSensorState(&st, 1) < 0) return;
-
     float gy = st.gyro.y, gx = st.gyro.x;
     if (fabsf(gy) < 0.02f) gy = 0.0f;
     if (fabsf(gx) < 0.02f) gx = 0.0f;
-    const float gain = (float)g_optGyroScale / 5.0f;
+    const float gain = (float)g_optGyroScale / 5.0f * zGain;
     dYaw = gy * gain * dt;
     dPitch = gx * gain * dt;
     if (g_gyroLog)
@@ -161,7 +165,6 @@ static UiScreenState UiBuildOptGame()
     r = UiRow{}; r.label = "Back";            r.action = UI_ACT_BACK;                   o.rows.push_back(r);
     return o;
 }
-
 static void UiRefreshOptions(const UiScreenState& fresh)
 {
     UiScreenState* t = UiTop();
@@ -171,11 +174,9 @@ static void UiRefreshOptions(const UiScreenState& fresh)
     t->cursor = (c >= 0 && c < (int)t->rows.size()) ? c : 0;
 }
 static float assistFrictionY = 1.0f;
-
 static bool g_aimRangeOldDbg = getenv("SWBF2_RNGOLD") != nullptr;
 static float ReticuleScreenYOffset()
 {
-
     const float fovY = CurrentThirdPersonFovDeg() * 3.14159265f / 180.0f;
     const float zf = (g_camZoomFactor > 0.01f) ? g_camZoomFactor : 1.0f;
     const float halfTan = tanf(fovY * 0.5f) / zf;
@@ -191,11 +192,9 @@ static void DrawTargetHealthBar(float frac, float r, float g, float b, const std
     static long s_key = -1; static float s_shown = 1.0f, s_flashFrom = 1.0f, s_flashT = 0.0f;
     frac = fmaxf(0.0f, fminf(1.0f, frac));
     if (key != s_key) { s_key = key; s_shown = frac; s_flashFrom = frac; s_flashT = 0.0f; }
-
     if (frac < s_shown - 1e-4f) { s_flashFrom = g_barFlashOldDbg ? fmaxf(s_flashFrom, s_shown) : s_shown; s_flashT = 1.0f; }
     s_shown = frac;
     if (s_flashT > 0.0f) { s_flashT -= dt; if (s_flashT <= 0.0f) s_flashFrom = frac; }
-
     const float kTargetBig = 1.3f;
     const float k = HudW43() * kTargetBig, gy = 0.059272f, sx = 0.263237f, sy = 0.23f * kTargetBig, ga = 0.8f;
     const float tr = 192.0f / 255.0f, tg = 224.0f / 255.0f, tb = 224.0f / 255.0f;
@@ -211,7 +210,6 @@ static void DrawTargetHealthBar(float frac, float r, float g, float b, const std
     if (!name.empty())
     {
         std::string up = name; for (char& c : up) c = (char)toupper((unsigned char)c);
-
         const float sc = 0.5f;
         const float track = floorf(0.0135f * SCREEN_H * 0.35f + 0.5f);
         auto glyphW = [&](char ch) { const char b2[2] = { ch, 0 }; return RealTextWidth(g_uiFont, b2, sc); };
@@ -230,7 +228,6 @@ static void DrawTargetHealthBar(float frac, float r, float g, float b, const std
             }
         }
     }
-
     if (shieldLabel && !g_shieldBarOld)
     {
         const std::string lab = LocString("entity.com.shield", "Shield");
@@ -257,7 +254,6 @@ static void DrawHeatRing(float heat, bool overheated)
     const float maxHalfWidth = radius * tanf(pitchDeg * 0.5f * 0.65f * 0.01745329f);
     const float segW = fminf(0.016252f * (SCREEN_H * 4.0f / 3.0f), maxHalfWidth * 2.0f);
     const float heatClamped = fmaxf(0.0f, fminf(1.0f, heat));
-
     float cr = 239.0f / 255.0f, cg, cb = 41.0f / 255.0f;
     if (heatClamped <= 0.5f) { const float t = heatClamped / 0.5f; cg = (255.0f + (174.0f - 255.0f) * t) / 255.0f; }
     else                     { const float t = (heatClamped - 0.5f) / 0.5f; cg = (174.0f + (106.0f - 174.0f) * t) / 255.0f; }
@@ -297,7 +293,6 @@ static void DrawClipRing(float fraction, float alphaMul)
     const float partA = (full < N) ? fmaxf(0.0f, segs - (float)full) : 0.0f;
     const int lit = full + (partA > 0.02f ? 1 : 0);
     if (lit <= 0 || alphaMul <= 0.0f) return;
-
     const float kClipRingOut = 1.16f, kClipTickLen = 0.75f;
     const float tickIn = (kClipTickLen - 0.56f) * 0.5f * 0.014606f * SCREEN_H;
     static GLuint s_tex = 0; static bool s_tried = false;
@@ -325,12 +320,10 @@ static void DrawClipRing(float fraction, float alphaMul)
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     ApplyPass(PASS_HUD_2D);
     if (s_tex != 0) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, s_tex); } else glDisable(GL_TEXTURE_2D);
-
     std::vector<float> vs(v);
     for (size_t q = 0; q < vs.size(); q += 2) { vs[q] += 1.0f; vs[q + 1] += 1.0f; }
     glEnableClientState(GL_VERTEX_ARRAY);
     if (s_tex != 0) { glEnableClientState(GL_TEXTURE_COORD_ARRAY); glTexCoordPointer(2, GL_FLOAT, 0, uv.data()); }
-
     const GLsizei nFull = (GLsizei)full * 6, nAll = (GLsizei)(v.size() / 2);
     for (int pass = 0; pass < 2; ++pass)
     {
@@ -363,12 +356,10 @@ static void DrawReticulePiece(const ReticulePiece& piece, float pieceScale,
     const float RETICULE_POS_X = 0.500000f;
     const float RETICULE_POS_Y = 0.500000f;
     const float RETICULE_GROUP_SCALE = 0.800000f;
-
     const float RETICULE_PIXELS_PER_UNIT = 150.0f;
 
     const float cx = (atX >= 0.0f) ? atX : RETICULE_POS_X * SCREEN_W;
     const float cy = (atY >= 0.0f) ? atY : (RETICULE_POS_Y + ReticuleScreenYOffset()) * SCREEN_H;
-
     const float sc = ((atX >= 0.0f) ? 1.0f : RETICULE_GROUP_SCALE) * pieceScale * RETICULE_PIXELS_PER_UNIT;
 
     std::vector<float> screen;
@@ -413,7 +404,6 @@ static void ResolveHudAssets()
     if (!FileExists(INGAME_LVL_PATH.c_str())) return;
     List<String> subLvls;
     subLvls.Add(String("hud_jetpack_and_energybar_fill"));
-
     subLvls.Add(String("hud_main_reticule"));
     subLvls.Add(String("hud_main_reticule_bullseye"));
     subLvls.Add(String("hud_main_reticule_outline"));
@@ -439,7 +429,6 @@ static void ResolveHudAssets()
         tex->GetImageData(ETextureFormat::R8_G8_B8_A8, 0, w, h, px);
         if (px != nullptr && w > 0 && h > 0)
         {
-
             size_t bytes = (size_t)w * h * 4;
             uint8_t* owned = new uint8_t[bytes];
             memcpy(owned, px, bytes);
@@ -465,20 +454,14 @@ static void ResolveHudAssets()
                            "weapon_scope",
                            "hud_herobar_saberglow", "hud_herobar_saberhilt",
                            "tauntaun_kaadu_icon", "turret_icon", "combatspeeder_icon",
-
                            "hud_objective_icon", "hud_objective_icon_circle",
-
                            "imp_icon", "rep_icon", "cis_icon", "all_icon",
-
                            "rep_icon_ass", "cis_icon_ass", "imp_icon_ass", "all_icon_ass",
                            "rep_icon_ass_shield", "cis_icon_ass_shield", "imp_icon_ass_shield", "all_icon_ass_shield",
                            "spa_icon_critsys",
-
                            "flag_icon", "flag_carried", "flag_team_carried", "flag_dropped",
-
                            "hud_target_flag_onscreen" })
         GrabLvlTexture(lvl, n);
-
     LoadReticulePiece(lvl, "hud_main_reticule", g_reticuleShape);
     LoadReticulePiece(lvl, "hud_main_reticule_bullseye", g_reticuleBullseye);
     LoadReticulePiece(lvl, "hud_main_reticule_outline", g_reticuleOutline);
@@ -508,7 +491,6 @@ static void ResolveHudAssets()
 
 static void ResolveWeaponProperties()
 {
-
     const std::string t1 = Team1PrimaryClass();
     const std::string pre = t1.substr(0, t1.find('_'));
     const std::string sidePath = std::string(GAME_DATA_ROOT) + "side/" + pre + ".lvl";
@@ -579,6 +561,7 @@ static CommandPostState MakeCommandPostState(const CommandPostInfo& cp)
     st.hudIndex = cp.hudIndex;
     st.team = cp.team;
     st.valueAtk = cp.valueAtk; st.valueDef = cp.valueDef;
+    st.strategicBan = cp.strategicBan;
     st.captureTime = cp.captureTime; st.neutralizeTime = cp.neutralizeTime;
     st.mapIcon = cp.mapIcon; st.holo = cp.holo;
     return st;
@@ -590,10 +573,22 @@ static void InitCommandPostStates(const std::vector<CommandPostInfo>& commandPos
     for (const CommandPostInfo& cp : commandPosts)
     {
         CommandPostState st = MakeCommandPostState(cp);
+        {
+            auto pit = g_instanceProps.find(LowerStr(cp.name));
+            if (pit != g_instanceProps.end())
+                for (const auto& kv : pit->second)
+                    if (strcasecmp(kv.first.c_str(), "Team") == 0)
+                    {
+                        const int pending = atoi(kv.second.value.c_str());
+                        if (pending != st.team)
+                            logf("CAMP4PEND post \"%s\": SetProperty Team %d applied when the post was created (authored %d)\n",
+                                 cp.name.c_str(), pending, st.team);
+                        st.team = pending;
+                    }
+        }
         g_commandPosts.push_back(st);
     }
     logf("InitCommandPostStates: %u real command post(s) ready for capture simulation\n", (unsigned)g_commandPosts.size());
-
     if (!g_boundaryShapes.empty())
     {
         unsigned out = 0;
@@ -603,7 +598,6 @@ static void InitCommandPostStates(const std::vector<CommandPostInfo>& commandPos
             out, (unsigned)g_commandPosts.size(), out != 0 ? " - CHECK the winding" : " (openbf D2 agrees)");
     }
 }
-
 bool RespawnKilledObject(const std::string& name)
 {
     std::string l = name; for (char& c : l) c = (char)tolower((unsigned char)c);
@@ -639,6 +633,13 @@ bool RespawnKilledObject(const std::string& name)
     return post || models > 0;
 }
 
+static bool CpTimerOldToken()
+{
+    static int s = -1;
+    if (s < 0) s = AutotestHas("cptimerold") ? 1 : 0;
+    return s == 1;
+}
+
 static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInstance>& placed, float deltaSec)
 {
     if (!cp.hasCaptureRegion)
@@ -654,11 +655,9 @@ static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInst
     for (const PlacedInstance& pi : placed)
     {
         if (pi.team < 0 || pi.team >= MAX_TEAMS) continue;
-
         if (pi.isVehicle || pi.inVehicle) continue;
         if (pi.corpse) continue;
         if (!IsCapturingTeam(pi.team)) continue;
-
         if (!(cp.aiCanCaptureMask & (1u << (pi.team & 31))) && CampIsAIUnitPlaced((size_t)(&pi - placed.data()))) continue;
         if (!PointInRegion(cp.captureRegionPos, cp.captureRegionRot, cp.captureRegionSize, cp.captureRegionType, pi.position)) continue;
         teamCounts[pi.team]++;
@@ -681,15 +680,25 @@ static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInst
     cp.captureDisputed = disputed;
     cp.captureCount = teamCounts[majorityTeam];
 
+    if (AutotestHas("cpcount"))
+    {
+        static int s_cpCountFrame = 0;
+        ++s_cpCountFrame;
+        if (s_cpCountFrame % 15 == 0)
+            checkpointf("CPCOUNT %s team %d ct %d cnt %d disp %d timer %.2f counts %d/%d/%d/%d",
+                        cp.name.c_str(), cp.team, cp.captureTeam, cp.captureCount, (int)cp.captureDisputed,
+                        cp.captureTimer, teamCounts[1], teamCounts[2], teamCounts[3], teamCounts[4]);
+    }
+
     int oldTeam = cp.team;
     if (cp.captureCount > 0)
     {
         if (!cp.captureDisputed)
         {
             float captureMultiplier = sqrtf((float)cp.captureCount);
-            cp.captureTimer += deltaSec * captureMultiplier;
             if (cp.team == 0)
             {
+                cp.captureTimer += deltaSec * captureMultiplier;
                 if (cp.captureTimer >= (cp.captureTime >= 0.0f ? cp.captureTime : g_commandPostCaptureTime))
                 {
                     cp.team = cp.captureTeam;
@@ -700,6 +709,7 @@ static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInst
             }
             else if (cp.captureTeam != cp.team)
             {
+                cp.captureTimer += deltaSec * captureMultiplier;
                 if (cp.captureTimer >= (cp.neutralizeTime >= 0.0f ? cp.neutralizeTime : g_commandPostNeutralizeTime))
                 {
                     checkpointf("CPFLIP %s neutralized (was team %d)", cp.name.c_str(), cp.team);
@@ -708,7 +718,15 @@ static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInst
                 }
                 cp.captureToNeutral = true;
             }
-
+            else if (!CpTimerOldToken())
+            {
+                cp.captureTimer = 0.0f;
+                cp.captureToNeutral = false;
+            }
+            else
+            {
+                cp.captureTimer += deltaSec * captureMultiplier;
+            }
         }
     }
     else
@@ -718,12 +736,10 @@ static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInst
 
     if (cp.team != oldTeam && oldTeam > 0)
         g_cpLostEvents.push_back({ (int)(&cp - g_commandPosts.data()), oldTeam });
-
     if (cp.team != oldTeam && g_playerTeamForScripts >= 1 && (cp.team == g_playerTeamForScripts || oldTeam == g_playerTeamForScripts))
     {
         if (!g_commandPostVoEnabled)
         {
-
             checkpointf("CAMP4 announcer: \"%s\" %s -> officer VO off (ScriptCB_EnableCommandPostVO(0))",
                         cp.name.c_str(), cp.team == g_playerTeamForScripts ? "taken" : "lost");
         }
@@ -752,3 +768,4 @@ static void UpdateCommandPost(CommandPostState& cp, const std::vector<PlacedInst
         if (cp.team > 0) g_cpCapturedEvents.push_back((int)(&cp - g_commandPosts.data()));
     }
 }
+

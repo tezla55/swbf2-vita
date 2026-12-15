@@ -1,4 +1,3 @@
-
 static const char* const kReloadSoundGen[][2] = {
     { "all_weap_award_rifle", "com_reload_medium" },
     { "all_weap_award_rocket_launcher", "com_reload_large" },

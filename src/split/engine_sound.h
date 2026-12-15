@@ -1,4 +1,3 @@
-
 #pragma once
 
 void SetOwnerVoice(int owner, int clip, float gain, float rate, bool startIfIdle);

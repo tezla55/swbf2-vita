@@ -1,5 +1,24 @@
 
 static void FireTeamPointsChange(int team, int points);
+static int HudScoreLimit();
+void MatchEndLog(const char* what, int team, int score);
+static bool CampStubOld(const char* call);
+static bool AssaultLimitOldRule()
+{
+    static int s = -1;
+    if (s < 0)
+    {
+        s = 0;
+        char tb[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r"))
+        {
+            const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f);
+            if (strstr(tb, "asslimitold")) s = 1;
+        }
+    }
+    return s == 1;
+}
+static int AssaultScoreLimitValue() { return AssaultLimitOldRule() ? 100 : g_assaultScoreLimit; }
 static int Lua_SetTeamPoints(lua_State* L)
 {
     const int t = (int)lua_tonumber(L, 1), v = (int)lua_tonumber(L, 2);
@@ -7,6 +26,7 @@ static int Lua_SetTeamPoints(lua_State* L)
     g_teamScoreActive = true;
     checkpointf("HEROES score: team %d set to %d", t, v);
     FireTeamPointsChange(t, GetOrAddTeam(t).score);
+    MatchEndLog("score", t, GetOrAddTeam(t).score);
     return 0;
 }
 static int Lua_AddTeamPoints(lua_State* L)
@@ -17,6 +37,7 @@ static int Lua_AddTeamPoints(lua_State* L)
     g_teamScoreActive = true;
     checkpointf("HEROES score: team %d +%d -> %d", t, v, team.score);
     FireTeamPointsChange(t, team.score);
+    MatchEndLog("score", t, team.score);
     return 0;
 }
 static int Lua_GetTeamPoints(lua_State* L)
@@ -27,12 +48,41 @@ static int Lua_GetTeamPoints(lua_State* L)
     lua_pushnumber(L, (lua_Number)v);
     return 1;
 }
-static int Lua_GetAssaultScoreLimit(lua_State* L) { lua_pushnumber(L, (lua_Number)g_assaultScoreLimit); return 1; }
-static int Lua_GetHuntScoreLimit(lua_State* L)    { lua_pushnumber(L, (lua_Number)(HuntOldRule() ? 100 : g_huntScoreLimit)); return 1; }
-
-static int Lua_GetHuntMaxTimeLimit(lua_State* L)  { lua_pushnumber(L, HuntOldRule() ? 0.0 : 60.0 * 5.0); return 1; }
-
-static int Lua_ShowHuntScoreLimit(lua_State* L)   { g_huntShowScoreLimit = (int)lua_tonumber(L, 1); return 0; }
+static int Lua_GetAssaultScoreLimit(lua_State* L) { lua_pushnumber(L, (lua_Number)AssaultScoreLimitValue()); return 1; }
+static int Lua_GetASSNumBots(lua_State* L)
+{
+    if (CampStubOld("ScriptCB_GetASSNumBots"))
+    {
+        checkpoint("MODEAUDIT2 ScriptCB_GetASSNumBots: the old STUB answered NOTHING (nil) - ScriptCB_SetNumBots is a no-op");
+        return 0;
+    }
+    checkpointf("HUNTAUDIT ScriptCB_GetASSNumBots() = %d (the shell's bot count; T1d 0x00597090)", REAL_AI_ALIVE_CAP_DEFAULT);
+    lua_pushnumber(L, (lua_Number)REAL_AI_ALIVE_CAP_DEFAULT);
+    return 1;
+}
+struct HuntShellOptions { int limit; int minutes; };
+static const HuntShellOptions& HuntOptions()
+{
+    static HuntShellOptions o = { -1, -1 };
+    if (o.limit < 0)
+    {
+        o.limit = 50; o.minutes = 5;
+        char tb[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f); }
+        if (const char* p = strstr(tb, "huntlimit=")) { const int v = atoi(p + 10); if (v >= 50 && v <= 150) o.limit = v; }
+        if (const char* p = strstr(tb, "huntminutes=")) { const int v = atoi(p + 12); if (v >= 0 && v <= 60) o.minutes = v; }
+        g_huntScoreLimit = o.limit;
+    }
+    return o;
+}
+static int Lua_GetHuntScoreLimit(lua_State* L)    { HuntOptions(); lua_pushnumber(L, (lua_Number)(HuntOldRule() ? 100 : g_huntScoreLimit)); return 1; }
+static int Lua_GetHuntMaxTimeLimit(lua_State* L)  { lua_pushnumber(L, HuntOldRule() ? 0.0 : 60.0 * (double)HuntOptions().minutes); return 1; }
+static int Lua_ShowHuntScoreLimit(lua_State* L)
+{
+    g_huntShowScoreLimit = (int)lua_tonumber(L, 1);
+    checkpointf("HUNTAUDIT ScriptCB_ShowHuntScoreLimit(%d) -> the HUD paints %d", g_huntShowScoreLimit, HudScoreLimit());
+    return 0;
+}
 static int Lua_GetUberScoreLimit(lua_State* L)    { lua_pushnumber(L, (lua_Number)g_uberScoreLimit); return 1; }
 static int Lua_SetAssaultScoreLimit(lua_State* L) { g_assaultScoreLimit = (int)lua_tonumber(L, 1); return 0; }
 static int Lua_SetHuntScoreLimit(lua_State* L)    { g_huntScoreLimit = (int)lua_tonumber(L, 1); return 0; }
@@ -59,7 +109,6 @@ static int Lua_SetTeamIcon(lua_State* L)
     const char* iconName = lua_tostring(L, 2);
     if (nargs >= 4)
     {
-
         logf("Lua: SetTeamIcon(%d, \"%s\", ...) - 4-arg overload, real no-op (UI only)\n", teamIdx, iconName ? iconName : "");
         return 0;
     }
@@ -82,13 +131,9 @@ static int Lua_SetBleedRate(lua_State* L)
 
 struct GcBattleRecord { bool active = false; std::string mission, planet, playerSide; std::map<std::string, std::set<std::string>> units; std::map<std::string, std::string> bonus; };
 static GcBattleRecord g_gcBattle;
-static const char* const GC_BATTLE_PATH = "ux0:data/swbf2/gc_battle.txt";
 static const char* const GC_RESULT_PATH = "ux0:data/swbf2/gc_result.txt";
-
-static const char* const GC_RETURN_PATH = "ux0:data/swbf2/gc_return.txt";
 static void GcBattleLoad(const std::string& mission)
 {
-
     FILE* f = fopen(GC_BATTLE_PATH, "rb");
     if (f == nullptr)
     {
@@ -119,7 +164,6 @@ static void GcBattleLoad(const std::string& mission)
     g_gcBattle.active = !g_gcBattle.mission.empty() && strcasecmp(g_gcBattle.mission.c_str(), m.c_str()) == 0;
     checkpointf("GALCON3 battle record: mission \"%s\" (this mission \"%s\") %s, player side \"%s\", planet \"%s\"", g_gcBattle.mission.c_str(),
                 mission.c_str(), g_gcBattle.active ? "ACTIVE" : "not this mission", g_gcBattle.playerSide.c_str(), g_gcBattle.planet.c_str());
-
     for (const auto& side : g_gcBattle.units)
     {
         std::string types;
@@ -127,6 +171,37 @@ static void GcBattleLoad(const std::string& mission)
         checkpointf("GALCON3 record units: %s = %s", side.first.c_str(), types.empty() ? "(none)" : types.c_str());
     }
     for (const auto& b : g_gcBattle.bonus) checkpointf("GALCON3 record bonus: %s = %s", b.first.c_str(), b.second.c_str());
+}
+static void GcBattleWriteRecord()
+{
+    if (!g_gcBattle.active) return;
+    FILE* f = fopen(GC_BATTLE_PATH, "wb");
+    if (f == nullptr) { checkpoint("GALCON3 restart: could not re-write the battle record"); return; }
+    fprintf(f, "mission %s\n", g_gcBattle.mission.c_str());
+    fprintf(f, "planet %s\n", g_gcBattle.planet.c_str());
+    fprintf(f, "player %s\n", g_gcBattle.playerSide.c_str());
+    for (const auto& u : g_gcBattle.units)
+    {
+        fprintf(f, "units %s", u.first.c_str());
+        for (const std::string& t : u.second) fprintf(f, " %s", t.c_str());
+        fprintf(f, "\n");
+    }
+    for (const auto& b : g_gcBattle.bonus) fprintf(f, "bonus %s %s\n", b.first.c_str(), b.second.c_str());
+    fclose(f);
+    std::string bonus;
+    for (const auto& b : g_gcBattle.bonus) bonus += (bonus.empty() ? "" : ",") + b.first + "=" + b.second;
+    checkpointf("GALCON3 restart: battle record kept for the reload: mission \"%s\", player side \"%s\", planet \"%s\", bonus \"%s\"",
+                g_gcBattle.mission.c_str(), g_gcBattle.playerSide.c_str(), g_gcBattle.planet.c_str(), bonus.c_str());
+}
+static bool GcRestartOldToken()
+{
+    static int s = -1;
+    if (s < 0)
+    {
+        s = 0; char b[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "gcrestartold")) s = 1; }
+    }
+    return s == 1;
 }
 static int Lua_ScriptCB_IsMissionSetupSaved(lua_State* L)
 {
@@ -411,7 +486,6 @@ static void TestLuaVM(const std::string& lvlPath, const char* scriptName)
         lua_pushnil(L);
         while (lua_next(L, LUA_GLOBALSINDEX) != 0)
         {
-
             if (lua_type(L, -1) == LUA_TFUNCTION && lua_type(L, -2) == LUA_TSTRING)
             {
                 const char* fname = lua_tostring(L, -2);
@@ -461,7 +535,6 @@ static void TestLuaVM(const std::string& lvlPath, const char* scriptName)
 
     lua_close(L);
     checkpoint("checkpoint: MILESTONE 15 - lua_close() done, test complete");
-
 }
 
 static int RunScriptChunkAndCallbacks(lua_State* L, Level* lvl, const char* scriptName,
@@ -505,7 +578,6 @@ static int RunScriptChunkAndCallbacks(lua_State* L, Level* lvl, const char* scri
         logf("RunRealMissionScripts: running \"%s\"'s top-level chunk returned an error: %s\n", scriptName, err);
         checkpoint(("checkpoint: MILESTONE 26 - \"" + std::string(scriptName) + "\" top-level error: " + std::string(err)).c_str());
         lua_pop(L, 1);
-
     }
     else
     {
@@ -535,7 +607,6 @@ static int RunScriptChunkAndCallbacks(lua_State* L, Level* lvl, const char* scri
             if (fname == "ScriptInit" || fname == "ScriptPostLoad") continue;
 
             lua_getglobal(L, fname.c_str());
-
             if (lua_iscfunction(L, -1))
             {
                 lua_pop(L, 1);
@@ -548,7 +619,6 @@ static int RunScriptChunkAndCallbacks(lua_State* L, Level* lvl, const char* scri
                 continue;
             }
             alreadyHandled.insert(fname);
-
             lua_pop(L, 1);
             continue;
             calledSomethingThisRound = true;
@@ -679,18 +749,15 @@ static bool CheckTimerHandle(lua_State* L, int argIdx, size_t& outIdx)
 
 static int Lua_OnTimerElapse(lua_State* L)
 {
-
     size_t idx;
     if (!lua_isfunction(L, 1) || !CheckTimerHandle(L, 2, idx))
     {
         checkpointf("Lua: OnTimerElapse() called with a bad callback/handle - ignoring");
         return 0;
     }
-
     g_timerCallbackPointers.insert(lua_topointer(L, 1));
 
     lua_pushvalue(L, 1);
-
     if (g_timers[idx].callbackRef != LUA_NOREF)
     {
         luaL_unref(L, LUA_REGISTRYINDEX, g_timers[idx].callbackRef);
@@ -698,7 +765,6 @@ static int Lua_OnTimerElapse(lua_State* L)
     }
     g_timers[idx].callbackRef = luaL_ref(L, LUA_REGISTRYINDEX);
     checkpointf("Lua: OnTimerElapse(callback, \"%s\"/%u) - real callback registered (ref=%d)", g_timers[idx].name.c_str(), (unsigned)idx, g_timers[idx].callbackRef);
-
     lua_pushnumber(L, (lua_Number)g_timers[idx].callbackRef);
     return 1;
 }
@@ -772,18 +838,28 @@ static int Lua_GetTimerValue(lua_State* L)
     lua_pushnumber(L, v);
     return 1;
 }
-
-static int Lua_ShowTimer(lua_State* L) { (void)L; return 0; }
-
+void HudObjectiveTimerSet(int timerIdx);
+extern bool g_showTimerOldDbg;
+int Lua_ShowTimer(lua_State* L)
+{
+    if (g_showTimerOldDbg) return 0;
+    size_t idx;
+    HudObjectiveTimerSet(CheckTimerHandle(L, 1, idx) ? (int)idx : -1);
+    return 0;
+}
 static int Lua_ReleaseTimerElapse(lua_State* L)
 {
     if (!lua_isnumber(L, 1)) return 0;
     const int handle = (int)lua_tonumber(L, 1);
-
     unsigned cleared = 0;
     for (size_t i = 0; i < g_timers.size(); ++i)
     {
         if (g_timers[i].callbackRef == handle) { g_timers[i].callbackRef = LUA_NOREF; ++cleared; }
+    }
+    if (cleared == 0)
+    {
+        checkpointf("Lua: ReleaseTimerElapse(ref=%d) - no timer owns this handle (destroyed or already released), ignored", handle);
+        return 0;
     }
     luaL_unref(L, LUA_REGISTRYINDEX, handle);
     checkpointf("Lua: ReleaseTimerElapse(ref=%d) - released (%u timer(s) now have no handler)", handle, cleared);
@@ -791,23 +867,18 @@ static int Lua_ReleaseTimerElapse(lua_State* L)
 }
 
 const std::vector<PlacedInstance>* g_placedForScripts = nullptr;
-
 std::vector<ScriptEntityInfo> g_scriptEntities;
 std::map<std::string, int> g_scriptEntitiesByName;
 
 static const std::vector<ModelData>* g_uniqueModelsForSpawn = nullptr;
-
 static std::vector<ModelData>* g_uniqueModelsForAnim = nullptr;
 const std::vector<PlacedInstance> g_emptyPlaced;
 
 std::vector<CriticalSystemState> g_criticalSystems;
 bool g_spaceAssaultOn = false;
-
 static bool g_spaceBoardDbg = false;
 static bool g_spaceBoardOld = false;
-
 static bool g_spaceKillHullDbg = false;
-
 static bool g_sysPtsOldDbg = false;
 static bool g_spaceBombDbg = false;
 static bool g_lifeFxDbg = false;
@@ -815,7 +886,6 @@ static bool g_shieldTubeDbg = false;
 static bool g_shieldPropOldDbg = false;
 static bool g_lifeSupDbg = false;
 static bool g_hudNameDbg = false;
-
 static bool g_hudPickDbg = false;
 static bool g_hudPickOldDbg = false;
 static int  g_hudPickSubject = -1;
@@ -825,43 +895,34 @@ std::vector<PlacedDestructibleState> g_placedDestructibles;
 static std::unordered_map<int, int> g_placedDestructibleByIndex;
 static std::unordered_map<std::string, size_t> g_placedDestructibleDeadModel;
 static std::unordered_map<std::string, std::string> g_classDeadGeometry;
+static std::unordered_set<std::string> g_classDestructibleNoDead;
 static bool g_placedDestructiblesResolved = false;
 static int DestructibleIndexForPlaced(size_t placedIdx)
 {
     auto it = g_placedDestructibleByIndex.find((int)placedIdx);
     return (it == g_placedDestructibleByIndex.end()) ? -1 : it->second;
 }
-
 static bool g_sysDamageOldDbg = false;
-
 static std::map<int, int> g_instAuthoredTeam;
 static std::string g_mapWorldName, g_mapTerrainName;
 static bool g_bldgTeamOldDbg = false;
 static bool g_sysDamageDbg = false;
 static bool g_shieldHitDbg = false;
-
 static bool g_turretHpDbg = false;
-
 static int   g_thpDbgHudVeh  = -1;
 static int   g_thpDbgHudKind = 0;
 static float g_thpDbgHudFrac = -1.0f;
 static float g_thpDbgHudMaxHp = 0.0f, g_thpDbgHudHp = 0.0f;
-
 static bool g_targetHoldOldDbg = false;
-
 static bool g_turbarLiveOldDbg = false;
-
 static bool g_playerFireHeld = false;
-
 static bool g_turretHpOldDbg = false;
-
 static inline float VehicleHitScale(const VehicleState& v, const WeaponStats& w)
 {
     if (g_turretHpOldDbg) return w.ordVehicleScale;
     return v.isTurret ? w.ordBuildingScale : w.ordVehicleScale;
 }
 static void ScriptSetVehicleTeam(const std::string& lowerName, int team);
-
 static bool g_sprintOldDbg = false;
 static bool g_matchEndDbg = false;
 static bool g_hudLimitOldDbg = false;
@@ -892,9 +953,7 @@ static bool g_sysCheatOldDbg = false;
 static bool g_sysVisionOldDbg = false;
 static uint32_t g_sysVisPicked = 0, g_sysVisBlocked = 0;
 static bool g_sysCheatDbg = false;
-
 static float g_camFrustumPlanes[6][4] = {}; static bool g_camFrustumValid = false;
-
 static void ResolveCriticalSystemPlaced()
 {
     if (g_placedForScripts == nullptr) return;
@@ -910,13 +969,11 @@ static void ResolveCriticalSystemPlaced()
                 {
                     const ModelData& pmd = (*g_uniqueModelsForSpawn)[(*g_placedForScripts)[i].modelIndex];
                     s.sysRadius = fmaxf(10.0f, pmd.boundRadius);
-
                     const PlacedInstance& ppi = (*g_placedForScripts)[i];
                     const Vector3 bc = QuatRotateVector(ppi.rotation, pmd.boundCenter);
                     s.colCenter = Vector3(ppi.position.m_X + bc.m_X, ppi.position.m_Y + bc.m_Y, ppi.position.m_Z + bc.m_Z);
                     s.colRadius = pmd.boundRadius;
                 }
-
                 for (size_t t = 0; t < g_rscWorld.triObj.size(); ++t)
                     if (g_rscWorld.triObj[t] == (int32_t)i) s.triIdx.push_back((uint32_t)t);
                 if (!s.triIdx.empty())
@@ -940,7 +997,6 @@ static void ResolveCriticalSystemPlaced()
         if (s.placed == SIZE_MAX) checkpointf("SPACE system \"%s\": no placed instance with that name (damage by name only)", s.name.c_str());
     }
 }
-
 static void ResetShieldObjsForRestart();
 static void ResetSpaceAssaultForRestart()
 {
@@ -973,9 +1029,7 @@ struct ShieldObjState
 };
 static std::vector<ShieldObjState> g_shieldObjs;
 static std::map<int, int> g_shieldObjByPlaced;
-
 static bool g_shieldPoolOldDbg = false;
-
 static float g_sysHitShieldDamage = -1.0f;
 static bool g_shieldScaleOldDbg = false;
 struct SysShieldDamageScope
@@ -983,7 +1037,6 @@ struct SysShieldDamageScope
     explicit SysShieldDamageScope(float shieldDamage) { g_sysHitShieldDamage = g_shieldScaleOldDbg ? -1.0f : shieldDamage; }
     ~SysShieldDamageScope() { g_sysHitShieldDamage = -1.0f; }
 };
-
 static float ShieldAbsorbRetail(float cur, float healthDamage, float& healthFrac)
 {
     const float sh = (g_sysHitShieldDamage >= 0.0f) ? g_sysHitShieldDamage : healthDamage;
@@ -1000,7 +1053,6 @@ static int ShieldObjByName(const std::string& name)
     for (size_t i = 0; i < g_shieldObjs.size(); ++i) if (g_shieldObjs[i].lower == l) return (int)i;
     return -1;
 }
-
 static void ResolveShieldObjs()
 {
     if (g_placedForScripts == nullptr) return;
@@ -1023,7 +1075,6 @@ static void ResolveShieldObjs()
             }
     }
 }
-
 void ShieldObjSetProp(const char* name, const char* propLower, float value)
 {
     if (name == nullptr || propLower == nullptr) return;
@@ -1041,7 +1092,6 @@ void ShieldObjSetProp(const char* name, const char* propLower, float value)
     else if (strcmp(propLower, "maxshield") == 0) s.max = value;
     else if (strcmp(propLower, "addshield") == 0) s.add = value;
 }
-
 bool ShieldObjGet(const std::string& name, float& cur, float& max, float& add)
 {
     const int i = ShieldObjByName(name);
@@ -1049,18 +1099,15 @@ bool ShieldObjGet(const std::string& name, float& cur, float& max, float& add)
     cur = g_shieldObjs[(size_t)i].cur; max = g_shieldObjs[(size_t)i].max; add = g_shieldObjs[(size_t)i].add;
     return true;
 }
-
 static void ShieldObjsRegen(float dt)
 {
     for (ShieldObjState& s : g_shieldObjs)
         if (s.max > 0.0f && s.cur < s.max && s.add > 0.0f) s.cur = fminf(s.max, s.cur + s.add * dt);
 }
-
 static void ResetShieldObjsForRestart()
 {
     for (ShieldObjState& s : g_shieldObjs) s.cur = s.max;
 }
-
 static bool SystemClosestSurface(int idx, const Vector3& p, Vector3& out, float& dist)
 {
     if (idx < 0 || (size_t)idx >= g_criticalSystems.size()) return false;
@@ -1082,7 +1129,6 @@ static bool SystemClosestSurface(int idx, const Vector3& p, Vector3& out, float&
     out = Vector3(bestPt.x, bestPt.y, bestPt.z); dist = sqrtf(best);
     return true;
 }
-
 static float CriticalHealthFraction(int idx)
 {
     float cur = 0.0f, max = 0.0f;
@@ -1096,7 +1142,6 @@ static float CriticalHealthFraction(int idx)
     if (max <= 0.0f) return 0.0f;
     const float f = cur / max; return f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
 }
-
 static float CriticalShieldFraction(int team)
 {
     for (const CriticalSystemState& s : g_criticalSystems)
@@ -1107,7 +1152,6 @@ static float CriticalShieldFraction(int team)
         }
     return 0.0f;
 }
-
 static float VisionMaxVisibleDist(bool seerIsFlyer, float targetRadius, bool targetIsPlayer)
 {
     float f = targetRadius * 20.0f + 30.0f;
@@ -1115,7 +1159,6 @@ static float VisionMaxVisibleDist(bool seerIsFlyer, float targetRadius, bool tar
     if (seerIsFlyer) f *= 2.0f;
     return f;
 }
-
 static bool SpaceNearestEnemySystem(const Vector3& from, int team, Vector3& out, int& outIdx, int unit,
                                     float gatherRange = 0.0f, bool retailVision = false)
 {
@@ -1124,18 +1167,15 @@ static bool SpaceNearestEnemySystem(const Vector3& from, int team, Vector3& out,
     {
         const CriticalSystemState& s = g_criticalSystems[i];
         if (!s.alive || s.team < 1 || s.team > 2 || !IsHostile(team, s.team)) continue;
-
         if (strcasecmp(s.className.c_str(), "spa_prop_console") == 0 ||
             strcasecmp(s.className.c_str(), "spa_prop_engine_tank") == 0) continue;
         const float dx = s.aimPos.m_X - from.m_X, dy = s.aimPos.m_Y - from.m_Y, dz = s.aimPos.m_Z - from.m_Z;
         const float d = sqrtf(dx * dx + dy * dy + dz * dz);
-
         if (retailVision)
         {
             if (gatherRange > 0.0f && d >= gatherRange) continue;
             if (d >= VisionMaxVisibleDist(true, s.colRadius, false)) continue;
         }
-
         const uint32_t h = (uint32_t)unit * 2654435761u + (uint32_t)i * 40503u;
         const float bias = 0.85f + 0.30f * (float)((h >> 8) & 255u) / 255.0f;
         const float score = d * bias;
@@ -1145,11 +1185,9 @@ static bool SpaceNearestEnemySystem(const Vector3& from, int team, Vector3& out,
     out = g_criticalSystems[(size_t)outIdx].aimPos;
     return true;
 }
-
 static bool g_teamNameFirstOld = false;
 static int CriticalTeamFromClass(const std::string& cls, const std::string& name)
 {
-
     if (!g_teamNameFirstOld)
     {
         const int byName = CriticalTeamFromClassTokens(name);
@@ -1192,7 +1230,7 @@ static void FireTeamPointsChange(int team, int points)
         }
     }
 }
-static void FireObjectKillName(const std::string& name)
+static void FireObjectKillName(const std::string& name, int killerChar = -1)
 {
     if (g_missionLuaState == nullptr || g_onObjectKillNameRefs.empty()) return;
     std::string l = name; for (char& c : l) c = (char)tolower((unsigned char)c);
@@ -1205,7 +1243,7 @@ static void FireObjectKillName(const std::string& name)
         auto it = g_scriptEntitiesByName.find(l);
         if (it != g_scriptEntitiesByName.end()) lua_pushlightuserdata(L, (void*)(uintptr_t)((size_t)it->second + 1));
         else lua_pushnil(L);
-        lua_pushnil(L);
+        if (killerChar < 0) lua_pushnil(L); else lua_pushnumber(L, (lua_Number)killerChar);
         if (lua_pcall(L, 2, 0, 0) != 0)
         {
             checkpointf("SPACE OnObjectKillName(\"%s\") callback error: %s", name.c_str(), lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
@@ -1213,7 +1251,7 @@ static void FireObjectKillName(const std::string& name)
         }
     }
 }
-
+void FireObjectKillNameExternal(const std::string& name, int killerChar) { FireObjectKillName(name, killerChar); }
 static void FireObjectDamageName(const std::string& name, float damage)
 {
     if (g_missionLuaState == nullptr || g_onObjectDamageNameRefs.empty()) return;
@@ -1235,7 +1273,6 @@ static void FireObjectDamageName(const std::string& name, float damage)
         }
     }
 }
-
 bool ApplyPlacedShieldDamage(size_t placedIdx, float damage, int attackerTeam, const char* source)
 {
     if (!g_spaceAssaultOn || g_shieldPoolOldDbg || placedIdx == SIZE_MAX || (damage <= 0.0f && g_sysHitShieldDamage <= 0.0f)) return false;
@@ -1265,32 +1302,47 @@ int ShieldCarrierTeamForPlaced(size_t placedIdx, int fallback)
     if (it != g_shieldObjByPlaced.end() && g_shieldObjs[(size_t)it->second].team >= 1) return g_shieldObjs[(size_t)it->second].team;
     return fallback;
 }
-
+static bool SpaceLimitOldRule()
+{
+    static int s = -1;
+    if (s < 0)
+    {
+        s = 0;
+        char tb[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r"))
+        {
+            const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f);
+            if (strstr(tb, "spacelimitold")) s = 1;
+        }
+        if (s == 1) checkpoint("MODEAUDIT spacelimitold: the space score limit is the smaller side's system total (the old rule; retail is the shell option, 180 on every map - T1d LuaCallbacks_Options.cpp gSpaceAssaultScoreLimit[5])");
+    }
+    return s == 1;
+}
 static void RecomputeSpaceScoreLimit()
 {
-    float total[3] = { 0.0f, 0.0f, 0.0f };
-    for (const CriticalSystemState& s : g_criticalSystems) if (s.team >= 1 && s.team <= 2) total[s.team] += s.points;
-    if (total[1] > 0.0f && total[2] > 0.0f)
-        g_spaceAssaultScoreLimit = fminf(total[1], total[2]);
+    if (SpaceLimitOldRule())
+    {
+        float total[3] = { 0.0f, 0.0f, 0.0f };
+        for (const CriticalSystemState& s : g_criticalSystems) if (s.team >= 1 && s.team <= 2) total[s.team] += s.points;
+        if (total[1] > 0.0f && total[2] > 0.0f) g_spaceAssaultScoreLimit = fminf(total[1], total[2]);
+    }
+    else g_spaceAssaultScoreLimit = 180.0f;
     if (const char* e = getenv("SWBF2_SPACELIMIT")) g_spaceAssaultScoreLimit = (float)atoi(e);
 }
-
 static int HudScoreLimit()
 {
     if (g_spaceAssaultOn && !g_hudLimitOldDbg) return (int)g_spaceAssaultScoreLimit;
     if (!g_hudLimitOldDbg && !g_hudHuntOldDbg)
     {
-        if (g_huntShowScoreLimit == 1) return g_huntScoreLimit;
-        if (g_huntShowScoreLimit == 2) return g_assaultScoreLimit;
+        if (g_huntShowScoreLimit == 1) { HuntOptions(); return HuntOldRule() ? 100 : g_huntScoreLimit; }
+        if (g_huntShowScoreLimit == 2) return AssaultScoreLimitValue();
         if (g_huntShowScoreLimit == 3) return g_uberScoreLimit;
         return 0;
     }
     return g_assaultScoreLimit;
 }
-
 static bool g_sysDmgRateDbg = false;
 extern float g_aiClock;
-
 static bool g_sysAttribDbg = true;
 static int g_sdPath = 0;
 struct SysDmgRec { uint32_t hits = 0; uint32_t pathHits[3] = { 0, 0, 0 }; double dmg = 0.0, pathDmg[3] = { 0.0, 0.0, 0.0 }; };
@@ -1322,7 +1374,6 @@ static void KillCriticalSystem(size_t idx, int attackerTeam, const char* how)
     if (g_sysCheatDbg) checkpointf("SYSATTACK system destroyed t=%.1f \"%s\" owner team %d by team %d (%s)", g_spaceAssaultClock, s.name.c_str(), s.team, attackerTeam, how);
     s.alive = false; s.sysHealth = 0.0f;
     if (g_spaceBoardDbg) checkpointf("SPACEBOARD system destroyed t=%.1f \"%s\" owner team %d by team %d (%s)", g_aiClock, s.name.c_str(), s.team, attackerTeam, how ? how : "?");
-
     if (s.placed != SIZE_MAX && g_placedForScripts != nullptr)
     {
         std::vector<PlacedInstance>& pl = const_cast<std::vector<PlacedInstance>&>(*g_placedForScripts);
@@ -1337,7 +1388,6 @@ static void KillCriticalSystem(size_t idx, int attackerTeam, const char* how)
                         s.deadGeometry.empty() ? "-" : s.deadGeometry.c_str());
         }
     }
-
     const int att = (attackerTeam >= 1) ? attackerTeam
                   : (g_sysPtsOldDbg ? (s.team == 1 ? 2 : 1) : s.lastDamageTeam);
     const int pts = (int)s.points;
@@ -1350,10 +1400,8 @@ static void KillCriticalSystem(size_t idx, int attackerTeam, const char* how)
     checkpointf("SPACE critical system \"%s\" destroyed by team %d (%s) - %d point(s)", s.name.c_str(), att, how, pts);
     FireObjectKillName(s.name);
 }
-
 static std::map<std::string, float> g_aiDamageThreshold;
 static bool g_sysHitByPlayer = false;
-
 static bool g_shieldRateDbg = false;
 static double g_srShield[3][3] = {}, g_srHealth[3][3] = {};
 static bool g_srCheatHit = false;
@@ -1383,7 +1431,6 @@ static void DamageCriticalSystemIndex(size_t i, float damage, int attackerTeam, 
     }
     if (dmg <= 0.0f) return;
     if (g_sysDmgRateDbg) SysDmgRecord(s, dmg, attackerTeam, source, g_sdPath);
-
     {
         auto th = g_aiDamageThreshold.find(s.lower);
         const float floorHp = (th != g_aiDamageThreshold.end()) ? th->second * s.sysMaxHealth : 0.0f;
@@ -1397,7 +1444,6 @@ static void DamageCriticalSystemIndex(size_t i, float damage, int attackerTeam, 
     }
     if (g_shieldRateDbg && s.team >= 1 && s.team <= 2) g_srHealth[s.team][SrSource()] += dmg;
     s.sysHealth -= dmg;
-
     if (attackerTeam >= 1 && attackerTeam != s.team) s.lastDamageTeam = attackerTeam;
     static uint32_t s_hitLog = 0;
     if (s_hitLog++ < 40)
@@ -1405,7 +1451,6 @@ static void DamageCriticalSystemIndex(size_t i, float damage, int attackerTeam, 
     if (s.sysHealth <= 0.0f) KillCriticalSystem(i, attackerTeam, source);
     g_sdPath = 0;
 }
-
 static void SysDmgReport(const char* when)
 {
     if (!g_sysDmgRateDbg) return;
@@ -1440,7 +1485,6 @@ static bool ApplyCriticalSystemDamage(size_t placedIdx, float damage, int attack
                                       const Vector3* hitPoint = nullptr, int* outTeam = nullptr)
 {
     if (!g_spaceAssaultOn || placedIdx == SIZE_MAX || (damage <= 0.0f && g_sysHitShieldDamage <= 0.0f)) return false;
-
     if (VehicleIndexForPlaced(placedIdx) >= 0 && !g_turretHpOldDbg) return false;
     ResolveCriticalSystemPlaced();
     int target = -1;
@@ -1449,7 +1493,6 @@ static bool ApplyCriticalSystemDamage(size_t placedIdx, float damage, int attack
     g_sdPath = (target >= 0) ? 1 : 0;
     if (target < 0 && attackerTeam >= 1 && g_placedForScripts != nullptr && g_sysAttribDbg)
     {
-
         const Vector3 hp = hitPoint ? *hitPoint : (*g_placedForScripts)[placedIdx].position;
         float best = 1.0e30f; int bestSys = -1;
         for (size_t i = 0; i < g_criticalSystems.size(); ++i)
@@ -1476,12 +1519,10 @@ static bool ApplyCriticalSystemDamage(size_t placedIdx, float damage, int attack
                         (int)placedIdx, (*g_placedForScripts)[placedIdx].instName.c_str(), g_criticalSystems[(size_t)bestSys].name.c_str(), best);
     }
     if (target < 0) return false;
-
     if (outTeam != nullptr && !SpaceHitFxOldToken()) *outTeam = g_criticalSystems[(size_t)target].team;
     DamageCriticalSystemIndex((size_t)target, damage, attackerTeam, source);
     return true;
 }
-
 static void SpaceAssaultRandomSystemDamage()
 {
     std::vector<size_t> live;
@@ -1498,12 +1539,10 @@ static void SpaceAssaultRandomSystemDamage()
 static int Lua_SpaceAssaultEnable(lua_State* L)
 {
     g_spaceAssaultOn = lua_toboolean(L, 1) != 0;
-
     if (g_spaceAssaultOn) { g_teamScoreActive = true; GetOrAddTeam(1).score = 0; GetOrAddTeam(2).score = 0; }
     checkpointf("SPACE SpaceAssaultEnable(%d)", (int)g_spaceAssaultOn);
     return 0;
 }
-
 static int Lua_DisableSmallMapMiniMap(lua_State* L)
 {
     (void)L; g_smallMapDisabled = true;
@@ -1512,7 +1551,6 @@ static int Lua_DisableSmallMapMiniMap(lua_State* L)
 }
 static int Lua_SpaceAssaultSetupBitmaps(lua_State* L)
 {
-
     auto str = [&](int i) -> std::string { return (lua_isstring(L, i)) ? lua_tostring(L, i) : ""; };
     g_spaceHudShip[1] = str(1); g_spaceHudShip[2] = str(2);
     g_spaceHudShield[1] = str(3); g_spaceHudShield[2] = str(4);
@@ -1556,7 +1594,6 @@ static int Lua_SpaceAssaultAddCriticalSystem(lua_State* L)
 }
 static int Lua_SpaceAssaultLinkCriticalSystems(lua_State* L)
 {
-
     std::vector<int> chain;
     if (lua_type(L, 1) == LUA_TTABLE)
     {
@@ -1576,7 +1613,6 @@ static int Lua_SpaceAssaultLinkCriticalSystems(lua_State* L)
     checkpointf("SPACE linked %u critical system(s) (HUD group; first keeps the marker)", (unsigned)chain.size());
     return 0;
 }
-
 static int Lua_GetObjectShield(lua_State* L)
 {
     std::string name;
@@ -1589,7 +1625,6 @@ static int Lua_GetObjectShield(lua_State* L)
     const int i = name.empty() ? -1 : CriticalSystemByName(name);
     if (i < 0)
     {
-
         float cur = 0.0f, max = 0.0f, add = 0.0f;
         if (!name.empty() && ShieldObjGet(name, cur, max, add))
         {
@@ -1607,7 +1642,6 @@ static int Lua_GetObjectShield(lua_State* L)
     lua_pushnumber(L, (lua_Number)s.sysAddShield);
     return 3;
 }
-
 static int Lua_EnableBuildingLockOn(lua_State* L)
 {
     const char* name = lua_isstring(L, 1) ? lua_tostring(L, 1) : nullptr;
@@ -1707,14 +1741,12 @@ int Lua_OnCommandPostKill(lua_State* L);
 int Lua_OnCharacterDeath(lua_State* L);
 int Lua_OnTicketCountChange(lua_State* L);
 int Lua_ScriptCB_GetCONMaxTimeLimit(lua_State* L);
-
 SpawnClock g_spawnClock[8];
 int  g_aiAliveCap = REAL_AI_ALIVE_CAP_DEFAULT;
 static bool g_uberMode = false;
 static int  g_aiAliveNow[8] = {};
 static uint32_t g_waveSpawns = 0, g_capWaits = 0;
 uint32_t g_spawnRefuse[8][4] = {};
-
 bool g_playerAliveForAI = true;
 static bool g_reinfTrace = false;
 static uint32_t g_ticketWaits[8] = {};
@@ -1746,16 +1778,13 @@ static int Lua_AddAIGoal(lua_State* L);
 static int Lua_ClearAIGoals(lua_State* L);
 static int Lua_DeleteAIGoal(lua_State* L);
 static int Lua_NoOp(lua_State* L);
-
 static int Lua_GetObjectPtr(lua_State* L);
 static int Lua_GetRegion(lua_State* L);
 static int Lua_ScriptCB_GetCTFNumBots(lua_State* L);
 static int Lua_ScriptCB_GetCTFCaptureLimit(lua_State* L);
 static int Lua_ScriptCB_GetCTFMaxTimeLimit(lua_State* L);
-
 static void InstallCtfFlagAPI(lua_State* L);
 static int Lua_GetMissionTime(lua_State* L);
-
 static int Lua_ShowTeamPoints(lua_State* L)
 {
     const int team = lua_isnumber(L, 1) ? (int)lua_tonumber(L, 1) : -1;
@@ -1765,7 +1794,6 @@ static int Lua_ShowTeamPoints(lua_State* L)
     return 0;
 }
 static int Lua_SetProperty(lua_State* L);
-
 static int Lua_SetBleedingVoiceOver(lua_State* L);
 static int Lua_SetBleedingRepeatTime(lua_State* L);
 static int Lua_SetLowReinforcementsVoiceOver(lua_State* L);
@@ -1800,7 +1828,6 @@ static int Lua_SetMaxFlyHeight(lua_State* L)
     logf("Lua: SetMaxFlyHeight(%.1f) - real, the flyer ceiling\n", g_maxFlyHeight);
     return 0;
 }
-
 static float g_minFlyHeight = -200.0f, g_minPlayerFlyHeight = -200.0f, g_maxPlayerFlyHeight = 200.0f;
 static int Lua_SetFlyBand(lua_State* L, float& dst, const char* name)
 {
@@ -1811,7 +1838,6 @@ static int Lua_SetFlyBand(lua_State* L, float& dst, const char* name)
 static int Lua_SetMinFlyHeight(lua_State* L) { return Lua_SetFlyBand(L, g_minFlyHeight, "SetMinFlyHeight"); }
 static int Lua_SetMinPlayerFlyHeight(lua_State* L) { return Lua_SetFlyBand(L, g_minPlayerFlyHeight, "SetMinPlayerFlyHeight"); }
 static int Lua_SetMaxPlayerFlyHeight(lua_State* L) { return Lua_SetFlyBand(L, g_maxPlayerFlyHeight, "SetMaxPlayerFlyHeight"); }
-
 static float g_aiVehicleNotifyRadius = 0.0f;
 static int Lua_SetAIVehicleNotifyRadius(lua_State* L)
 {
@@ -1819,7 +1845,6 @@ static int Lua_SetAIVehicleNotifyRadius(lua_State* L)
     logf("Lua: SetAIVehicleNotifyRadius(%.1f) - real, the AI vehicle offer reach\n", g_aiVehicleNotifyRadius);
     return 0;
 }
-
 struct LandingRegionInfo
 {
     std::string name;
@@ -1832,8 +1857,8 @@ static std::vector<std::string> g_landingRegionNames;
 static std::vector<LandingRegionInfo> g_landingRegions;
 static bool g_landingRegionsExist = false;
 static bool g_landingOldDbg = false;
-
 static bool g_landingGateDbg = false;
+static bool g_landingAnywhereDbg = false;
 static bool g_spaceCapDbg = false;
 
 static int Lua_OnCharacterSpawn(lua_State* L);
@@ -1853,12 +1878,48 @@ static int Lua_ScriptCB_SetGameRules(lua_State* L);
 static void CampInstallKillEvents(lua_State* L);
 static int Lua_IsCampaign(lua_State* L);
 static void ResetCampEvents();
-
 static void CampInstallMessagesAndMarkers(lua_State* L);
 void CampInstallEntities(lua_State* L);
 static void CampInstallAudioVisual(lua_State* L);
+static void CampInstallStubs(lua_State* L);
 static void ResetCampMessages();
 static void CampLocPreloadDatabase();
+
+static bool AudioStreamOldDbg()
+{
+    static int s = -1;
+    if (s < 0)
+    {
+        s = 0;
+        char b[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "rb")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "audiostreamold")) s = 1; }
+    }
+    return s == 1;
+}
+static int Lua_AudioStreamComplete(lua_State* L)
+{
+    if (lua_gettop(L) >= 1 && lua_type(L, 1) == LUA_TNUMBER)
+    {
+        checkpointf("CAMPFIX1 AudioStreamComplete(%.0f) -> nil (numbered stream slots are not opened by this port's OpenAudioStream) at t=%.1f s",
+            lua_tonumber(L, 1), MissionClockSec());
+        return 0;
+    }
+    if (lua_gettop(L) < 1 || lua_type(L, 1) != LUA_TSTRING) return 0;
+    const std::string name = lua_tostring(L, 1);
+    bool known = false;
+    const bool complete = VoiceStreamComplete(name, known);
+    if (!known)
+    {
+        checkpointf("CAMPFIX1 AudioStreamComplete(\"%s\") -> nil (no stream of that name in the VO stream table) at t=%.1f s",
+            name.c_str(), MissionClockSec());
+        return 0;
+    }
+    lua_pushnumber(L, complete ? 1.0 : 0.0);
+    checkpointf("CAMPFIX1 AudioStreamComplete(\"%s\") -> %d (%s) at t=%.1f s",
+        name.c_str(), complete ? 1 : 0, complete ? "stream stopped: no VO line playing on it" : "stream playing: its VO line is in the voice slot",
+        MissionClockSec());
+    return 1;
+}
 
 static void InstallRealConquestAPI(lua_State* L)
 {
@@ -1870,7 +1931,6 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "SetMinPlayerFlyHeight", Lua_SetMinPlayerFlyHeight);
     lua_register(L, "SetMaxPlayerFlyHeight", Lua_SetMaxPlayerFlyHeight);
     lua_register(L, "SetAIVehicleNotifyRadius", Lua_SetAIVehicleNotifyRadius);
-
     lua_register(L, "GetCommandPostBleedValue", Lua_GetCommandPostBleedValue);
     lua_register(L, "GetObjectTeam", Lua_GetObjectTeam);
     lua_register(L, "GetCommandPostTeam", Lua_GetObjectTeam);
@@ -1878,7 +1938,6 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "GetReinforcementCount", Lua_GetReinforcementCount);
     lua_register(L, "GetNumTeamMembersAlive", Lua_GetNumTeamMembersAlive);
     lua_register(L, "GetEntityName", Lua_GetEntityName);
-
     lua_register(L, "GetCharacterTeam", Lua_GetCharacterTeam);
 
     lua_register(L, "MissionVictory", Lua_MissionVictory);
@@ -1894,7 +1953,6 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "OnCharacterDeath", Lua_OnCharacterDeath);
     ResetCampEvents();
     ResetCampMessages();
-
     CampLocPreloadDatabase();
     lua_register(L, "OnCharacterSpawn", Lua_OnCharacterSpawn);
     lua_register(L, "GetTeamSize", Lua_GetTeamSize);
@@ -1920,14 +1978,11 @@ static void InstallRealConquestAPI(lua_State* L)
 
     lua_register(L, "ScriptCB_GetCONMaxTimeLimit", Lua_ScriptCB_GetCONMaxTimeLimit);
     lua_register(L, "ScriptCB_GetCONNumBots", Lua_ScriptCB_GetCONNumBots);
-
     lua_register(L, "ScriptCB_GetCTFNumBots", Lua_ScriptCB_GetCTFNumBots);
     lua_register(L, "ScriptCB_GetCTFCaptureLimit", Lua_ScriptCB_GetCTFCaptureLimit);
     lua_register(L, "ScriptCB_GetCTFMaxTimeLimit", Lua_ScriptCB_GetCTFMaxTimeLimit);
     lua_register(L, "GetMissionTime", Lua_GetMissionTime);
-
     lua_register(L, "ScriptCB_GetMissionTime", Lua_GetMissionTime);
-
     lua_register(L, "GetObjectPtr", Lua_GetObjectPtr);
     lua_register(L, "GetRegion", Lua_GetRegion);
 
@@ -1942,6 +1997,7 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "SetBleedingRepeatTime", Lua_SetBleedingRepeatTime);
     lua_register(L, "SetLowReinforcementsVoiceOver", Lua_SetLowReinforcementsVoiceOver);
     lua_register(L, "SetOutOfBoundsVoiceOver", Lua_SetOutOfBoundsVoiceOver);
+    if (!AudioStreamOldDbg()) lua_register(L, "AudioStreamComplete", Lua_AudioStreamComplete);
     lua_register(L, "AddDeathRegion", Lua_AddDeathRegion);
     lua_register(L, "AddLandingRegion", Lua_AddLandingRegion);
     lua_register(L, "KillObject", Lua_KillObject);
@@ -1963,6 +2019,7 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "SetSpawnDelay", Lua_SetSpawnDelay);
     lua_register(L, "SetSpawnDelayTeam", Lua_SetSpawnDelayTeam);
     lua_register(L, "ScriptCB_SetNumBots", Lua_ScriptCB_SetNumBots);
+    lua_register(L, "ScriptCB_GetASSNumBots", Lua_GetASSNumBots);
     lua_register(L, "SetUberMode", Lua_SetUberMode);
     lua_register(L, "DisableBarriers", Lua_DisableBarriers);
     lua_register(L, "EnableBarriers", Lua_EnableBarriers);
@@ -1977,7 +2034,6 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "ScriptCB_SetAssaultScoreLimit", Lua_SetAssaultScoreLimit);
     lua_register(L, "ScriptCB_SetHuntScoreLimit", Lua_SetHuntScoreLimit);
     lua_register(L, "ScriptCB_SetUberScoreLimit", Lua_SetUberScoreLimit);
-
     g_criticalSystems.clear(); g_spaceAssaultOn = false; g_spaceAssaultClock = 0.0f;
     g_spaceAssaultNextDamage = g_spaceAssaultNextKill = 0.0f; g_spaceCheatBias = -1.0f; g_spaceAssaultScoreLimit = 180.0f;
     g_onTeamPointsChangeRefs.clear(); g_releasedTeamPointsRefs.clear(); g_onObjectKillNameRefs.clear(); g_onObjectDamageNameRefs.clear();
@@ -2001,22 +2057,18 @@ static void InstallRealConquestAPI(lua_State* L)
     lua_register(L, "GetObjectShield", Lua_GetObjectShield);
     lua_register(L, "OnTeamPointsChange", Lua_OnTeamPointsChange);
     lua_register(L, "ReleaseTeamPointsChange", Lua_ReleaseTeamPointsChange);
-
     const char* realNoOps[] = {
         "SetFlagGameplayType", "MapHideCommandPosts",
         "MapAddRegionMarker", "MapRemoveRegionMarker", "MapAddClassMarker", "MapRemoveClassMarker",
         "ShowSelectionTextPopup", "AddMissionHint",
     };
     for (const char* n : realNoOps) lua_register(L, n, Lua_NoOp);
-
     CampInstallMessagesAndMarkers(L);
     lua_register(L, "ShowTeamPoints", Lua_ShowTeamPoints);
-
     CampInstallEntities(L);
-
     CampInstallAudioVisual(L);
+    CampInstallStubs(L);
     CampInstallKillEvents(L);
-
     lua_register(L, "SetProperty", Lua_SetProperty);
     lua_register(L, "BroadcastVoiceOver", Lua_BroadcastVoiceOver);
     lua_register(L, "ScriptCB_ShowHuntScoreLimit", Lua_ShowHuntScoreLimit);
@@ -2029,7 +2081,6 @@ static void TickMissionTimers(float deltaSec)
     {
         TimerState& t = g_timers[i];
         if (!t.inUse || !t.running) continue;
-
         const std::string tname = t.name;
         t.value -= t.rate * deltaSec;
         if (t.value <= 0.0f)
@@ -2038,10 +2089,8 @@ static void TickMissionTimers(float deltaSec)
             t.running = false;
             if (t.callbackRef != LUA_NOREF)
             {
-
                 checkpoint(("checkpoint: MILESTONE 45 - timer \"" + tname + "\" elapsed - calling its real registered callback").c_str());
                 lua_rawgeti(g_missionLuaState, LUA_REGISTRYINDEX, t.callbackRef);
-
                 if (lua_type(g_missionLuaState, -1) != LUA_TFUNCTION)
                 {
                     checkpointf("checkpoint: MILESTONE 45 - timer \"%s\" callbackRef=%d holds no function (type %d) - skipped",
@@ -2049,7 +2098,6 @@ static void TickMissionTimers(float deltaSec)
                     lua_pop(g_missionLuaState, 1);
                     continue;
                 }
-
                 lua_pushnumber(g_missionLuaState, (lua_Number)i);
                 if (lua_pcall(g_missionLuaState, 1, 0, 0) != 0)
                 {
@@ -2236,3 +2284,4 @@ static void RunMissionScriptPostLoad()
     checkpoint("checkpoint: MILESTONE 26 - real mission script run complete (missionLvl destroyed)");
     DumpDataFileManifest();
 }
+

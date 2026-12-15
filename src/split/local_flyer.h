@@ -1,4 +1,3 @@
-
 #pragma once
 
 struct DekaLow { uint32_t crc = 0; int loco = 0; float lo = 1e30f, hi = -1e30f; uint32_t n = 0; };
@@ -8,7 +7,7 @@ void UpdateLocalFlyer(size_t n, AIUnitState& au, PlacedInstance& pi, std::vector
                       const Vector3& playerPos);
 void UpdateSaberAmbient();
 
-int AiEngageMode(int styleN, float dist, float range);
+int AiEngageMode(int styleN, float dist, float range, float openRadius);
 void AiHearNoise(const Vector3& pos, int team, float r, size_t emitterAi,
                  const std::vector<PlacedInstance>& placedRef);
 bool CaptureAgentIgnoresCombat(const AIUnitState& au, const std::vector<PlacedInstance>& placedRef,

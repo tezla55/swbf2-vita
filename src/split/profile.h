@@ -19,7 +19,6 @@ static void ProfilesLoad()
         if (s.compare(0, 8, "current\t") == 0) { cur = s.substr(8); continue; }
         if (s.compare(0, 7, "nextid\t") == 0) { g_prof.nextId = atoi(s.c_str() + 7); continue; }
         if (s.compare(0, 8, "profile\t") != 0) continue;
-
         ProfileEntry e; char nm[128] = { 0 }; int tr = 0;
         if (sscanf(s.c_str() + 8, "%d\t%d\t%d\t%127[^\n]", &e.id, &e.difficulty, &tr, nm) >= 3)
         {
@@ -47,7 +46,6 @@ static const ProfileEntry* ProfileCurrent()
     ProfilesLoad();
     return (g_prof.current >= 0 && (size_t)g_prof.current < g_prof.list.size()) ? &g_prof.list[(size_t)g_prof.current] : nullptr;
 }
-
 static std::string ProfileDir()
 {
     const ProfileEntry* p = ProfileCurrent();
@@ -57,7 +55,6 @@ static std::string ProfileDir()
     sceIoMkdir(d.c_str(), 0777);
     return d;
 }
-
 static std::string ProfileFile(const char* name, const char* legacy)
 {
     const std::string d = ProfileDir();
@@ -70,7 +67,6 @@ static bool ProfileNameTaken(const std::string& n)
     for (const ProfileEntry& e : g_prof.list) if (strcasecmp(e.name.c_str(), n.c_str()) == 0) return true;
     return false;
 }
-
 static std::string ProfileUniqueDefaultName()
 {
     for (int i = 1; i < 100; ++i) { const std::string n = "Player " + std::to_string(i); if (!ProfileNameTaken(n)) return n; }
@@ -91,7 +87,6 @@ static void ProfileDelete(int idx)
     ProfilesLoad();
     if (idx < 0 || (size_t)idx >= g_prof.list.size()) return;
     const std::string d = "ux0:data/swbf2/profiles/" + std::to_string(g_prof.list[(size_t)idx].id);
-
     for (const char* n : { "galactic.txt", "campaign.txt" }) sceIoRemove((d + "/" + n).c_str());
     for (int k = 1; k <= 16; ++k) sceIoRemove((d + "/gcsave" + std::to_string(k) + ".txt").c_str());
     checkpointf("PROFILES: deleted \"%s\"", g_prof.list[(size_t)idx].name.c_str());
@@ -99,7 +94,6 @@ static void ProfileDelete(int idx)
     if (g_prof.current == idx) g_prof.current = -1; else if (g_prof.current > idx) --g_prof.current;
     ProfilesSave();
 }
-
 static void LoadDebugOptions(); static void SaveDebugOptions();
 static void ProfileSelect(int idx)
 {
@@ -107,7 +101,6 @@ static void ProfileSelect(int idx)
     if (idx < 0 || (size_t)idx >= g_prof.list.size()) return;
     g_prof.current = idx;
     ProfilesSave();
-
     const std::string opt = "ux0:data/swbf2/profiles/" + std::to_string(g_prof.list[(size_t)idx].id) + "/options.txt";
     SceIoStat st;
     const bool has = sceIoGetstat(opt.c_str(), &st) >= 0;

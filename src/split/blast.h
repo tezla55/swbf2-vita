@@ -1,4 +1,3 @@
-
 #pragma once
 
 float Ps2TerrainImpactDist(const Vector3& prev, const Vector3& next, const Vector3& dir,
@@ -18,3 +17,4 @@ BlastEffect EvaluateBlastAt(const Vector3& centre, const WeaponStats& wpn,
 void ApplyRealExplosion(const Vector3& centre, const WeaponStats& wpn,
                                std::vector<PlacedInstance>& placedRef,
                                size_t shooterAiIndex, bool excludePlayerOwner);
+

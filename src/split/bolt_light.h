@@ -1,4 +1,3 @@
-
 #pragma once
 
 struct FogCloudParticle { float x = 0, z = 0, ang = 0, age = 0; bool live = false; };
@@ -26,7 +25,9 @@ void DrawShieldBubble(const Vector3& centre, float radius, float fill);
 void DrawFogCloud(float dt, const Vector3& camPos, const float view[16], const TerrainData& td);
 void DrawWater(const Vector3& camPos, const float view[16], bool fogOn, bool farPass = false);
 void DrawGodrays(const Vector3& camPos, const float view[16]);
-void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16]);
+void DrawPrecipitation(float dt, const Vector3& camPos, const float view[16],
+                       const std::vector<ModelData>& uniqueModels, const std::vector<PlacedInstance>& placed,
+                       const TerrainData& terrainData);
 
 void RecordMipTexture();
 void SetPs2TextureFilter(bool ps2);

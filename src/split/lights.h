@@ -4,7 +4,6 @@ struct WorldLightFx { Vector3 pos, axis; float r, g, b, flareI, flareSize, coneL
 static std::vector<WorldLightFx> g_worldLightFx;
 
 static bool g_roomLightOld = false;
-
 static bool RoomLightOldToken()
 {
     static int s_old = -1;
@@ -72,14 +71,12 @@ static void CollectWorldAttachments(Level* lvl, const std::string& cls, const Pl
     const bool haveO = GetPropertyListInherited(lvl, cls.c_str(), "AttachOdf", odfs);
     const bool haveE = GetPropertyListInherited(lvl, cls.c_str(), "AttachEffect", effs);
     if ((!haveO && !haveE) || !GetPropertyListInherited(lvl, cls.c_str(), "AttachToHardPoint", hps)) return;
-
     std::vector<std::pair<std::string, bool>> items;
     for (size_t k = 0; haveO && k < odfs.Size(); ++k) items.push_back({ odfs[k].Buffer(), false });
     for (size_t k = 0; haveE && k < effs.Size(); ++k) items.push_back({ effs[k].Buffer(), true });
     unsigned made = 0;
     for (size_t k = 0; k < items.size() && k < hps.Size(); ++k)
     {
-
         char want[96] = { 0 }; float dMin = -1.0f, dMax = -1.0f;
         if (sscanf(hps[k].Buffer(), "%95s %f %f", want, &dMin, &dMax) < 1) continue;
         WorldLightFx fx;
@@ -112,7 +109,6 @@ static void CollectWorldAttachments(Level* lvl, const std::string& cls, const Pl
             g_worldLightFx.push_back(fx); ++made;
             if (fx.omniR > 0.0f && !omniDone)
             {
-
                 omniDone = true;
                 if (fx.isStatic)
                     logf("ROOMLIGHT \"%s\" light \"%s\" omni %.1f m colour %.0f %.0f %.0f Static 1 - baked, not applied live\n",
@@ -131,9 +127,16 @@ static void CollectWorldAttachments(Level* lvl, const std::string& cls, const Pl
     static unsigned s_logged = 0;
     if (made > 0 && s_logged++ < 12) logf("M496 attached lights: \"%s\" %u of %u (AttachOdf %u, AttachEffect %u)\n", cls.c_str(), made, (unsigned)items.size(), haveO ? (unsigned)odfs.Size() : 0u, haveE ? (unsigned)effs.Size() : 0u);
 }
-
-struct PendingFxGeom { std::string model, owner; Vector3 pos; Vector4 rot; };
+struct PendingFxGeom { std::string model, owner; Vector3 pos; Vector4 rot; size_t ownerPlaced = SIZE_MAX; };
 static std::vector<PendingFxGeom> g_pendingFxGeom;
+struct FxGeomLink { size_t placed = SIZE_MAX, model = SIZE_MAX, ownerPlaced = SIZE_MAX; };
+static std::vector<FxGeomLink> g_fxGeomLinks;
+static bool g_fxGeomOldDbg = false;
+static inline void RegisterFxGeomLink(size_t placedIdx, size_t modelIdx, size_t ownerPlaced)
+{
+    if (placedIdx == SIZE_MAX || modelIdx == SIZE_MAX || ownerPlaced == SIZE_MAX) return;
+    g_fxGeomLinks.push_back(FxGeomLink{ placedIdx, modelIdx, ownerPlaced });
+}
 static void CollectFxGeometry(const Level* lvl, const std::string& fxName, const Vector3& pos, const Vector4& rot, const std::string& owner,
                               bool place)
 {
@@ -167,7 +170,6 @@ static void CollectFxGeometry(const Level* lvl, const std::string& fxName, const
             if (!rangeZero(circ) || !rangeZero(off)) { logf("DAMAGEFX %s: GEOMETRY emitter with a spawn offset - not placed\n", fxName.c_str()); continue; }
             std::string m = mo[0]->GetString(0).Buffer();
             if (m.size() > 4 && strcasecmp(m.c_str() + m.size() - 4, ".msh") == 0) m.resize(m.size() - 4);
-
             if (!place) { logf("DAMAGEFX %s on \"%s\": GEOMETRY model \"%s\" belongs to a stage that follows health - not placed\n",
                                fxName.c_str(), owner.c_str(), m.c_str()); continue; }
             g_pendingFxGeom.push_back(PendingFxGeom{ m, owner, pos, rot });
@@ -175,14 +177,12 @@ static void CollectFxGeometry(const Level* lvl, const std::string& fxName, const
         return;
     }
 }
-
 struct DamageStageDef
 {
     float start = 0.0f, stop = 0.0f, scale = 1.0f, inherit = 0.0f;
     std::string effect, attach, sound;
     Vector3 offset = Vector3(0.0f, 0.0f, 0.0f);
 };
-
 struct DamageStageFx
 {
     int kind = -1;
@@ -201,7 +201,6 @@ static void ReadDamageStages(Level* lvl, const char* className, std::vector<Dama
 {
     out.clear();
     if (lvl == nullptr || className == nullptr || className[0] == '\0') return;
-
     const std::vector<std::string>* cStart = nullptr; const std::vector<std::string>* cStop = nullptr;
     const int cs = ConsoleLookup(className, "DamageStartPercent", &cStart);
     const int cp = ConsoleLookup(className, "DamageStopPercent", &cStop);
@@ -274,7 +273,6 @@ static void CollectDamageBands(Level* lvl, const std::string& cls, const PlacedI
     {
         s_old = 0; char tb[256] = {};
         if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f); if (strstr(tb, "dmgfxold")) s_old = 1; if (strstr(tb, "dmghpold")) g_dmgStageOldDbg = true;
-
             if (strstr(tb, "stagenearold")) g_stageFxNearOld = true; }
         checkpointf("SHIELDTUBE2 token: stage effects %s (\"stagenearold\" = the old camera/budget rule)", g_stageFxNearOld ? "camera/budget-gated (OLD)" : "object-attached like T1d (new)");
     }
@@ -302,14 +300,15 @@ static void CollectDamageBands(Level* lvl, const std::string& cls, const PlacedI
         st.start = d.start; st.stop = d.stop; st.on = onFull ? 1 : 0;
         st.cls = cls; st.inst = pi.instName; st.effect = d.effect;
         g_damageStages.push_back(st);
+        const size_t pendBefore = g_pendingFxGeom.size();
         CollectFxGeometry(lvl, w.name, w.pos, pi.rotation, pi.instName,  onFull);
+        for (size_t pg = pendBefore; pg < g_pendingFxGeom.size(); ++pg) g_pendingFxGeom[pg].ownerPlaced = placedIdx;
         logf("DAMAGEFX \"%s\" (%s): stage %u %.0f..%.0f %% \"%s\" on %s at (%.1f,%.1f,%.1f) - %s\n",
              pi.instName.c_str(), cls.c_str(), (unsigned)k, d.start * 100.0f, d.stop * 100.0f, w.name.c_str(),
              d.attach.empty() ? "(origin)" : d.attach.c_str(), w.pos.m_X, w.pos.m_Y, w.pos.m_Z,
              onFull ? "shown at full health" : "off at full health");
     }
 }
-
 static void UpdateDamageStageFx()
 {
     if (g_damageStages.empty()) return;
@@ -329,13 +328,10 @@ static void UpdateDamageStageFx()
                 match = strcasecmp((*g_placedForScripts)[vs.placedIndex].instName.c_str(), st.inst.c_str()) == 0;
             if (match) { st.kind = 2; st.owner = (int)v; return; }
         }
-
         for (const CriticalSystemState& s : g_criticalSystems)
             if (s.placed == SIZE_MAX) { st.kind = -1; return; }
-
         if (!g_dmgStageOldDbg && g_spaceAssaultOn)
         {
-
             ResolvePlacedDestructibles();
             const int di = DestructibleIndexForPlaced(st.placed);
             if (di >= 0) { st.kind = 3; st.owner = di; return; }
@@ -344,13 +340,11 @@ static void UpdateDamageStageFx()
     for (DamageStageFx& st : g_damageStages)
     {
         if (st.worldFx >= g_worldFx.size()) continue;
-
         if (st.kind < 0 && g_placedForScripts != nullptr)
         {
             for (const CriticalSystemState& s : g_criticalSystems)
                 if (s.placed == SIZE_MAX) { ResolveCriticalSystemPlaced(); break; }
         }
-
         if (st.kind < 0 ||
             (st.kind == 1 && (st.owner < 0 || (size_t)st.owner >= g_criticalSystems.size() || g_criticalSystems[(size_t)st.owner].placed != st.placed)) ||
             (st.kind == 2 && (st.owner < 0 || (size_t)st.owner >= g_vehicles.size() || !g_vehicles[(size_t)st.owner].alive)))
@@ -382,7 +376,6 @@ static void UpdateDamageStageFx()
         {
             WorldFxEmitter& w = g_worldFx[st.worldFx];
             w.enabled = show;
-
             if (!g_stageFxNearOld)
             {
                 if (show && !w.live)
@@ -397,10 +390,45 @@ static void UpdateDamageStageFx()
             if (g_dmgStageLogN < 400)
             {
                 ++g_dmgStageLogN;
-
                 checkpointf("DAMAGEFX \"%s\" (%s) stage %d %.0f..%.0f %% \"%s\" %s at health %.1f %%", st.inst.c_str(), st.cls.c_str(),
                             st.stage, st.start * 100.0f, st.stop * 100.0f, st.effect.c_str(), show ? "ON" : "OFF", ratio * 100.0f);
                 if (g_dmgStageLogN == 400) checkpointf("DAMAGEFX stage-switch log cap reached (400 lines)");
+            }
+        }
+    }
+    if (!g_fxGeomLinks.empty())
+    {
+        static int s_fxOld = -1;
+        if (s_fxOld < 0)
+        {
+            s_fxOld = 0; char tb[256] = {};
+            if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f); if (strstr(tb, "keepstage")) s_fxOld = 1; }
+            g_fxGeomOldDbg = s_fxOld == 1;
+            checkpointf("RDSPACEOBJ token: stage geometry %s (%u link(s); \"keepstage\" = the old always-drawn static)",
+                        g_fxGeomOldDbg ? "OLD - drawn forever" : "hidden with a dead owner", (unsigned)g_fxGeomLinks.size());
+        }
+    }
+    if (!g_fxGeomOldDbg && !g_fxGeomLinks.empty() && g_placedForScripts != nullptr)
+    {
+        std::vector<PlacedInstance>& pl = const_cast<std::vector<PlacedInstance>&>(*g_placedForScripts);
+        for (const FxGeomLink& gl : g_fxGeomLinks)
+        {
+            if (gl.placed >= pl.size()) continue;
+            bool found = false, alive = true;
+            for (const CriticalSystemState& s : g_criticalSystems)
+                if (s.placed == gl.ownerPlaced) { found = true; alive = s.alive && s.sysHealth > 0.0001f; break; }
+            if (!found)
+                for (const PlacedDestructibleState& b : g_placedDestructibles)
+                    if (b.placed == gl.ownerPlaced) { found = true; alive = b.alive && b.hp > 0.0001f; break; }
+            if (!found) continue;
+            const size_t want = alive ? gl.model : MODEL_LOAD_FAILED;
+            if (pl[gl.placed].modelIndex != want)
+            {
+                pl[gl.placed].modelIndex = want;
+                static unsigned s_fxLog = 0;
+                if (s_fxLog++ < 20)
+                    checkpointf("RDSPACEOBJ: stage geometry \"%s\" %s with its owner (placed #%u)",
+                                pl[gl.placed].instName.c_str(), alive ? "shown" : "hidden", (unsigned)gl.ownerPlaced);
             }
         }
     }
@@ -431,7 +459,6 @@ static void DrawWorldLightFx(const Vector3& camPos)
         const float fade = fminf(1.0f, (MAXD - sqrtf(d2)) / 10.0f);
         if (fx.coneLen > 0.0f && fx.coneA > 0.0f)
         {
-
             const Vector3 a = fx.axis;
             float vx = camPos.m_X - fx.pos.m_X, vy = camPos.m_Y - fx.pos.m_Y, vz = camPos.m_Z - fx.pos.m_Z;
             float sx = a.m_Y * vz - a.m_Z * vy, sy = a.m_Z * vx - a.m_X * vz, sz = a.m_X * vy - a.m_Y * vx;
@@ -486,14 +513,12 @@ static void DrawCommandPostHolograms(float dt, const Vector3& camPos, const floa
         const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
         if (dist > g_cpHolo.visibleDist) continue;
         float on = CpHoloOnFraction(i) * fminf(1.0f, (g_cpHolo.visibleDist - dist) / 20.0f);
-
         if (g_skyFarU[0] > 0.5f && g_fogEnd > g_fogStart) on *= fminf(1.0f, fmaxf(0.0f, (g_fogEnd - dist) / (g_fogEnd - g_fogStart)));
         if (on <= 0.0f) continue;
         float c[3]; CpHoloColour(cp.team, c);
         const float baseY = cp.position.m_Y + g_cpHolo.emitterY;
         const float imgY = cp.position.m_Y + g_cpHolo.height;
         const float imgHalf = 0.31f * g_cpHolo.size;
-
         if (g_cpHolo.beamI > 0.0f)
         {
             ApplyPass(PASS_HOLO_BEAM);
@@ -508,11 +533,9 @@ static void DrawCommandPostHolograms(float dt, const Vector3& camPos, const floa
             ImmVert(cp.position.m_X + rx * w1, imgY, cp.position.m_Z + rz * w1);
             ImmEnd();
         }
-
         if (g_cpHolo.flareI > 0.0f && s_flareTex != 0)
             DrawBeamFlare(Vector3(cp.position.m_X, baseY, cp.position.m_Z), camPos, s_flareTex,
                           c[0] * g_cpHolo.flareI * on, c[1] * g_cpHolo.flareI * on, c[2] * g_cpHolo.flareI * on, 2.0f);
-
         const char* fac = CpHoloFaction(cp.team);
         auto mit = (fac != nullptr) ? g_cpHolo.iconModel.find(fac) : g_cpHolo.iconModel.end();
         if (mit == g_cpHolo.iconModel.end() || mit->second >= uniqueModels.size()) continue;
@@ -568,7 +591,6 @@ static void DrawMuzzleFlashes(const std::vector<ModelData>& uniqueModels)
     glDisableClientState(GL_NORMAL_ARRAY); glDisableClientState(GL_COLOR_ARRAY);
     for (const MuzzleFlashDraw& f : g_flashDraws)
     {
-
         const Vector3& d = f.d;
         const Vector3 x(-d.m_Z, 0.0f, d.m_X);
         const Vector3 y(d.m_Y * x.m_Z - d.m_Z * x.m_Y, d.m_Z * x.m_X - d.m_X * x.m_Z, d.m_X * x.m_Y - d.m_Y * x.m_X);
@@ -628,7 +650,6 @@ static const char* AIAbilityName(int k)
     switch (k) { case ABIL_GRENADE: return "grenade"; case ABIL_DISPENSER: return "dispenser"; case ABIL_BUFF: return "buff";
                  case ABIL_DEBUFF: return "debuff"; case ABIL_MINE: return "mine"; default: return "none"; }
 }
-
 struct PlayerEffectRequest { float timer = 0.0f; float value = 0.0f; };
 static PlayerEffectRequest g_aiBuffForPlayer, g_aiPoisonForPlayer, g_aiRegenForPlayer;
 static PlayerEffectRequest g_aiOffenseForPlayer;
@@ -667,19 +688,16 @@ static int AIHealthTypeOfKind(int kind)
 {
     return kind == AI_TGT_VEHICLE ? 3 : (kind == AI_TGT_DROIDEKA ? 2 : 0);
 }
-
 static bool AIWeaponTargets(const WeaponStats& w, int kind)
 {
     const unsigned mask = (w.aiTargetPerson ? 1u : 0u) | (w.aiTargetDroid ? 4u : 0u) | (w.aiTargetVehicle ? 8u : 0u);
     if (mask & (1u << AIHealthTypeOfKind(kind))) return true;
     return kind == AI_TGT_DROIDEKA && (mask & 8u) != 0u;
 }
-
 static int AITargetKindFrom(bool inVehicle, bool droideka)
 {
     return inVehicle ? AI_TGT_VEHICLE : (droideka ? AI_TGT_DROIDEKA : AI_TGT_PERSON);
 }
-
 static bool AIForcePickOld()
 {
     static int s = -1;
@@ -691,7 +709,6 @@ static bool AIUsableGun(const WeaponStats& w)
     if (!AIForcePickOld() && (w.weaponClassLabel == "meleethrow" || w.isAreaEffect)) return false;
     return !w.ordIsThrown && !w.isBuffWeapon && !w.isDebuffWeapon && !w.isPickupType && !w.isDetonatorType && !w.offhandWeapon;
 }
-
 static float AIWeaponDps(const WeaponStats& w)
 {
     const float hit = fmaxf(w.maxDamage, 0.0f);
@@ -701,10 +718,25 @@ static float AIWeaponDps(const WeaponStats& w)
     if (w.reloadTime <= 0.0f || w.roundsPerClip <= 0.0f) return sps * hit / delay;
     return w.roundsPerClip * hit / (floorf(w.roundsPerClip / sps) * delay + w.reloadTime);
 }
+static bool AIVehicleAdmitOld()
+{
+    static int s = -1;
+    if (s < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s = strstr(ab, "vehadmitold") ? 1 : 0; }
+    return s == 1;
+}
+static bool AISoldierAdmitsVehicleTarget(const WeaponStats& w, float targetHp, float targetSpeed)
+{
+    if (AIVehicleAdmitOld()) return true;
+    if (w.weaponClassLabel == "melee" || w.weaponClassLabel == "meleethrow") return true;
+    const float dps = AIWeaponDps(w);
+    if (dps > 0.0f && targetHp > 0.0f && dps * 10.0f > targetHp * 0.5f) return true;
+    const std::string& lab = w.ordClassLabel;
+    if (lab == "grenade" || lab == "sticky") return targetSpeed * targetSpeed < 144.0f;
+    return lab == "beam" || lab == "haywire" || lab == "missile" || lab == "shell";
+}
 
 static std::map<std::string, uint32_t> g_dekaWeapShots;
 static uint32_t g_dekaWeapTotal = 0;
-
 static int AIWeaponPickOld()
 {
     static int s_old = -1;
@@ -716,15 +748,15 @@ static int AIWeaponPickOld()
     }
     return s_old;
 }
-
-static int AIPickWeaponFor(const PlacedInstance& pi, int kind, float dist)
+static int AIPickWeaponFor(const PlacedInstance& pi, int kind, float dist, float vehHp = -1.0f, float vehSpeed = 0.0f)
 {
-
     const bool oldRule = AIWeaponPickOld() != 0 || kind == AI_TGT_VEHICLE;
+    const bool vehAdmit = (kind == AI_TGT_VEHICLE);
     if (oldRule)
     {
         if (pi.weaponIndex >= 0 && (size_t)pi.weaponIndex < g_weaponTable.size()
-            && (kind == AI_TGT_VEHICLE ? g_weaponTable[(size_t)pi.weaponIndex].aiTargetVehicle
+            && (kind == AI_TGT_VEHICLE ? (g_weaponTable[(size_t)pi.weaponIndex].aiTargetVehicle
+                                          && AISoldierAdmitsVehicleTarget(g_weaponTable[(size_t)pi.weaponIndex], vehHp, vehSpeed))
                                        : (g_weaponTable[(size_t)pi.weaponIndex].aiTargetPerson || g_weaponTable[(size_t)pi.weaponIndex].aiTargetDroid)))
             return pi.weaponIndex;
     }
@@ -741,6 +773,7 @@ static int AIPickWeaponFor(const PlacedInstance& pi, int kind, float dist)
         if (IsAwardSlot(lit->second, si)) continue;
         const WeaponStats& w = g_weaponTable[(size_t)wi];
         if (!AIUsableGun(w) || !AIWeaponTargets(w, kind)) continue;
+        if (vehAdmit && !AISoldierAdmitsVehicleTarget(w, vehHp, vehSpeed)) continue;
         if (oldRule) return wi;
         const float dmg = AIWeaponDps(w);
         const int slotAmmo = (si < lit->second.slotAmmo.size()) ? lit->second.slotAmmo[si] : 0;
@@ -768,14 +801,12 @@ static const float kMeleeThrowVelocity = 30.0f;
 static const float kMeleeThrowLifeSpan = 1.333f;
 static const float kMeleeThrowReturn = 0.8f;
 static const float kMeleeThrowWidth = 0.75f;
-
 static float AIMeleeThrowDps(float dist)
 {
     if (kMeleeThrowVelocity <= 0.0f) return 0.0f;
     const float impact = fmaxf(dist, 0.01f) / kMeleeThrowVelocity;
     return kMeleeThrowDamage / (impact * 2.0f);
 }
-
 static int AIPickMeleeThrowFor(const PlacedInstance& pi, float dist)
 {
     if (AIForcePickOld()) return -1;
@@ -796,7 +827,6 @@ static int AIPickMeleeThrowFor(const PlacedInstance& pi, float dist)
     }
     return best;
 }
-
 static int AIPickChokeFor(const PlacedInstance& pi)
 {
     auto lit = g_unitClassLoadout.find(pi.unitClass);
@@ -831,13 +861,21 @@ static void FireFatRayWave(const Vector3& origin, const Vector3& dir, const Weap
     const float len = (w.secRange > 0.1f) ? w.secRange : 25.0f;
     const float rayEnd = fminf(len, fmaxf(0.0f, stopDist));
     const float vel = (w.secVel > 0.1f) ? w.secVel : 100.0f;
-    auto inRay = [&](const Vector3& body) -> bool {
+    const bool oldRule = AutotestHas("fatrayold");
+    const bool dbg = AutotestHas("geofat");
+    struct FatHit { float t, f, d; size_t ui; bool player; };
+    std::vector<FatHit> hits;
+    const float retailR = (w.secRayRadius > 0.01f) ? w.secRayRadius : 1.0f;
+    auto testBody = [&](const Vector3& body, float& tOut, float& fOut, float& dOut) -> bool {
         const float cx = body.m_X - origin.m_X, cy = body.m_Y - origin.m_Y, cz = body.m_Z - origin.m_Z;
         const float t = cx * dir.m_X + cy * dir.m_Y + cz * dir.m_Z;
-        if (t < 0.0f || t > rayEnd) return false;
+        if (t <= 0.0f || t > rayEnd) return false;
         const float px = cx - dir.m_X * t, py = cy - dir.m_Y * t, pz = cz - dir.m_Z * t;
-        const float r = fmaxf(0.75f, w.secRayRadius * t / len);
-        return px * px + py * py + pz * pz <= r * r;
+        const float d = sqrtf(px * px + py * py + pz * pz);
+        const float r = oldRule ? fmaxf(0.75f, w.secRayRadius * t / len) : retailR;
+        if (d >= r) return false;
+        tOut = t; fOut = 1.0f - d / r; dOut = d;
+        return true;
     };
     for (size_t ui = 0; ui < g_aiUnits.size(); ++ui)
     {
@@ -846,14 +884,61 @@ static void FireFatRayWave(const Vector3& origin, const Vector3& dir, const Weap
         if (au.life != AI_LIFE_ALIVE || au.placedIndex >= placedRef.size()) continue;
         const PlacedInstance& up = placedRef[au.placedIndex];
         if (up.team < 1 || !IsHostile(shooterTeam, up.team) || (up.inVehicle && !up.riderExposed)) continue;
-        if (!inRay(Vector3(up.position.m_X, up.position.m_Y + 1.0f, up.position.m_Z))) continue;
-        g_damageSource = (shooterAi == SIZE_MAX) ? "player sound wave" : "sound wave";
-        ApplyDamageToAIUnit(ui, w.secMaxDamage * (up.isDroideka ? w.secDroidScale : w.secPersonScale), placedRef);
-        g_damageSource = nullptr;
+        float t = 0.0f, f = 0.0f, d = 0.0f;
+        if (!testBody(Vector3(up.position.m_X, up.position.m_Y + 1.0f, up.position.m_Z), t, f, d)) continue;
+        hits.push_back(FatHit{ t, f, d, ui, false });
     }
-    if (g_playerBlastPosValid && g_playerVehicle < 0 && g_playerTeamForScripts >= 1 && IsHostile(shooterTeam, g_playerTeamForScripts)
-        && inRay(Vector3(g_playerBlastPos.m_X, g_playerBlastPos.m_Y + 1.0f, g_playerBlastPos.m_Z)))
-        g_playerBlastDamagePending += w.secMaxDamage * w.secPersonScale;
+    float pt = 0.0f, pf = 0.0f, pd = 0.0f;
+    const bool playerIn = g_playerBlastPosValid && g_playerVehicle < 0 && g_playerTeamForScripts >= 1
+        && IsHostile(shooterTeam, g_playerTeamForScripts)
+        && testBody(Vector3(g_playerBlastPos.m_X, g_playerBlastPos.m_Y + 1.0f, g_playerBlastPos.m_Z), pt, pf, pd);
+    if (playerIn) hits.push_back(FatHit{ pt, pf, pd, SIZE_MAX, true });
+    if (oldRule)
+    {
+        for (const FatHit& h : hits)
+        {
+            if (h.player) { g_playerBlastDamagePending += w.secMaxDamage * w.secPersonScale; continue; }
+            g_damageSource = (shooterAi == SIZE_MAX) ? "player sound wave" : "sound wave";
+            g_damageByAi = (shooterAi == SIZE_MAX) ? -2 : (int)shooterAi;
+            ApplyDamageToAIUnit(h.ui, w.secMaxDamage * (placedRef[g_aiUnits[h.ui].placedIndex].isDroideka ? w.secDroidScale : w.secPersonScale), placedRef);
+            g_damageByAi = -2;
+            g_damageSource = nullptr;
+        }
+    }
+    else
+    {
+        std::sort(hits.begin(), hits.end(), [](const FatHit& a, const FatHit& b) { return a.t < b.t; });
+        float dam = w.secMaxDamage;
+        const float minDam = w.secMinDamage;
+        for (const FatHit& h : hits)
+        {
+            const float dealt = dam * h.f;
+            if (h.player) g_playerBlastDamagePending += dealt;
+            else
+            {
+                g_damageSource = (shooterAi == SIZE_MAX) ? "player sound wave" : "sound wave";
+                g_damageByAi = (shooterAi == SIZE_MAX) ? -2 : (int)shooterAi;
+                ApplyDamageToAIUnit(h.ui, dealt, placedRef);
+                g_damageByAi = -2;
+                g_damageSource = nullptr;
+            }
+            dam = fmaxf(dam - w.secDamageDeduction * h.f, minDam);
+        }
+    }
+    if (dbg)
+    {
+        static uint32_t s_geoFatN = 0;
+        if (s_geoFatN < 400)
+        {
+            ++s_geoFatN;
+            const char* who = (shooterAi == SIZE_MAX) ? "player" : "ai";
+            checkpointf("GEOFAT %s %d team %d%s: ray %.1f m, %u hit(s), R %.2f", who, (int)shooterAi, shooterTeam,
+                        oldRule ? " [old port law]" : "", rayEnd, (unsigned)hits.size(), retailR);
+            if (s_geoFatN < 120)
+                for (const FatHit& h : hits)
+                    checkpointf("GEOFAT   hit %s %d at t %.2f d %.2f f %.2f", h.player ? "player" : "ai", h.player ? -1 : (int)h.ui, h.t, h.d, h.f);
+        }
+    }
     const uint32_t id = SpawnRealOrdnance(origin, dir, weaponIdx, false, shooterAi, 0.0f);
     for (ActiveOrdnance& o : g_activeOrdnance)
         if (o.id == id)
@@ -890,7 +975,6 @@ static void AddLightningBolt(const Vector3& a, const Vector3& b, float life)
         prev = p;
     }
 }
-
 static bool ForceOldToken() { return SaberTokenRead("forceold") != 0; }
 
 static bool PushNoChokeOld()
@@ -903,7 +987,6 @@ struct ForceChokeChannel
 {
     bool  active = false;
     bool  latched = false;
-
     int   weapon = -1;
     int   target = -1;
     float retarget = 0.0f;
@@ -915,7 +998,6 @@ struct ForceChokeChannel
     bool  castLogged = false;
 };
 static ForceChokeChannel g_playerChoke;
-
 struct HeldEmitterChannel { bool active = false; int weapon = -1; float delay = 0.0f, shotT = 0.0f, elapsed = 0.0f, energyAtStart = 0.0f; int shots = 0, hits = 0; };
 static HeldEmitterChannel g_playerHeldEmit;
 static bool g_playerEnergyOverheat = false;
@@ -944,7 +1026,6 @@ static int ForceChokeAcquire(const Vector3& origin, const Vector3& dir, const We
         if (d > w.aeRange + rad || d < 0.01f || d > bestD) { if (dbg) checkpointf("CHOKEDBG AI %u skip dist %.2f (range %.1f, best %.2f)", (unsigned)ui, d, w.aeRange, bestD); continue; }
         const float fwd = dx * dir.m_X + dy * dir.m_Y + dz * dir.m_Z;
         if (fwd <= 0.0f || fwd / d < halfCos) { if (dbg) checkpointf("CHOKEDBG AI %u skip angle fwd %.2f d %.2f cos %.3f < %.3f", (unsigned)ui, fwd, d, fwd / d, halfCos); continue; }
-
         if (w.aeHeight > 0.0f)
         {
             const float hgt = sqrtf(fmaxf(0.0f, d * d - fwd * fwd));
@@ -1000,12 +1081,10 @@ static int ForceChokeFrame(ForceChokeChannel& ch, const Vector3& origin, const V
     const PlacedInstance& up = placedRef[au.placedIndex];
     if (au.life != AI_LIFE_ALIVE || au.placedIndex >= placedRef.size())
     {
-
         checkpointf("HEROFORCE choke: target AI %d went down - re-acquiring", ch.target);
         ch.target = -1; ch.retarget = 0.0f;
         return 0;
     }
-
     au.chokeTimer = fmaxf(au.chokeTimer, 0.5f); au.chokeAnim = true;
     const float dmg = w.aeDamage * dt * fminf(1.0f, fmaxf(0.0f, w.aeFalloff));
     if (firstHitTeam) *firstHitTeam = up.team;
@@ -1044,7 +1123,6 @@ static int FireChoke(const Vector3& origin, const Vector3& dir, const WeaponStat
     checkpointf("HEROES choke: AI %d at %.1f m, %.0f damage (energy cost %.0f)", best, d, w.aeDamage, w.energyCost);
     return 1;
 }
-
 static void ForceApplyRadiusPush(AIUnitState& au, PlacedInstance& pi, const Vector3& vPos,
                                  float inner, float outer, float push, const WeaponStats& w, const char* why)
 {
@@ -1053,14 +1131,12 @@ static void ForceApplyRadiusPush(AIUnitState& au, PlacedInstance& pi, const Vect
     Vector3 d(c.m_X - vPos.m_X, c.m_Y - vPos.m_Y, c.m_Z - vPos.m_Z);
     const float dist = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
     if (dist < 0.0001f) return;
-
     const float eff = RealExplosionFalloff(dist - PLAYER_COLLISION_RADIUS * 0.5f, inner, outer);
     if (eff <= 0.0f) return;
     Vector3 vpush(d.m_X / dist, d.m_Y / dist + 0.6f, d.m_Z / dist);
     const float arg = eff * push;
     au.pushVelX = vpush.m_X * arg; au.pushVelY = vpush.m_Y * arg; au.pushVelZ = vpush.m_Z * arg;
     const float sq = au.pushVelX * au.pushVelX + au.pushVelY * au.pushVelY + au.pushVelZ * au.pushVelZ;
-
     const bool fly = au.pushVelY > 3.0f, tumble = sq > 64.0f;
     if (fly || tumble) AIBeginThrown(au, pi, Vector3(au.pushVelX, au.pushVelY, au.pushVelZ));
     else if (fabsf(arg) > 2.0f) { au.chokeTimer = fmaxf(au.chokeTimer, 0.5f); if (!PushNoChokeOld()) au.chokeAnim = false; }
@@ -1081,7 +1157,6 @@ static bool ChokeAnimOldToken()
     if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "chokeanimold")) s = 1; } }
     return s == 1;
 }
-
 static bool ChokeLatchOldToken()
 {
     static int s = -1;
@@ -1128,7 +1203,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
         if (!FireRayHitTest(a, d, l - 0.3f, uniqueModels, placedRef, hd, hp,
                             shooterAi != SIZE_MAX && shooterAi < g_aiUnits.size() ? g_aiUnits[shooterAi].placedIndex : SIZE_MAX, true, &losIdx))
             return true;
-
         return targetPlaced != SIZE_MAX && losIdx == targetPlaced;
     };
     std::vector<Cand*> inCone;
@@ -1161,7 +1235,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
                 g_damageSource = nullptr;
             }
         }
-
         if (w.emPush != 0.0f && c.ai != SIZE_MAX && c.ai < g_aiUnits.size())
         {
             AIUnitState& au = g_aiUnits[c.ai];
@@ -1182,7 +1255,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
                 ForceApplyRadiusPush(au, upi, origin, w.emConeLen * 0.5f, w.emConeLen * 2.0f, w.emPush, w, "force push");
             else
             {
-
                 Vector3 away(c.body.m_X - origin.m_X, c.body.m_Y - origin.m_Y, c.body.m_Z - origin.m_Z);
                 const float al = sqrtf(away.m_X * away.m_X + away.m_Y * away.m_Y + away.m_Z * away.m_Z);
                 if (al > 0.0001f) { away.m_X /= al; away.m_Y /= al; away.m_Z /= al; }
@@ -1207,7 +1279,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
             if (hits >= w.emMaxTargets) break;
             if (!clearLine(origin, c->body, targetPlacedOf(c))) { ++denied; continue; }
             hurt(*c, w.emDamage);
-
             if (lightning && !LightningOldToken())
             {
                 const float bx = c->body.m_X - origin.m_X, by = c->body.m_Y - origin.m_Y, bz = c->body.m_Z - origin.m_Z;
@@ -1216,7 +1287,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
                 AddLightningBolt(origin, Vector3(origin.m_X + bx * k, origin.m_Y + by * k, origin.m_Z + bz * k), 0.3f);
             }
         }
-
         if (shooterAi == SIZE_MAX && hits == 0 && (w.emPush != 0.0f || !w.emLightning.empty()))
         {
             float nD = 0.0f, nDot = 0.0f; size_t nAi = SIZE_MAX;
@@ -1238,7 +1308,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
     }
     else
     {
-
         std::sort(inCone.begin(), inCone.end(), [](const Cand* a, const Cand* b) { return a->off < b->off; });
         Cand* cur = nullptr;
         for (Cand* c : inCone) if (clearLine(origin, c->body, targetPlacedOf(c))) { cur = c; break; }
@@ -1263,7 +1332,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
     }
     if (lightning && !LightningOldToken())
     {
-
         const int extra = w.emNoTargetBolts - hits;
         for (int k = 0; k < extra; ++k)
         {
@@ -1279,7 +1347,6 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
     }
     else if (lightning && hits == 0)
     {
-
         const Vector3 up(0.0f, 1.0f, 0.0f);
         Vector3 side(dir.m_Z, 0.0f, -dir.m_X);
         const float sl = sqrtf(side.m_X * side.m_X + side.m_Z * side.m_Z);
@@ -1302,9 +1369,7 @@ static int FireEmitterShot(const Vector3& origin, const Vector3& dir, const Weap
 }
 
 struct PlayerBubbleInput { bool inWorld, rolling, sprinting, jetting, airborne, rising; float maxSpeed; float width; bool flyer = false; bool flyerTrick = false; };
-
 static float g_aiTrigClock = 0.0f;
-
 static bool IsCannonClassLabel(const std::string& l)
 {
     return l == "cannon" || l == "weapon" || l == "launcher" || l == "towcableweapon" || l == "grapplinghookweapon";
@@ -1357,11 +1422,9 @@ static void UpdateAimBubbles(const std::vector<PlacedInstance>& placedRef, float
         if (pin.sprinting && !b.wasSprinting) BubbleEvent(b, BUBBLE_EV_SPRINT, f);
         if (pin.jetting && !b.wasJetting) BubbleEvent(b, BUBBLE_EV_JET, f);
         if (pin.airborne && !b.wasAirborne && pin.rising) BubbleEvent(b, BUBBLE_EV_JUMP, f);
-
         if (pin.flyerTrick && !b.wasTrick && !g_dodgeBubOld) BubbleEvent(b, BUBBLE_EV_FLYERTRICK, f);
         b.wasTrick = pin.flyerTrick;
         b.wasRolling = pin.rolling; b.wasSprinting = pin.sprinting; b.wasJetting = pin.jetting; b.wasAirborne = pin.airborne;
-
         BubbleUpdate(b, playerPos, pin.maxSpeed, dt, f, pin.width > 0.0f ? pin.width : width, pin.flyer);
     }
     else g_playerBubble.havePrev = false;
@@ -1379,14 +1442,12 @@ static void UpdateAimBubbles(const std::vector<PlacedInstance>& placedRef, float
         if (au.airborne && !b.wasJetting) BubbleEvent(b, BUBBLE_EV_JET, f);
         if (au.jumpLeg && !b.wasAirborne) BubbleEvent(b, BUBBLE_EV_JUMP, f);
         b.wasJetting = au.airborne; b.wasAirborne = au.jumpLeg;
-
         if (!g_flyBubbleOld && au.vehicle >= 0 && (size_t)au.vehicle < g_vehicles.size())
         {
             const VehicleState& av = g_vehicles[(size_t)au.vehicle];
             auto ad = g_vehicleClassDefs.find(av.cls);
             if (ad != g_vehicleClassDefs.end() && ad->second.IsFlyer() && av.placedIndex < placedRef.size())
             {
-
                 float aiR = ad->second.hullRadius;
                 const size_t fmi = placedRef[av.placedIndex].modelIndex;
                 if (!g_flyBubbleOld2 && g_uniqueModelsForAnim != nullptr && fmi < g_uniqueModelsForAnim->size())
@@ -1402,7 +1463,6 @@ static void UpdateAimBubbles(const std::vector<PlacedInstance>& placedRef, float
                 continue;
             }
         }
-
         float w = width;
         if (!BubWidthOldToken() && g_uniqueModelsForAnim != nullptr && pi.modelIndex < g_uniqueModelsForAnim->size())
         {
@@ -1419,12 +1479,10 @@ static void UpdateAimBubbles(const std::vector<PlacedInstance>& placedRef, float
 }
 
 static float g_aiPlayerFwdX = 0.0f, g_aiPlayerFwdZ = -1.0f;
-
 static int AiLodTier(const Vector3& unitPos, const Vector3& playerPos, bool playerInWorld, float unitFwdX = 0.0f, float unitFwdZ = 0.0f)
 {
     if (AiRulesMode() == AI_RULES_PS2)
     {
-
         if (!playerInWorld) return 0;
         const float dx = playerPos.m_X - unitPos.m_X, dy = playerPos.m_Y - unitPos.m_Y, dz = playerPos.m_Z - unitPos.m_Z;
         const float d2 = dx * dx + dy * dy + dz * dz;
@@ -1457,29 +1515,42 @@ static int AiLodTier(const Vector3& unitPos, const Vector3& playerPos, bool play
     if (!inView) --tier;
     return tier < 0 ? 0 : tier;
 }
+static bool TeamLodOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "teamlodold")) s = 1; } }
+    return s == 1;
+}
+static bool TeamLodReportToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "lodreport")) s = 1; } }
+    return s == 1;
+}
+static bool AiLodPlayerInWorld()
+{
+    if (TeamLodOldToken()) return true;
+    if (g_changeClassInPlace) return true;
+    return g_playerAliveForAI;
+}
 void AiHearNoise(const Vector3& pos, int team, float r, size_t emitterAi, const std::vector<PlacedInstance>& placedRef);
 uint32_t g_whyHist[2][32] = {}; uint32_t g_whyTgt[8] = {}; uint32_t g_hintAtFrames = 0, g_hintPicks = 0, g_hintGiveUps = 0;
-
 static uint32_t g_rollLatchEpisodes = 0, g_rollLatchLines = 0; static float g_rollLatchMax = 0.0f, g_rollLatchSummaryT = 0.0f;
 static uint32_t g_rollStillEpisodes = 0, g_rollStillLines = 0, g_rollEpisodeLines = 0;
 static uint32_t g_rollNoStickLines = 0;
 static const float kAiTierInterval[5] = { 4.0f, 3.0f, 2.0f, 1.0f, 0.25f };
-
 static bool g_cloakOldDbg = false;
-
 static float AiSightRange(float targetRadius, bool targetIsHuman, float targetInvisibility = 0.0f)
 {
     if (g_cloakOldDbg) targetInvisibility = 0.0f;
     const float invis = 1.0f - ((targetInvisibility > 0.0f) ? (targetInvisibility > 1.0f ? 1.0f : targetInvisibility) : 0.0f);
     return (targetRadius * 20.0f + 30.0f) * g_aiViewMultiplierLua * (targetIsHuman ? 2.0f : 1.0f) * invis;
 }
-
 static float AiTargetCost(float dist, int relPriority, bool targetIsHuman, bool shooterInVehicle)
 {
     const float c = fminf(dist, 1500.0f) * (float)(21 - relPriority);
     return (targetIsHuman && !shooterInVehicle) ? c : c * 2.0f;
 }
-
 static void AiForceTargetPlayer(size_t ui, const Vector3& playerPos, const std::vector<PlacedInstance>& placedRef)
 {
     if (ui >= g_aiUnits.size()) return;
@@ -1490,7 +1561,6 @@ static void AiForceTargetPlayer(size_t ui, const Vector3& playerPos, const std::
 }
 void AiOnDamagedByPlayer(size_t victim, const std::vector<PlacedInstance>& placedRef)
 {
-
     if (victim >= g_aiUnits.size() || (!g_playerBlastPosValid && g_playerVehicle < 0)) return;
     const Vector3 pp = g_playerBlastPos;
     AiForceTargetPlayer(victim, pp, placedRef);
@@ -1507,3 +1577,4 @@ void AiOnDamagedByPlayer(size_t victim, const std::vector<PlacedInstance>& place
         if (ex * ex + ey * ey + ez * ez <= 400.0f) AiForceTargetPlayer(k, pp, placedRef);
     }
 }
+

@@ -1,4 +1,3 @@
-
 #include "vo_gen_types.h"
 struct VoGenSeg { const char* name; float weight; };
 struct VoGenPain { const char* name; float probability; int first, count; };

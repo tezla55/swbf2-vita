@@ -1,4 +1,3 @@
-
 #pragma once
 
 extern Vector3 g_playerVehiclePush;

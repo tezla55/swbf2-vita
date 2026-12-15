@@ -13,7 +13,6 @@ struct RemoteDroidState
 };
 static RemoteDroidState g_remoteDroid;
 static std::map<std::string, int> g_remoteBlaster, g_remoteDestruct;
-
 static std::map<std::string, std::string> g_autoturretClass;
 static size_t g_autoturretModel = SIZE_MAX;
 
@@ -24,7 +23,6 @@ static std::map<std::string, bool> g_awardUnlocked;
 static const int kAwardUnlockPoints = 10;
 static std::string g_awardToast;
 static float g_awardToastT = 1e9f;
-
 static bool  g_medalRightDbg = false;
 static const float kFeedX = 0.0799f;
 static const float kFeedY = 0.1914f;
@@ -83,10 +81,8 @@ static std::string LowerStr(const char* p) { std::string r(p ? p : ""); for (cha
 static void LoadConsoleOverlay()
 {
     g_consoleClasses.clear(); g_consoleMissionUnits.clear(); g_consoleWorld.clear(); g_consoleSky.clear(); g_consoleOverlay = false;
-
     if (getenv("SWBF2_PC_DATA") != nullptr) return;
     if (AiRulesMode() != AI_RULES_PS2) return;
-
     FILE* f = fopen("ux0:data/swbf2/ps2_classes.txt", "r");
     const char* src = f ? "ux0:data/swbf2/ps2_classes.txt" : "built in";
     char line[1024]; ConsoleClass* cur = nullptr; size_t nv = 0, li = 0;
@@ -99,7 +95,6 @@ static void LoadConsoleOverlay()
         if (line[0] == 'C') { cur = &g_consoleClasses[LowerStr(a)]; cur->base = LowerStr(b ? b : ""); }
         else if (cur && line[0] == 'P' && b)
         {
-
             const std::string k = LowerStr(a);
             if (cur->charged) continue;
             if (k == "nextcharge") cur->charged = true;
@@ -124,7 +119,6 @@ static void LoadConsoleOverlay()
     g_consoleOverlay = !g_consoleClasses.empty();
     logf("CONSOLE DATA: %u PS2 classes, %u numeric values, %u missions (%s; AI Rules = PS2)\n", (unsigned)g_consoleClasses.size(), (unsigned)nv, (unsigned)g_consoleMissionUnits.size(), src);
 }
-
 static int ConsoleLookup(const char* className, const char* propName, const std::vector<std::string>** out)
 {
     if (!g_consoleOverlay) return 0;
@@ -264,10 +258,8 @@ static bool GetPropertyValueInherited(Level* lvl, const char* className, const c
     int guard = 0;
     while (cur != nullptr && guard++ < 16)
     {
-
         List<LibSWBF2::FNVHash> hs; List<String> vs;
         cur->GetOverriddenProperties(hs, vs);
-
         const LibSWBF2::FNVHash nextCharge = LibSWBF2::FNV::Hash(String("NEXTCHARGE"));
         uint32_t cutoff = hs.Size();
         for (uint32_t i = 0; i < hs.Size(); ++i) if (hs[i] == nextCharge) { cutoff = i; break; }
@@ -360,7 +352,6 @@ static void ReadClassVoice(Level* lvl, const std::string& unitClass, UnitLoadout
         unitClass.c_str(), lo.hurtSound.c_str(), lo.deathSound.c_str(), lo.voUnitType, (unsigned)lo.voRows.size(),
         lo.heroSpawnCue.empty() ? "" : ", hero spawn \"", lo.heroSpawnCue.c_str(), lo.heroSpawnCue.empty() ? "" : "\"");
 }
-
 static std::map<std::string, TroopVoiceData> g_painVoice;
 static const TroopVoiceData* PainVoiceByName(const std::string& n)
 {
@@ -382,7 +373,6 @@ const TroopVoiceData& ClassPainVoice(const std::string& cls, int team, bool deat
     {
         const std::string& n = death ? it->second.deathSound : it->second.hurtSound;
         if (!n.empty()) if (const TroopVoiceData* d = PainVoiceByName(n)) return *d;
-
         if (!it->second.heroSpawnCue.empty())
         {
             static const TroopVoiceData kSilent{ {}, 0.0f };
@@ -402,8 +392,10 @@ static void CollectClassPainSamples(std::vector<const char*>& out)
                 for (const char* c : d->clips) out.push_back(c);
         }
 }
-
 static bool g_dropItemOld = false;
+static bool g_pickCorpseOld = false;
+static bool g_itemTimerOld = false;
+static bool g_itemTimerLog = false;
 static std::map<std::string, int> g_dropItemWeapon;
 static int EnsureDropItemWeapon(Level* lvl, const std::string& item)
 {
@@ -493,12 +485,9 @@ static void ReadClassJetpack(Level* lvl, const std::string& unitClass, UnitLoado
     GetFloatPropertyInherited(lvl, unitClass.c_str(), "JumpHeight", lo.classJumpHeight);
     GetFloatPropertyInherited(lvl, unitClass.c_str(), "FleeLikeAHero", lo.fleeLikeAHero);
     GetFloatPropertyInherited(lvl, unitClass.c_str(), "MaxSpeed", lo.maxSpeed);
-
     GetFloatPropertyInherited(lvl, unitClass.c_str(), "BlurEffect", lo.blurEffect);
-
     ReadControlSpeedRowsInherited(lvl, unitClass.c_str(), lo.classControlSpeed);
     GetFloatPropertyInherited(lvl, unitClass.c_str(), "CollisionRootScale", lo.collisionRootScale);
-
     {
         std::string cscale;
         if (GetPropertyValueInherited(lvl, unitClass.c_str(), "CollisionScale", cscale) && !cscale.empty())
@@ -507,7 +496,6 @@ static void ReadClassJetpack(Level* lvl, const std::string& unitClass, UnitLoado
             if (sscanf(cscale.c_str(), "%f %f %f", &s0, &s1, &s2) >= 1) lo.collisionScale = s0;
         }
     }
-
     const bool hasType = GetPropertyValueInherited(lvl, unitClass.c_str(), "JetType", jt) && !jt.empty();
     float jj = 0.0f;
     const bool hasJump = GetFloatPropertyInherited(lvl, unitClass.c_str(), "JetJump", jj) && jj > 0.0f;
@@ -524,7 +512,6 @@ static void ReadClassJetpack(Level* lvl, const std::string& unitClass, UnitLoado
     const bool fuelOrFxJet = lo.jetFuelInitial > 0.0f || lo.jetFuelMin > 0.0f || lo.jetFuelCost > 0.0f || !jetFx.empty();
     if (!hasType && (!hasJump || !fuelOrFxJet))
     {
-
         lo.hasForceJump = hasJump;
         lo.forceJumpPush = jj;
         GetFloatPropertyInherited(lvl, unitClass.c_str(), "JetEnergyDrain", lo.forceJumpEnergy);
@@ -537,9 +524,7 @@ static void ReadClassJetpack(Level* lvl, const std::string& unitClass, UnitLoado
     }
     if (!hasType) jt = "(jump jet)";
     lo.hasJet = true;
-
     lo.jetHover = hasType && jt == "hover";
-
     GetPropertyValueInherited(lvl, unitClass.c_str(), "TurnOnSound", lo.jetSndOn);
     GetPropertyValueInherited(lvl, unitClass.c_str(), "TurnOffSound", lo.jetSndOff);
     GetPropertyValueInherited(lvl, unitClass.c_str(), "EngineSound", lo.jetSndEngine);
@@ -571,7 +556,6 @@ static float MeleeComboTime(const Field& f, uint8_t first, bool& fromAnim)
     }
     return v;
 }
-
 static bool MeleeIdleOldToken()
 {
     static int s_read = -1;
@@ -595,7 +579,7 @@ static bool ParseMeleeCombo(Level* lvl, const std::string& comboName, MeleeCombo
     const uint32_t hState = H("State"), hAnim = H("Animation"), hRestart = H("RestartAnimation"), hDur = H("Duration"),
                   hAttack = H("Attack"), hTrans = H("Transition"), hIf = H("If"), hButton = H("Button"), hBreak = H("Break"),
                   hTStart = H("TimeStart"), hTEnd = H("TimeEnd"), hSound = H("Sound"), hDTime = H("DamageTime"),
-                  hDLen = H("DamageLength"), hDWid = H("DamageWidth"), hDmg = H("Damage"), hPush = H("Push");
+                  hDLen = H("DamageLength"), hDDist = H("DamageDistance"), hDWid = H("DamageWidth"), hDmg = H("Damage"), hPush = H("Push");
     struct PendingTrans { size_t state; std::string target; bool fire; };
     std::vector<PendingTrans> trans;
     std::string idleFireTarget;
@@ -607,7 +591,6 @@ static bool ParseMeleeCombo(Level* lvl, const std::string& comboName, MeleeCombo
         const List<const Field*> body = sf.m_Scope.GetFields();
         if (strcasecmp(name.c_str(), "IDLE") == 0)
         {
-
             const uint32_t hOr = H("Or"), hPosture = H("Posture"), hThrust = H("Thrust"), hThrustAngle = H("ThrustAngle");
             std::string first;
             std::string fire;
@@ -674,8 +657,18 @@ static bool ParseMeleeCombo(Level* lvl, const std::string& comboName, MeleeCombo
                         }
                         a.fromAnim = fa;
                     }
-                    else if (gh == hDLen && g.GetNumValues() > 0) a.length = g.GetFloat(0);
-                    else if (gh == hDWid && g.GetNumValues() > 0) a.width = g.GetFloat(0);
+                    else if ((gh == hDLen || gh == hDDist) && g.GetNumValues() > 0)
+                    {
+                        a.length = g.GetFloat(0);
+                        a.lengthFromEdge = (g.GetNumValues() >= 2 && strcasecmp(g.GetString(1).Buffer(), "FromEdge") == 0) || a.length < 0.0f;
+                        if (a.length < 0.0f) a.length = -a.length;
+                    }
+                    else if (gh == hDWid && g.GetNumValues() > 0)
+                    {
+                        a.width = g.GetFloat(0);
+                        a.widthFromEdge = (g.GetNumValues() >= 2 && strcasecmp(g.GetString(1).Buffer(), "FromEdge") == 0) || a.width < 0.0f;
+                        if (a.width < 0.0f) a.width = -a.width;
+                    }
                     else if (gh == hDmg && g.GetNumValues() > 0) a.damage = g.GetFloat(0);
                     else if (gh == hPush && g.GetNumValues() > 0) a.push = g.GetFloat(0);
                     else if (gh == LibSWBF2::FNV::Hash(String("Edge")) && g.GetNumValues() > 0) a.edge = (int)g.GetFloat(0);
@@ -806,13 +799,11 @@ static void ParseMeleeEdges(Level* lvl, const std::string& weaponName, WeaponSta
             }
             else if (h == hOffGeo)
             {
-
                 ctx = Ctx(); ctx.model = true; ctx.modelName = v; ctx.attachBone = "bone_l_hand"; ctx.firePoint = "hp_fire";
                 if (ws.offhandGeometry.empty()) ws.offhandGeometry = v;
             }
             else if (h == hOffFire)
             {
-
                 char edge[64] = {}, att[64] = {};
                 const int n = sscanf(v.c_str(), "%63s %63s", edge, att);
                 if (n >= 1)
@@ -856,7 +847,6 @@ static void ParseMeleeEdges(Level* lvl, const std::string& weaponName, WeaponSta
             }
         }
     }
-
     ws.saberLength = ws.saberWidth = 0.0f; ws.saberTexture.clear();
     for (const MeleeEdge& e : ws.saberEdges)
     {
@@ -886,7 +876,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
     ws.name = weaponName;
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "ShotDelay",   ws.shotDelay);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "MaxRange",    ws.maxRange);
-
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "MinRange",     ws.minRange);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "OptimalRange", ws.optimalRange);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "ShotElevate",  ws.shotElevate);
@@ -904,7 +893,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "SpreadLimit", ws.spreadLimit);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "SpreadThreshold", ws.spreadThreshold);
     {
-
         float cntF = 0.0f;
         if (GetFloatPropertyInherited(lvl, weaponName.c_str(), "ShotPatternCount", cntF) && cntF >= 1.0f)
         {
@@ -926,7 +914,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         logf("M498 weapon bubble \"%s\": AIBubbleSizeMultiplier=%.2f AIBubbleCircle=%d\n", weaponName.c_str(), ws.aiBubbleSizeMult, (int)ws.aiBubbleCircle);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "PitchSpread", ws.pitchSpread);
     {
-
         float salvo = 1.0f;
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "ShotsPerSalvo", salvo);
         ws.shotsPerSalvo = (salvo >= 1.0f) ? (int)salvo : 1;
@@ -938,33 +925,27 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             ws.animBank = bank;
             ws.animBankDeclared = true;
         }
-
     }
     {
         std::string wgeo;
         if (GetPropertyValueInherited(lvl, weaponName.c_str(), "GeometryName", wgeo)) g_weaponGeometry[weaponName] = wgeo;
         else
         {
-
             std::string tag;
             if (GetPropertyValueInherited(lvl, weaponName.c_str(), "HUDTag", tag) && !tag.empty())
             {
-
                 if (weaponName == "rep_weap_inf_buff_defense")
                     tag = "hud_rep_weap_defense_buff_icon";
-
                 for (char& ch : tag) ch = (char)tolower((unsigned char)ch);
                 g_weaponGeometry[weaponName] = tag;
                 ws.modelIsIconOnly = true;
             }
             else
             {
-
                 for (const HudNameMesh* e = kHudNameMesh; e->weapon != nullptr; ++e)
                     if (weaponName == e->weapon) { g_weaponHudMesh[weaponName] = e->mesh; break; }
             }
         }
-
         if (ClassLabelOf(lvl, weaponName.c_str()) == "melee")
         {
             std::string tag;
@@ -977,7 +958,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
     }
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "ReloadTime",  ws.reloadTime);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "RoundsPerClip", ws.roundsPerClip);
-
     {
         std::string wlabel;
         const EntityClass* wec = GetEntityClassAnyLevel(lvl, weaponName.c_str(), lvl);
@@ -1013,7 +993,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "SalvoDelay", ws.salvoDelay);
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "InitialSalvoDelay", ws.initialSalvoDelay);
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "EnergyDrain", ws.energyCost);
-
     if (ClassLabelOf(lvl, weaponName.c_str()) == "areaeffectweapon")
     {
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "AreaRange", ws.aeRange);
@@ -1022,7 +1001,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "EffectDamage", ws.aeDamage);
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "EffectStrength", ws.aeStrength);
         GetPropertyValueInherited(lvl, weaponName.c_str(), "EffectType", ws.aeType);
-
         { std::string ft;
           if (GetPropertyValueInherited(lvl, weaponName.c_str(), "FireType", ft)) ws.aeHold = (strcasecmp(ft.c_str(), "Hold") == 0); }
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "EnergyDrainRate", ws.aeEnergyRate);
@@ -1036,9 +1014,7 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                  weaponName.c_str(), ws.aeRange, ws.aeRadius, ws.aeHeight, ws.aeDamage, ws.aeStrength,
                  (int)ws.aeHold, ws.aeEnergyRate, ws.aeFalloff, ws.aeMaxTargets, ws.aeAnim.c_str());
     }
-
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "LockOnRange", ws.lockOnRange);
-
     if (ClassLabelOf(lvl, weaponName.c_str()) == "melee")
     {
         ws.isMelee = true;
@@ -1060,7 +1036,8 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             }
         }
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "PersonScale", ws.meleePersonScale);
-
+        GetFloatPropertyInherited(lvl, weaponName.c_str(), "VehicleScale", ws.meleeVehicleScale);
+        GetFloatPropertyInherited(lvl, weaponName.c_str(), "BuildingScale", ws.meleeBuildingScale);
         {
             std::string mex;
             if (GetPropertyValueInherited(lvl, weaponName.c_str(), "Explosion", mex) && !mex.empty())
@@ -1071,7 +1048,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                      ws.meleeExplosion.dmgRadiusOuter);
             }
         }
-
         ParseMeleeEdges(lvl, weaponName, ws);
     }
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "LockTime", ws.lockTime);
@@ -1079,7 +1055,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "LockOffAngle", ws.lockOffAngle);
     GetFloatPropertyInherited(lvl, weaponName.c_str(), "AutoAimSize", ws.autoAimSize);
     {
-
         std::string wcur = weaponName;
         Level* al = lvl;
         for (int hop = 0; hop < 8; ++hop)
@@ -1106,7 +1081,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             GetFloatPropertyInherited(lvl, weaponName.c_str(), "FlickerTimeMin", ws.invFlickMin);
             GetFloatPropertyInherited(lvl, weaponName.c_str(), "FlickerTimeMax", ws.invFlickMax);
             {
-
                 std::string trig;
                 if (GetPropertyValueInherited(lvl, weaponName.c_str(), "InvisibilityTrigger", trig))
                 {
@@ -1123,11 +1097,33 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         }
         if (ws.isRepairType)
         {
-            GetFloatPropertyInherited(lvl, weaponName.c_str(), "BuildingHealth",  ws.repairBuildingHealth);
-            GetFloatPropertyInherited(lvl, weaponName.c_str(), "BuildingRebuild", ws.repairBuildingRebuild);
-            GetFloatPropertyInherited(lvl, weaponName.c_str(), "VehicleHealth",   ws.repairVehicleHealth);
-            logf("  M469 repair weapon \"%s\": BuildingHealth %.0f BuildingRebuild %.0f VehicleHealth %.0f LockOnRange %.1f LockOnAngle %.0f\n",
-                 weaponName.c_str(), ws.repairBuildingHealth, ws.repairBuildingRebuild, ws.repairVehicleHealth, ws.lockOnRange, ws.lockOnAngle);
+            ws.targetSides = 6;
+            ws.lockTypesMask = 0;
+            static const struct { const char* key; int idx; int bit; } kHealth[] = {
+                { "PersonHealth", 0, 0x01 }, { "AnimalHealth", 1, 0x02 }, { "DroidHealth", 2, 0x04 },
+                { "VehicleHealth", 3, 0x08 }, { "BuildingHealth", 4, 0x10 }, { "BuildingRebuild", 5, 0x20 },
+                { "BuildingBuild", 6, 0x40 }, { "MineHealth", 7, 0x80 } };
+            static const struct { const char* key; int idx; int bit; } kAmmo[] = {
+                { "PersonAmmo", 0, 0x01 }, { "AnimalAmmo", 1, 0x02 }, { "DroidAmmo", 2, 0x04 },
+                { "VehicleAmmo", 3, 0x08 }, { "BuildingAmmo", 4, 0x10 }, { "BuildingRebuildAmmo", 5, 0x20 },
+                { "MineAmmo", 7, 0x80 } };
+            float hv = 0.0f;
+            for (const auto& kh : kHealth)
+                if (GetFloatPropertyInherited(lvl, weaponName.c_str(), kh.key, hv))
+                { ws.repairAddHealth[kh.idx] = hv; if (hv != 0.0f) ws.lockTypesMask |= kh.bit; }
+            for (const auto& ka : kAmmo)
+                if (GetFloatPropertyInherited(lvl, weaponName.c_str(), ka.key, hv))
+                { ws.repairAddAmmo[ka.idx] = hv; if (hv != 0.0f) ws.lockTypesMask |= ka.bit; }
+            if (GetFloatPropertyInherited(lvl, weaponName.c_str(), "SoldierHealth", hv))
+            { ws.repairAddHealth[0] = ws.repairAddHealth[2] = hv; if (hv != 0.0f) ws.lockTypesMask |= 0x05; }
+            if (GetFloatPropertyInherited(lvl, weaponName.c_str(), "SoldierAmmo", hv))
+            { ws.repairAddAmmo[0] = ws.repairAddAmmo[2] = hv; if (hv != 0.0f) ws.lockTypesMask |= 0x05; }
+            ws.repairBuildingHealth  = ws.repairAddHealth[4];
+            ws.repairBuildingRebuild = ws.repairAddHealth[5];
+            ws.repairVehicleHealth   = ws.repairAddHealth[3];
+            logf("  M469 repair weapon \"%s\": BuildingHealth %.0f BuildingBuild %.0f BuildingRebuild %.0f VehicleHealth %.0f MineHealth %.0f LockOnRange %.1f LockOnAngle %.0f | TargetSides 0x%x TargetTypes 0x%x\n",
+                 weaponName.c_str(), ws.repairAddHealth[4], ws.repairAddHealth[6], ws.repairAddHealth[5], ws.repairAddHealth[3],
+                 ws.repairAddHealth[7], ws.lockOnRange, ws.lockOnAngle, (unsigned)ws.targetSides, (unsigned)ws.lockTypesMask);
         }
     }
     {
@@ -1143,9 +1139,14 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             if (GetFloatPropertyInherited(lvl, weaponName.c_str(), "TargetAll", all)) ws.lockTypesMask = (all != 0.0f) ? -1 : 0;
             static const struct { const char* key; int bit; } kBits[] = {
                 { "TargetPerson", 0x01 }, { "TargetAnimal", 0x02 }, { "TargetDroid", 0x04 },
-                { "TargetVehicle", 0x08 }, { "TargetBuilding", 0x10 }, { "TargetMine", 0x80 } };
+                { "TargetVehicle", 0x08 }, { "TargetBuilding", 0x10 }, { "TargetMine", 0x80 },
+                { "TargetBuildingDead", 0x20 }, { "TargetBuildingUnbuilt", 0x40 } };
             for (const auto& kb : kBits)
                 if (GetFloatPropertyInherited(lvl, weaponName.c_str(), kb.key, bv)) { if (bv != 0.0f) ws.lockTypesMask |= kb.bit; else ws.lockTypesMask &= ~kb.bit; }
+            static const struct { const char* key; int bit; } kSides[] = {
+                { "TargetEnemy", 0x01 }, { "TargetNeutral", 0x02 }, { "TargetFriendly", 0x04 } };
+            for (const auto& ks : kSides)
+                if (GetFloatPropertyInherited(lvl, weaponName.c_str(), ks.key, bv)) { if (bv != 0.0f) ws.targetSides |= ks.bit; else ws.targetSides &= ~ks.bit; }
             GetFloatPropertyInherited(lvl, weaponName.c_str(), "TargetLockMaxDistance", ws.targetLockMaxDist);
             GetFloatPropertyInherited(lvl, weaponName.c_str(), "TargetLockMaxDistanceLose", ws.targetLockMaxDistLose);
         }
@@ -1169,7 +1170,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         float ts = 0.0f;
         if (GetFloatPropertyInherited(lvl, weaponName.c_str(), "TriggerSingle", ts))
             ws.triggerSingle = (ts >= 0.5f);
-
     }
 
     std::string ordName;
@@ -1181,7 +1181,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         GetFloatPropertyInherited(lvl, ordName.c_str(), "BuildingScale",     ws.ordBuildingScale);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "ShieldScale",       ws.ordShieldScale);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "BonusAmplification", ws.ordBonusAmplification);
-
         {
             std::string bcol;
             if (GetPropertyValueInherited(lvl, ordName.c_str(), "BonusColor", bcol))
@@ -1196,24 +1195,20 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         GetFloatPropertyInherited(lvl, ordName.c_str(), "DamageTransitionDelay",  ws.damageTransitionDelay);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "DamageTransitionPeriod", ws.damageTransitionPeriod);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "Velocity",          ws.boltVelocity);
-
         GetFloatPropertyInherited(lvl, ordName.c_str(), "LifeSpan",     ws.ordLifeSpan);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "CableLength", ws.ordCableLength);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "InitialCableLength", ws.ordInitialCableLength);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "Gravity",      ws.ordGravity);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "Acceleration", ws.ordAcceleration);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "MinSpeed",     ws.ordMinSpeed);
-
         GetFloatPropertyInherited(lvl, ordName.c_str(), "TurnRate", ws.ordTurnRate);
         if (ws.ordTurnRate > 0.0001f)
         {
             float scaleTime = 0.0f;
-
             ws.ordScaleRate = (GetFloatPropertyInherited(lvl, ordName.c_str(), "ScaleTime", scaleTime) && scaleTime > 0.0001f)
                             ? (1.0f / scaleTime) : 1.0f;
         }
         GetFloatPropertyInherited(lvl, ordName.c_str(), "MaxHealth",    ws.ordMaxHealth);
-
         GetFloatPropertyInherited(lvl, ordName.c_str(), "Rebound",  ws.ordRebound);
         {
             std::string lc;
@@ -1232,7 +1227,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                  ws.ordLightColor[0], ws.ordLightColor[1], ws.ordLightColor[2], ws.ordLightColor[3], ws.ordLightRadius, ws.ordTrailEffect.c_str());
         }
         GetFloatPropertyInherited(lvl, ordName.c_str(), "Friction", ws.ordFriction);
-
         GetFloatPropertyInherited(lvl, ordName.c_str(), "SoldierHealth", ws.pickupHealth);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "SoldierAmmo",   ws.pickupAmmo);
         {
@@ -1240,7 +1234,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             if (GetFloatPropertyInherited(lvl, ordName.c_str(), "TriggerContact", tc)) ws.triggerContact = (tc >= 0.5f);
             GetFloatPropertyInherited(lvl, ordName.c_str(), "TriggerRadius", ws.triggerRadius);
         }
-
         {
             ws.isBuffWeapon = GetFloatPropertyInherited(lvl, ordName.c_str(), "BuffDefenseTimer", ws.buffDebuffDuration);
             if (ws.isBuffWeapon)
@@ -1248,7 +1241,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             ws.isDebuffWeapon = GetFloatPropertyInherited(lvl, ordName.c_str(), "DebuffDamageTimer", ws.buffDebuffDuration);
             if (ws.isDebuffWeapon)
                 GetFloatPropertyInherited(lvl, ordName.c_str(), "DebuffDamageRate", ws.debuffDamageRate);
-
             if (!ws.isBuffWeapon && !ws.isDebuffWeapon
                 && GetFloatPropertyInherited(lvl, ordName.c_str(), "BuffOffenseTimer", ws.buffDebuffDuration) && ws.buffDebuffDuration > 0.0f)
             {
@@ -1274,7 +1266,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                 GetPropertyValueInherited(lvl, ordName.c_str(), "PlayEffectOnOwner", ws.buffOwnerFx);
             }
         }
-
         {
             std::string ogeo;
             if (GetPropertyValueInherited(lvl, ordName.c_str(), "GeometryName", ogeo) && !ogeo.empty())
@@ -1286,19 +1277,15 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             if (GetFloatPropertyInherited(lvl, ordName.c_str(), "StickBuilding", f)) ws.ordStickBuilding = (f >= 0.5f);
             if (GetFloatPropertyInherited(lvl, ordName.c_str(), "StickPerson", f))   ws.ordStickPerson = (f >= 0.5f);
             if (GetFloatPropertyInherited(lvl, ordName.c_str(), "StickVehicle", f))  ws.ordStickVehicle = (f >= 0.5f);
-
             if (GetFloatPropertyInherited(lvl, ordName.c_str(), "StickAll", f) && f >= 0.5f)
                 ws.ordStickTerrain = ws.ordStickBuilding = ws.ordStickPerson = ws.ordStickVehicle = true;
-
             {
-
                 std::string label;
                 {
                     std::string cur = ordName;
                     Level* activeLvl = lvl;
                     for (int hop = 0; hop < 8; ++hop)
                     {
-
                         const EntityClass* ec2 = GetEntityClassAnyLevel(activeLvl, cur.c_str(), activeLvl);
                         if (ec2 == nullptr) { label = cur; break; }
                         const std::string base = ec2->GetBaseName().Buffer();
@@ -1307,7 +1294,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                     }
                 }
                 ws.ordClassLabel = label;
-
                 {
                     std::string wcur = weaponName;
                     Level* activeLvl = lvl;
@@ -1320,17 +1306,12 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                         wcur = wb;
                     }
                 }
-
                 ws.ordIsThrown = (label == "grenade" || label == "sticky" || label == "mine" || label == "powerupitem");
-
                 ws.isDetonatorType = (ws.weaponClassLabel == "detonator");
-
                 ws.isPickupType = (label == "powerupitem");
-
                 ws.alwaysSticksOnContact = (label == "mine" || label == "powerupitem");
             }
         }
-
         float ncl = 0.0f;
         if (GetFloatPropertyInherited(lvl, ordName.c_str(), "NEXTCHARGE", ncl)
             || GetFloatPropertyInherited(lvl, ordName.c_str(), "NextCharge", ncl))
@@ -1339,16 +1320,12 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             ws.nextChargeLevel = ncl;
         }
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "MaxPressedTime", ws.maxPressedTime);
-
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "MinStrength", ws.minStrength);
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "MaxStrength", ws.maxStrength);
         ws.isDispenserToss = ws.ordIsThrown && ws.boltVelocity <= 0.0001f && ws.maxStrength > 0.0001f;
-
         if (ws.weaponClassLabel == "dispenser") ws.isDispenserToss = true;
-
         { float ow = 0.0f;
           if (GetFloatPropertyInherited(lvl, weaponName.c_str(), "OffhandWeapon", ow)) ws.offhandWeapon = (ow >= 0.5f); }
-
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "HeatPerShot",     ws.heatPerShot);
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "HeatRecoverRate", ws.heatRecoverRate);
         GetFloatPropertyInherited(lvl, weaponName.c_str(), "HeatThreshold",   ws.heatThreshold);
@@ -1407,7 +1384,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             logf("  M474 fatray \"%s\": RayRadius %.1f LifeSpan %.2f Velocity %.0f\n", weaponName.c_str(), ws.rayRadius, ws.ordLifeSpan, ws.boltVelocity);
         }
         {
-
             std::string secName; float per = 0.0f, md = 0.0f;
             if ((GetPropertyValueInherited(lvl, weaponName.c_str(), "SecondaryOrdnanceName", secName) || GetPropertyValueInherited(lvl, weaponName.c_str(), "SecondaryOrdnance", secName))
                 && !secName.empty() && GetFloatPropertyInherited(lvl, weaponName.c_str(), "SecondaryOrdnancePeriod", per) && per >= 1.0f
@@ -1421,7 +1397,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                 ws.secTracerPeriod = (int)per;
                 std::string col, tex;
                 if (GetPropertyValueInherited(lvl, secName.c_str(), "LaserGlowColor", col)) { float c[4] = { 255, 255, 255, 255 }; sscanf(col.c_str(), "%f %f %f %f", &c[0], &c[1], &c[2], &c[3]); ws.secR = c[0] / 255.0f; ws.secG = c[1] / 255.0f; ws.secB = c[2] / 255.0f; }
-
                 if (GetPropertyValueInherited(lvl, secName.c_str(), "BonusColor", col))
                 {
                     float c[4] = { 255, 255, 255, 255 }; sscanf(col.c_str(), "%f %f %f %f", &c[0], &c[1], &c[2], &c[3]);
@@ -1449,6 +1424,8 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                 {
                     GetFloatPropertyInherited(lvl, secName.c_str(), "RayRadius", ws.secRayRadius);
                     GetPropertyValueInherited(lvl, secName.c_str(), "TrailEffect", ws.secTrail);
+                    GetFloatPropertyInherited(lvl, secName.c_str(), "DamageDeduction", ws.secDamageDeduction);
+                    GetFloatPropertyInherited(lvl, secName.c_str(), "MinDamage", ws.secMinDamage);
                 }
                 GetFloatPropertyInherited(lvl, secName.c_str(), "PersonScale", ws.secPersonScale);
                 GetFloatPropertyInherited(lvl, secName.c_str(), "DroidScale", ws.secDroidScale);
@@ -1489,7 +1466,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             if (!GetPropertyValueInherited(lvl, ordName.c_str(), "ExplosionImpact", impactName) || impactName.empty())
                 GetPropertyValueInherited(lvl, ordName.c_str(), "Explosion", impactName);
         GetPropertyValueInherited(lvl, ordName.c_str(), "ExplosionExpire", expireName);
-
         GetPropertyValueInherited(lvl, ordName.c_str(), "ExplosionTrigger", triggerName);
 
         LoadRealExplosion(lvl, impactName, ws.explImpact);
@@ -1497,7 +1473,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         LoadRealExplosion(lvl, triggerName, ws.explTrigger);
 
         const RealExplosion& primary = ws.explImpact.valid ? ws.explImpact : ws.explExpire;
-
         float lwHidden = -1.0f, llHidden = -1.0f;
         GetFloatPropertyInherited(lvl, ordName.c_str(), "LaserWidth", lwHidden);
         GetFloatPropertyInherited(lvl, ordName.c_str(), "LaserLength", llHidden);
@@ -1525,7 +1500,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
             ws.explPush         = primary.push;
             ws.explPushRadius   = primary.pushRadiusOuter;
         }
-
         {
             std::string gm;
             if (ws.weaponClassLabel == "remote" && GetPropertyValueInherited(lvl, ordName.c_str(), "GuidedMissile", gm) && atoi(gm.c_str()) != 0)
@@ -1555,7 +1529,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
                 GetPropertyValueInherited(lvl, ordName.c_str(), "ExplosionDestruct", ed);
                 LoadRealExplosion(lvl, ec, ws.gmExpCritical);
                 LoadRealExplosion(lvl, ed, ws.gmExpDestruct);
-
                 std::string cv;
                 if (GetPropertyValueInherited(lvl, ordName.c_str(), "TrackCenter", cv))
                     sscanf(cv.c_str(), "%f %f %f", &ws.gmTrackCenter.m_X, &ws.gmTrackCenter.m_Y, &ws.gmTrackCenter.m_Z);
@@ -1638,7 +1611,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
         ws.name.c_str(), ws.shotDelay, ws.reloadTime, ws.roundsPerClip,
         ws.maxRange, ws.yawSpread, ws.maxDamage, ws.finalDamage, ws.boltVelocity,
         ws.laserTexIsBlue ? "blue" : "red");
-
     logf("  WEAPONSTAT \"%s\" class=%s min=%.2f opt=%.2f max=%.2f dmg=%.2f final=%.2f scaleP=%.3f scaleV=%.3f "
          "shot=%.3f clip=%.0f reload=%.2f salvo=%d shots=%d salvoD=%.2f initD=%.2f "
          "sprPer=%.3f sprRec=%.2f sprThr=%.2f sprLim=%.2f laserL=%.2f laserW=%.3f vel=%.1f\n",
@@ -1647,7 +1619,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
          ws.shotDelay, ws.roundsPerClip, ws.reloadTime, ws.salvoCount, ws.shotsPerSalvo,
          ws.salvoDelay, ws.initialSalvoDelay, ws.spreadPerShot, ws.spreadRecover, ws.spreadThreshold,
          ws.spreadLimit, ws.laserLength, ws.laserWidth, ws.boltVelocity);
-
     logf("    M226 lock-on: range=%.1f onAngle=%.1f offAngle=%.1f autoAimSize=%.1f "
          "targets[person=%d droid=%d vehicle=%d]%s\n",
          ws.lockOnRange, ws.lockOnAngle, ws.lockOffAngle, ws.autoAimSize,
@@ -1656,7 +1627,6 @@ static int ResolveWeaponByName(Level* lvl, const std::string& weaponName)
     logf("    M203 anim type inputs: bank=\"%s\"%s classLabel=\"%s\"\n",
         ws.animBank.c_str(), ws.animBankDeclared ? "(declared)" : "(DEFAULTED)",
         ws.weaponClassLabel.c_str());
-
     logf("    M169 salvo: SalvoCount=%d ShotsPerSalvo=%d SalvoDelay=%.3f InitialSalvoDelay=%.3f TrigSingle=%d"
          " | DmgTransition delay=%.3f period=%.3f  %.0f -> %.0f\n",
          ws.salvoCount, ws.shotsPerSalvo, ws.salvoDelay, ws.initialSalvoDelay, (int)ws.triggerSingle,
@@ -1677,7 +1647,6 @@ static int ResolveWeaponForUnitClass(Level* lvl, const std::string& unitClass)
     if (lvl == nullptr) return -1;
 
     {
-
         std::string ut;
         if (GetPropertyValueInherited(lvl, unitClass.c_str(), "UnitType", ut))
         { for (char& ch : ut) ch = (char)tolower((unsigned char)ch); g_classIsScout[unitClass] = (ut == "scout"); }
@@ -1693,7 +1662,6 @@ static int ResolveWeaponForUnitClass(Level* lvl, const std::string& unitClass)
                 if (cand.find("_inf_") != std::string::npos) { weaponName = cand; break; }
             }
             if (weaponName.empty() && allWeapons.Size() > 0) weaponName = allWeapons[0].Buffer();
-
             static int s_old = -1;
             if (s_old < 0) { s_old = 0; char tb[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(tb, 1, sizeof(tb) - 1, f); tb[n] = 0; fclose(f); if (strstr(tb, "primaryold")) s_old = 1; } }
             if (s_old == 0)
@@ -1750,7 +1718,6 @@ static void ResolvePerSideWeapons(const char* lvlPath, const std::set<std::strin
                     {
                         const std::string wn = names[i].Buffer();
                         if (wn.empty()) continue;
-
                         if (wn.find("_award_") != std::string::npos) continue;
                         const int wIdx = ResolveWeaponByName(lvl, wn);
                         lo.slotWeapon.push_back(wIdx);
@@ -1831,6 +1798,18 @@ static void UploadModelTexturesLate(ModelData& md)
         }
     }
     checkpointf("LATETEX model \"%s\": %u segment texture(s) uploaded after load", md.debugName.c_str(), n);
+    static int s_vboOld = -1;
+    if (s_vboOld < 0)
+    {
+        char ab[512] = {}; s_vboOld = 0;
+        if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); }
+        s_vboOld = strstr(ab, "novbo") ? 1 : 0;
+    }
+    unsigned vbo = 0;
+    if (!s_vboOld) { CreateSegmentVBOs(md); for (const SegmentData& sd : md.segments) if (sd.interleavedVbo != 0 && sd.indexVbo != 0) ++vbo; }
+    checkpointf("LATEVBO model \"%s\": %s (%u of %u segment(s) %s a VBO pair, animated %d)",
+                md.debugName.c_str(), s_vboOld ? "old rule: client pointers (fixed-function fallback)" : "GPU buffers built",
+                s_vboOld ? 0u : vbo, (unsigned)md.segments.size(), s_vboOld ? "without" : "with", (int)md.isAnimated);
 }
 static size_t LoadExternalModel(const std::string& lvlPath, const char* modelName, std::vector<ModelData>& uniqueModels,
     const AnimationBank* animBank = nullptr, CRCChecksum animCRC = 0, uint16_t animFrame = 0)
@@ -1960,6 +1939,6 @@ static void LoadExternalModels(const std::string& lvlPath, const std::vector<con
         logf("model \"%s\" loaded from %s (unique model index %u, %u segment(s))\n",
             modelNames[n], lvlPath.c_str(), (unsigned)idx, (unsigned)md.segments.size());
     }
-
     ReleaseLevel(extLvl);
 }
+

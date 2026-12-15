@@ -1,4 +1,3 @@
-
 #pragma once
 
 extern const char* const kDifficultyName[4];
@@ -12,24 +11,19 @@ void BubbleUpdate(AimBubble& b, const Vector3& pos, float maxSpeed, float dt, fl
 Vector3 BubbleAimPointOffset(const AimBubble& b, const Vector3& eye, const Vector3& aim, float sizeMult, float distDiv, float clampK,
                              bool targetCarriesHuman, bool shooterWithHuman);
 void AIBeginThrown(AIUnitState& au, const PlacedInstance& pi, const Vector3& push);
-
 Vector3 AimDumbDown(Vector3& aim, Vector3& angVel, bool& on, const Vector3& want, float dt, float skillF, bool cannon);
 
 static inline float AiSpreadTri() { return ((float)rand() / (float)RAND_MAX) - ((float)rand() / (float)RAND_MAX); }
-
 static const float THROWN_REST_SEC = 1.5f;
 static inline float ThrownGetupSec(bool front) { return (front ? 58.0f : 53.0f) / 30.0f; }
-
 static const float THROWN_FLAIL_AFTER_SEC = 0.6f;
 static inline const char* ThrownAnimName(int phase, bool front, int dir, bool sliding, float airSec)
 {
-
     (void)dir; (void)sliding; (void)airSec;
     if (phase <= 1) return front ? "thrown_tumblefront" : "thrown_tumbleback";
     if (phase == 2) return front ? "thrown_restfrontsoft" : "thrown_restbacksoft";
     return front ? "stand_getupfront" : "stand_getupback";
 }
-
 static inline int ThrownDirFromPush(const Vector3& push, const Vector3& fwd)
 {
     const float f = push.m_X * fwd.m_X + push.m_Z * fwd.m_Z;

@@ -13,11 +13,23 @@ struct RenderQueueItem
     float fade[2] = { 0.0f, 2.0f };
 };
 static std::vector<RenderQueueItem> g_renderQueue;
-
 static bool g_arcGlowDbg = false;
 static bool g_arcGlowHideShield = false;
 static bool g_arcGlowHideHull = false;
 static bool g_kasFreeze = false;
+
+static bool LowdOldToken()
+{
+    static int s = -1;
+    if (s < 0) { s = 0; char b[256] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "lowdold")) s = 1; } }
+    return s == 1;
+}
+static bool SpiderLodDbg()
+{
+    static int s = -1;
+    if (s < 0) { s = AutotestHas("spiderlod") ? 1 : 0; }
+    return s == 1;
+}
 
 static bool IsOpaqueEligible(const RenderQueueItem& it)
 {
@@ -80,7 +92,6 @@ static std::vector<FolPathEntry> g_folPaths;
 static uint32_t g_folLcg = 0;
 static std::vector<FolPatchClass> g_folPatch;
 static std::vector<FolInst> g_folInst;
-
 struct FolRange { uint32_t first = 0, count = 0; };
 static const int kFolRangeStride = 512;
 static std::vector<FolRange> g_folRanges;
@@ -88,19 +99,15 @@ static std::vector<uint8_t> g_folMask;
 static std::vector<uint8_t> g_folLumi; static int g_folLumiN = 0; static float g_folGu = 0.0f; static int g_folLumiMap = -1;
 static int g_folDim = 0; static float g_folCell = 0.0f;
 static bool g_foliageOn = true;
-
 static bool g_folBlend = false;
-
 static float g_instFadeSec = 0.02f;
 static float g_foliageMaxDist = 0.0f;
-
 static float g_crownDist = 0.0f;
 static float g_crownDistWant = 0.0f;
 static bool g_folFlipZ = false;
 static uint32_t g_folDrawnModels = 0, g_folDrawnSprites = 0;
 static uint32_t g_folI = 0;
 static float FolRand() { return kFolTable[(++g_folI) & 0xff]; }
-
 static uint32_t GxHash(const char* str) { uint32_t h = 0x811c9dc5u; for (; *str; ++str) h = (h ^ ((uint32_t)(uint8_t)*str | 0x20u)) * 0x01000193u; return h; }
 
 static void LoadFoliageMask(const std::string& lvlPath)
@@ -128,7 +135,6 @@ static void LoadFoliageMask(const std::string& lvlPath)
     if (!ok) { g_folMask.clear(); logf("FOLIAGE: no FOLG in %s\n", lvlPath.c_str()); return; }
     g_folDim = dim; g_folCell = 2.0f * gu;
     g_folGu = gu; g_folLumi.clear(); g_folLumiN = 0; g_folLumiMap = -1;
-
     FILE* f2 = fopen(lvlPath.c_str(), "rb");
     if (f2 == nullptr) return;
     f = f2; long lA = 0; uint32_t lS = 0;
@@ -136,7 +142,6 @@ static void LoadFoliageMask(const std::string& lvlPath)
     { g_folLumi.resize(lS); if (fseek(f, lA + 8, SEEK_SET) != 0 || fread(g_folLumi.data(), 1, lS, f) != lS) g_folLumi.clear(); else g_folLumiN = gn; }
     fclose(f2);
 }
-
 struct TerrainTexInfo
 {
     float gu = 0.0f; int grid = 0, patchEdge = 0;
@@ -174,7 +179,6 @@ static bool LoadTerrainTexInfo(const std::string& lvlPath, TerrainTexInfo& out)
     if (findIn(tA + 8, tA + 8 + (long)tS, "AXIS", aA, aS) && aS > 0)
     { std::vector<uint8_t> araw(aS); if (fseek(f, aA + 8, SEEK_SET) == 0 && fread(araw.data(), 1, aS, f) == aS)
         for (int i = 0; i < nScal && i < (int)aS; ++i) axis[(size_t)i] = araw[(size_t)i]; }
-
     if (findIn(tA + 8, tA + 8 + (long)tS, "DTLX", dA, dS) && dS > 0)
     {
         std::vector<uint8_t> draw(dS);
@@ -193,7 +197,6 @@ static bool LoadTerrainTexInfo(const std::string& lvlPath, TerrainTexInfo& out)
       i = j + 1; }
     return !out.ltex.empty() && !out.scal.empty();
 }
-
 static float FolLumiAt(float x, float z, int map)
 {
     if (g_folLumi.empty() || g_folGu <= 0.0f) return 0.5f;
@@ -211,7 +214,6 @@ static int FolMaskAt(int x, int z)
     const uint8_t b = g_folMask[(size_t)(g_folDim * z + x) >> 1];
     return (x & 1) ? (b & 0xf) : (b >> 4);
 }
-
 static void BuildFolPatchTemplate(FolPatchClass& pc, Level* lvl)
 {
     auto prop = [&](const char* n, float def) { List<String> v; return GetPropertyListInherited(lvl, pc.name.c_str(), n, v) && v.Size() > 0 ? (float)atof(v[0].Buffer()) : def; };
@@ -252,7 +254,6 @@ static void BuildFolPatchTemplate(FolPatchClass& pc, Level* lvl)
         pc.parts.push_back(q);
     }
 }
-
 static void LoadFoliageLayers(Level* lvl, std::vector<ModelData>& uniqueModels, std::unordered_map<std::string, size_t>& modelNameToIndex)
 {
     for (FolLayer& L : g_folLayers) L = FolLayer();
@@ -279,7 +280,6 @@ static void LoadFoliageLayers(Level* lvl, std::vector<ModelData>& uniqueModels, 
             FolLayer& L = g_folLayers[idx]; L.used = true;
             const LibSWBF2::Wrappers::Scope& ls = layers[li]->m_Scope;
             const float sf = FxF1(FxF(ls, H("SpreadFactor")), 0.0f);
-
             L.spread = (int)sf; L.count = 1;
             if (L.spread == 0) { L.spread = 1; if (sf > 0.0f) L.count = (int)(1.0f / sf); }
             const List<const Field*> meshes = ls.GetFields(H("Mesh"));
@@ -322,7 +322,6 @@ static void LoadFoliageLayers(Level* lvl, std::vector<ModelData>& uniqueModels, 
             }
             float acc = 0.0f; for (FolMesh& m : L.meshes) { acc += (total > 0.0f) ? m.cum / total : 1.0f; m.cum = acc; }
         }
-
         const List<const Field*> blocks = cfgs[c]->GetFields(0x40b06ff7u);
         for (size_t bi = 0; bi < blocks.Size(); ++bi)
         {
@@ -423,7 +422,6 @@ static void PlaceFoliage(const TerrainData& td, const std::vector<ModelData>& un
                         for (int c = 0; c < g_folLayers[L].count; ++c) place(L, cx, cz);
                     }
             }
-
     if (!g_folLumi.empty() && td.vCount > 0 && td.bakedColors.size() >= (size_t)td.vCount * 4)
     {
         double best = -2.0;
@@ -442,7 +440,6 @@ static void PlaceFoliage(const TerrainData& td, const std::vector<ModelData>& un
             if (r > best) { best = r; g_folLumiMap = map; }
         }
     }
-
     for (FolInst& fi : g_folInst)
     {
         const FolMesh& m = g_folLayers[fi.layer].meshes[(size_t)fi.mesh];
@@ -454,7 +451,6 @@ static void PlaceFoliage(const TerrainData& td, const std::vector<ModelData>& un
         st = st * 0x19660du + 0x3c6ef35fu; st = st * 0x19660du + 0x3c6ef35fu;
         for (int k = 0; k < 3; ++k) fi.tint[k] = c * (1.0f - m.colorVar * u01());
     }
-
     uint32_t nPath = 0;
     for (const FolPathEntry& pe : g_folPaths)
     {
@@ -488,7 +484,6 @@ static void PlaceFoliage(const TerrainData& td, const std::vector<ModelData>& un
         }
     }
     checkpointf("FOLIAGE path props: %u placed from %u path entr(ies)", nPath, (unsigned)g_folPaths.size());
-
     std::stable_sort(g_folInst.begin(), g_folInst.end(), [](const FolInst& a, const FolInst& b) {
         if (a.layer != b.layer) return a.layer < b.layer;
         return a.mesh < b.mesh;
@@ -520,7 +515,6 @@ static void PlaceFoliage(const TerrainData& td, const std::vector<ModelData>& un
     }
     checkpointf("FOLIAGE placed %u instance(s): layers %u / %u / %u / %u (dim %d, cell %.1f m)", (unsigned)g_folInst.size(), perLayer[0], perLayer[1], perLayer[2], perLayer[3], g_folDim, g_folCell);
 }
-
 struct LeafClass { std::string name, texName; GLuint tex = 0; float maxDist = 1000.0f, heightScale = 1.0f; bool vine = false;
     std::vector<FolPatchClass::P> parts; GLuint vbo = 0; uint32_t verts = 0; };
 struct LeafObj { float m[16]; int cls = 0; float r = 5.0f; };
@@ -581,7 +575,6 @@ static void BuildLeafTemplate(LeafClass& lc, Level* lvl)
         lc.parts.push_back(q);
     }
 }
-
 static void PlaceLeafPatches(Level* lvl, const std::vector<PlacedInstance>& placed, const std::vector<ModelData>& uniqueModels)
 {
     g_leafClass.clear(); g_leafObj.clear();
@@ -625,7 +618,6 @@ static void PlaceLeafPatches(Level* lvl, const std::vector<PlacedInstance>& plac
             for (size_t k = 0; k < md.hardpoints.size(); ++k) if (strcasecmp(md.hardpoints[k].first.c_str(), a.second.c_str()) == 0) { h = k; break; }
             if (h == SIZE_MAX) continue;
             const Vector3 hp = QuatRotateVector(pi.rotation, md.hardpoints[h].second);
-
             Vector3 up = QuatRotateVector(pi.rotation, QuatRotateVector(md.hardpointRot.size() > h ? md.hardpointRot[h] : Vector4(0, 0, 0, 1), Vector3(0, 1, 0)));
             const float ul = sqrtf(up.m_X * up.m_X + up.m_Y * up.m_Y + up.m_Z * up.m_Z); if (ul < 1e-5f) up = Vector3(0, 1, 0); else up = Vector3(up.m_X / ul, up.m_Y / ul, up.m_Z / ul);
             float rx = up.m_Y, ry = -up.m_X, rz = 0.0f;
@@ -732,7 +724,6 @@ static void FolInitGL()
     if (G.sprProg) { G.sVp = glGetUniformLocation(G.sprProg, "Uvp"); G.sCam = glGetUniformLocation(G.sprProg, "Ucam"); G.sRight = glGetUniformLocation(G.sprProg, "Uright");
         G.sTex = glGetUniformLocation(G.sprProg, "Utex"); G.sFog = glGetUniformLocation(G.sprProg, "Ufog"); G.sFogC = glGetUniformLocation(G.sprProg, "UfogC"); }
     glGenBuffers(1, &G.instVbo);
-
     g_folSprVbo.assign(g_folPatch.size(), 0); g_folSprVerts.assign(g_folPatch.size(), 0);
     for (size_t pci = 0; pci < g_folPatch.size(); ++pci)
     {
@@ -772,7 +763,6 @@ static void FolInitGL()
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     checkpointf("FOLIAGE GL: model program %s, sprite program %s, %u sprite template(s)", G.prog ? "READY" : "FAILED", G.sprProg ? "READY" : "FAILED", (unsigned)g_folPatch.size());
 }
-
 static bool g_folStream = true;
 static float g_folLiveRadius = 0.0f;
 static std::vector<uint32_t> g_folLive[5 * kFolRangeStride];
@@ -801,7 +791,6 @@ static void FolLiveRebuild(const Vector3& cam, float radius)
     g_folLiveCentre = cam;
     g_folLiveBuilt = true;
 }
-
 static int g_unitShadowMode = 0;
 static std::string LightShadowLabel()
 {
@@ -839,7 +828,6 @@ static void DrawSoldierBlobShadows(const std::vector<PlacedInstance>& placed, co
     const float fade = fv < 0.3f ? (fv - 0.2f) / 0.1f : 1.0f;
     float W[3] = { D[1] * S[2] - D[2] * S[1], D[2] * S[0] - D[0] * S[2], D[0] * S[1] - D[1] * S[0] };
     { const float n = sqrtf(W[0] * W[0] + W[1] * W[1] + W[2] * W[2]); if (n < 1e-5f) return; W[0] /= n; W[1] /= n; W[2] /= n; }
-
     static std::vector<int8_t> s_gnd; s_gnd.assign(placed.size(), -1);
     static std::vector<Vector3> s_gn; s_gn.assign(placed.size(), Vector3(0.0f, 1.0f, 0.0f));
     if (g_retailSoldierCollision)
@@ -936,13 +924,10 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
     if (G.prog == 0) return;
     float proj[16], vp[16]; glGetFloatv(GL_PROJECTION_MATRIX, proj); Mat4Multiply(proj, view, vp);
     const bool fogOn = g_fogEnd > g_fogStart + 1.0f && g_fogEnd < 5000.0f;
-
     const bool farOn = g_farScene.on && g_farSceneEnabled;
-
     const bool fogFlat = fogOn && !farOn && !g_skyScene.depthFade;
     float nearB = farOn ? g_farScene.b : 0.0f, nearC = farOn ? g_farScene.c : 0.0f;
     if (!farOn && g_skyScene.nearSceneN >= 3 && g_skyScene.nearScene[2] > 0.0f) { nearB = g_skyScene.nearScene[1]; nearC = g_skyScene.nearScene[2]; }
-
     const float liveR = (nearC > 0.0f ? nearC : 200.0f) + 20.0f;
     const bool stream = g_folStream && g_folLiveRadius <= 0.0f;
     if (stream)
@@ -951,7 +936,6 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
         if (!g_folLiveBuilt || mdx * mdx + mdz * mdz > 16.0f * 16.0f)
             FolLiveRebuild(camPos, liveR);
     }
-
     static std::vector<float> inst; inst.clear();
     struct Run { int layer, mesh; size_t first, n; };
     static std::vector<Run> runs; runs.clear();
@@ -962,11 +946,9 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
             if (m.kind == 1 && m.model >= uniqueModels.size()) continue;
             if (m.kind == 2 && (m.patch < 0 || (size_t)m.patch >= g_folSprVerts.size() || g_folSprVerts[(size_t)m.patch] == 0)) continue;
             if (m.kind == 3) continue;
-
             if (mi >= (size_t)kFolRangeStride) continue;
             const FolRange& fr = g_folRanges[(size_t)L * kFolRangeStride + mi];
             if (fr.count == 0) continue;
-
             const std::vector<uint32_t>& lv = g_folLive[(size_t)L * kFolRangeStride + mi];
             const bool useLive = stream && !lv.empty();
             if (stream && lv.empty()) continue;
@@ -981,15 +963,12 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
                 const float vx = view[0] * fi.m[12] + view[4] * fi.m[13] + view[8] * fi.m[14] + view[12];
                 if (fabsf(vx) > vz * 1.6f + fi.r) continue;
                 float fade = 1.0f;
-
                 const float d2 = dx * dx + dy * dy + dz * dz;
-
                 if (g_foliageMaxDist > 0.0f)
                 {
                     const float cap = g_foliageMaxDist + fi.r;
                     if (d2 > cap * cap) continue;
                 }
-
                 if (nearC > 0.0f)
                 {
                     const float lim = nearC + fi.r;
@@ -1000,7 +979,6 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
                 }
                 if (m.kind == 1)
                 {
-
                     const float vis = m.dist * 1.45f + fi.r; if (d2 >= vis * vis) continue;
                     const float hd2 = dx * dx + dz * dz;
                     if (hd2 > m.dist * m.dist)
@@ -1016,7 +994,6 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
             }
             if (r.n) runs.push_back(r);
         }
-
     for (size_t lci = 0; lci < g_leafClass.size(); ++lci)
     {
         const LeafClass& lc = g_leafClass[lci];
@@ -1053,13 +1030,11 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
     const float l2c[4] = { g_light2Color[0], g_light2Color[1], g_light2Color[2], 1.0f };
     glDisable(GL_CULL_FACE); glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_BLEND);
     glActiveTexture(GL_TEXTURE0);
-
     glUseProgram(G.prog);
     glUniformMatrix4fv(G.uVp, 1, GL_FALSE, vp); glUniform3f(G.uCam, camPos.m_X, camPos.m_Y, camPos.m_Z);
     glUniform3f(G.uSun, g_sunWorldDir[0], g_sunWorldDir[1], g_sunWorldDir[2]); glUniform4fv(G.uSunC, 1, sun); glUniform4fv(G.uAmbT, 1, ambT); glUniform4fv(G.uAmbB, 1, ambB);
     glUniform3f(G.uL2, g_light2WorldDir[0], g_light2WorldDir[1], g_light2WorldDir[2]); glUniform4fv(G.uL2C, 1, l2c);
     glUniform1i(G.uTex, 0); glUniform4f(G.uFog, g_fogStart, g_fogEnd, fogFlat ? 1.0f : 0.0f, 0.5f); glUniform4fv(G.uFogC, 1, g_fogColor);
-
     const bool folAlphaOpen = g_worldAlphaMask && g_opaqueAlphaWrite;
     if (folAlphaOpen) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     if (G.uAlphaOut >= 0) glUniform1f(G.uAlphaOut, 0.0f);
@@ -1084,7 +1059,6 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
         g_folDrawnModels += (uint32_t)r.n;
     }
     if (folAlphaOpen) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-
     if (G.sprProg)
     {
         float rx = view[0], rz = view[8]; { const float l = sqrtf(rx * rx + rz * rz); if (l > 1e-5f) { rx /= l; rz /= l; } }
@@ -1136,7 +1110,6 @@ static void DrawFoliage(const Vector3& camPos, const float view[16], const std::
 static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& drawCallCounter)
 {
     const uint64_t t0 = sceKernelGetProcessTimeWide();
-
     std::stable_sort(g_renderQueue.begin(), g_renderQueue.end(),
               [](const RenderQueueItem& a, const RenderQueueItem& b) { return a.key > b.key; });
     float proj[16]; glGetFloatv(GL_PROJECTION_MATRIX, proj);
@@ -1156,7 +1129,6 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
 
     ApplyPass(PASS_INSTANCES);
     const bool fogOn = g_fogEnd > g_fogStart + 1.0f && g_fogEnd < 5000.0f;
-
     {
         const float* d = g_sunWorldDir;
         float ex = view[0] * d[0] + view[4] * d[1] + view[8] * d[2];
@@ -1169,10 +1141,8 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
           float x2 = view[0] * d2[0] + view[4] * d2[1] + view[8] * d2[2], y2 = view[1] * d2[0] + view[5] * d2[1] + view[9] * d2[2], z2 = view[2] * d2[0] + view[6] * d2[1] + view[10] * d2[2];
           float l2 = sqrtf(x2 * x2 + y2 * y2 + z2 * z2); if (l2 < 1e-6f) l2 = 1.0f;
           g_light2EyeDir[0] = x2 / l2; g_light2EyeDir[1] = y2 / l2; g_light2EyeDir[2] = z2 / l2; }
-
         const GLfloat pos[4] = { d[0], d[1], d[2], 0.0f };
         const GLfloat dif[4] = { g_sunColor[0] * StaticSunK(), g_sunColor[1] * StaticSunK(), g_sunColor[2] * StaticSunK(), 1.0f };
-
         const GLfloat amb[4] = { 0.5f * (g_ambTop[0] + g_ambBottom[0]), 0.5f * (g_ambTop[1] + g_ambBottom[1]), 0.5f * (g_ambTop[2] + g_ambBottom[2]), 1.0f };
         const GLfloat none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
         glLightfv(GL_LIGHT0, GL_POSITION, pos);
@@ -1182,7 +1152,6 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
     }
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glAlphaFunc(GL_GREATER, 0.5f);
-
     enum { PROG_FFP = 0, PROG_WORLD = 1, PROG_SKIN = 2, PROG_WORLD_OPAQUE = 3, PROG_WORLD_SIMPLE = 4,
            PROG_WORLD_NOSHADOW = 5, PROG_WORLD_NOTEX = 6, PROG_WORLD_GATESHADOW = 7,
            PROG_SKIN_OPAQUE = 8 };
@@ -1205,7 +1174,6 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
         if (isWorld(target)) BeginWorldBatch(proj, fogOn, worldVar(target));
         if (target == PROG_FFP)
         {
-
             vArr.on = nArr.on = tArr.on = cArr.on = -1;
             light.on = tex2d.on = alpha.on = -1;
             curCol[0] = curCol[1] = curCol[2] = curCol[3] = -1.0f;
@@ -1232,7 +1200,6 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
         if (IsOpaqueEligible(it)) rqFlags[i] |= 2;
         else if (IsOpaqueSkinnedEligible(it)) rqFlags[i] |= 8;
     }
-
     static std::vector<uint32_t> s_opaqueOrder;
     s_opaqueOrder.clear();
     for (size_t qi = 0; qi < rqN; ++qi)
@@ -1246,10 +1213,8 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
             if (sa->interleavedVbo != sb->interleavedVbo) return sa->interleavedVbo < sb->interleavedVbo;
             return g_renderQueue[a].key > g_renderQueue[b].key;
         });
-
     for (int pass = 0; pass < 3; ++pass)
     {
-
     if (g_worldAlphaMask && g_opaqueAlphaWrite) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, pass == 0 ? GL_TRUE : GL_FALSE);
     const size_t passN = (pass == 0) ? s_opaqueOrder.size() : rqN;
     for (size_t oi = 0; oi < passN; ++oi)
@@ -1263,16 +1228,33 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
         const uint64_t d0 = sceKernelGetProcessTimeWide();
         const ModelData& md = *it.md;
         const SegmentData& sd = *it.sd;
-
+        {
+            static int s_drawLog = -1;
+            if (s_drawLog < 0)
+            {
+                s_drawLog = 0;
+                char b[256] = {};
+                if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "drawlog")) s_drawLog = 1; }
+            }
+            if (s_drawLog && !it.skinned)
+            {
+                static std::map<std::string, int> s_seen;
+                char key[160];
+                snprintf(key, sizeof(key), "%s|%d|%.1f|%.1f|%.1f", md.debugName.c_str(), (int)(&sd - md.segments.data()),
+                         it.model[12], it.model[13], it.model[14]);
+                if (s_seen.emplace(std::string(key), 1).second)
+                    checkpointf("DRAWLOG \"%s\" seg %d pos (%.1f %.1f %.1f) r %.1f tex \"%s\" transparent %d hardedged %d glow %d",
+                                md.debugName.c_str(), (int)(&sd - md.segments.data()), it.model[12], it.model[13], it.model[14],
+                                md.boundRadius, sd.texName.c_str(), (int)sd.transparent, (int)sd.hardedged, (int)sd.glow);
+            }
+        }
         const bool folBlend = g_folBlend && sd.hardedged && !sd.transparent;
-
         setCap(cull, !sd.doubleSided);
         setCap(blend, sd.transparent || folBlend);
         if (folBlend) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         setDepthMask((!sd.transparent || (g_cullDbg & 8)) && !folBlend);
         if (sd.texId != 0 && boundTex != sd.texId) { glBindTexture(GL_TEXTURE_2D, sd.texId); boundTex = sd.texId; }
-
-        if (g_arcGlowDbg && it.tag != 0)
+        if ((g_arcGlowDbg || (g_playerGunDbg && it.tag == 3)) && it.tag != 0)
         {
             static std::map<std::string, int> s_arcN;
             int& n = s_arcN[md.debugName];
@@ -1283,7 +1265,6 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
                 GLint dfunc = 0; glGetIntegerv(GL_DEPTH_FUNC, &dfunc);
                 GLint bsrc = 0, bdst = 0; glGetIntegerv(GL_BLEND_SRC, &bsrc); glGetIntegerv(GL_BLEND_DST, &bdst);
                 const long segIdx = (long)(&sd - md.segments.data());
-
                 float e[4], cl[4];
                 for (int r = 0; r < 4; ++r)
                     e[r] = view[r] * it.model[12] + view[4 + r] * it.model[13] + view[8 + r] * it.model[14] + view[12 + r];
@@ -1291,8 +1272,8 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
                     cl[r] = proj[r] * e[0] + proj[4 + r] * e[1] + proj[8 + r] * e[2] + proj[12 + r] * e[3];
                 const float sx = (cl[3] != 0.0f) ? ((cl[0] / cl[3]) * 0.5f + 0.5f) * (float)SCREEN_W : -1.0f;
                 const float sy = (cl[3] != 0.0f) ? (0.5f - (cl[1] / cl[3]) * 0.5f) * (float)SCREEN_H : -1.0f;
-                checkpointf("ARCGLOW draw %s \"%s\" seg %ld: pass %d stage %d key %u eyeZ %.2f screen (%.0f,%.0f) | transparent %d hardedged %d glow %d skinned %d | GL depthTest %d depthMask %d depthFunc 0x%04x blend %d 0x%04x/0x%04x | frozen %d",
-                            it.tag == 1 ? "HULL" : "SHIELD", md.debugName.c_str(), segIdx,
+                checkpointf("%s draw %s \"%s\" seg %ld: pass %d stage %d key %u eyeZ %.2f screen (%.0f,%.0f) | transparent %d hardedged %d glow %d skinned %d | GL depthTest %d depthMask %d depthFunc 0x%04x blend %d 0x%04x/0x%04x | frozen %d",
+                            it.tag == 3 ? "PLAYERGUN" : "ARCGLOW", it.tag == 1 ? "HULL" : it.tag == 2 ? "SHIELD" : "WEAPON", md.debugName.c_str(), segIdx,
                             pass, stage, (unsigned)it.key, ez, sx, sy,
                             (int)sd.transparent, (int)sd.hardedged, (int)sd.glow, (int)it.skinned,
                             (int)glIsEnabled(GL_DEPTH_TEST), (depthMask == 1 ? 1 : 0), (unsigned)dfunc,
@@ -1332,14 +1313,12 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
         switchTo(PROG_FFP);
         setCap(tex2d, sd.texId != 0);
         setCap(alpha, sd.hardedged);
-
         const bool prelit = (sd.bakedColorVbo != 0 && sd.interleavedVbo != 0);
         setCap(light, !sd.glow && !prelit);
         if (curCol[0] != it.col[0] || curCol[1] != it.col[1] || curCol[2] != it.col[2] || curCol[3] != it.col[3])
         {
             glColor4f(it.col[0], it.col[1], it.col[2], it.col[3]);
             curCol[0] = it.col[0]; curCol[1] = it.col[1]; curCol[2] = it.col[2]; curCol[3] = it.col[3];
-
             nArr.on = -1;
         }
         const bool usingVbo = (sd.interleavedVbo != 0);
@@ -1406,7 +1385,6 @@ static void DrawRenderQueue(const float view[16], float animClockSec, uint32_t& 
     }
     switchTo(PROG_FFP);
     if (cArr.on == 1) glDisableClientState(GL_COLOR_ARRAY);
-
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     ApplyPass(PASS_INSTANCES);
@@ -1417,7 +1395,6 @@ struct FrustumPlane { float a, b, c, d; };
 
 static void ExtractFrustumPlanes(const float m[16], FrustumPlane out[6])
 {
-
     out[0] = { m[3] + m[0], m[7] + m[4], m[11] + m[8],  m[15] + m[12] };
     out[1] = { m[3] - m[0], m[7] - m[4], m[11] - m[8],  m[15] - m[12] };
     out[2] = { m[3] + m[1], m[7] + m[5], m[11] + m[9],  m[15] + m[13] };
@@ -1484,7 +1461,6 @@ static void DrawLowResSheetFar(const FrustumPlane fr[6], const Vector3& camPos)
         glGenBuffers(1, &L.ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, L.ibo);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(L.idx.size() * sizeof(uint16_t)), L.idx.data(), GL_STATIC_DRAW);
         glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
         L.glTex = LvlTex(L.tex.c_str());
         L.glDetail = L.detail.empty() ? 0 : LvlTex(L.detail.c_str());
         for (GLuint t : { L.glTex, L.glDetail })
@@ -1532,7 +1508,6 @@ static void DrawLowResSheetFar(const FrustumPlane fr[6], const Vector3& camPos)
     if (g_farDbg & 128) { glUniform4f(L.uFog, 0.0f, 0.0f, 1.0f, 0.0f); glUniform4f(L.uFogC, 1.0f, 0.0f, 0.0f, 1.0f); }
     glUniform3f(L.uCam, camPos.m_X, camPos.m_Y, camPos.m_Z);
     glDisable(GL_CULL_FACE); glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
-
     if (!(g_farDbg & 16)) { glEnable(GL_BLEND); glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA, GL_ZERO, GL_ONE); }
     else glDisable(GL_BLEND);
     glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, L.glDetail);
@@ -1566,10 +1541,8 @@ static void DrawFarScenePass(const std::vector<PlacedInstance>& placed, const st
                              const Vector3& camPos, float camYaw, float camPitch, float animClockSec)
 {
     if (!g_farScene.on || !g_farSceneEnabled) return;
-
     const float farVisS = g_farVisOldDbg ? 1.0f : (g_camZoomFactor > 1.0f ? g_camZoomFactor : 1.0f);
     const float farB = g_farScene.b * farVisS;
-
     const uint32_t farItemsBefore = g_farSceneItems, farSheetsBefore = g_farSheetPatches, farSoldiersBefore = g_farSoldiers;
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
@@ -1593,89 +1566,223 @@ static void DrawFarScenePass(const std::vector<PlacedInstance>& placed, const st
     }
     else
     {
-
         g_fogStart = 1.0e5f; g_fogEnd = 1.0e5f + 1.0f;
         glFogf(GL_FOG_START, g_fogStart); glFogf(GL_FOG_END, g_fogEnd);
     }
 
     std::vector<RenderQueueItem> nearQueue; nearQueue.swap(g_renderQueue);
-    for (const PlacedInstance& pi : placed)
+    if (g_farUnitsOld)
     {
-        if (g_farDbg & 1) break;
-        if (pi.isSoldier || pi.inVehicle || pi.doorIndex >= 0 || pi.modelIndex >= uniqueModels.size()) continue;
-        const ModelData& baseMd = uniqueModels[pi.modelIndex];
-        if (baseMd.lowdModelIndex == (size_t)-1 || baseMd.isAnimated || baseMd.lowdModelIndex >= uniqueModels.size()) continue;
-        const ModelData& lm = uniqueModels[baseMd.lowdModelIndex];
-        const Vector3 bc = QuatRotateVector(pi.rotation, baseMd.boundCenter);
-        const Vector3 wc(pi.position.m_X + bc.m_X, pi.position.m_Y + bc.m_Y, pi.position.m_Z + bc.m_Z);
-        const float dx = wc.m_X - camPos.m_X, dy = wc.m_Y - camPos.m_Y, dz = wc.m_Z - camPos.m_Z;
-        const float d = sqrtf(dx * dx + dy * dy + dz * dz), r = baseMd.boundRadius;
-        if (d + r <= farB || d >= g_farScene.far || (r > 0.0f && d + r > r * 91.21f) || !SphereInFrustum(fr, wc, r)) continue;
-        RenderQueueItem fq;
-        QuatToMatrix(pi.rotation, fq.model);
-        fq.model[12] = pi.position.m_X; fq.model[13] = pi.position.m_Y; fq.model[14] = pi.position.m_Z;
-        fq.col[0] = fq.col[1] = fq.col[2] = fq.col[3] = 1.0f;
-        fq.md = &lm;
-        const float vz = -(view[2] * wc.m_X + view[6] * wc.m_Y + view[10] * wc.m_Z + view[14]);
-        const uint32_t depth = (uint32_t)(fminf(fmaxf(vz / 4000.0f, 0.0001f), 0.9999f) * 65535.0f);
-        for (size_t si = 0; si < lm.segments.size(); ++si)
+        for (const PlacedInstance& pi : placed)
         {
-            const SegmentData& sd = lm.segments[si];
-            fq.sd = &sd;
-            fq.skinned = false;
-            const bool solid = !sd.hardedged && !sd.transparent;
-            fq.key = (solid ? (65535u - depth) : depth) | (solid ? (1u << 26) : 0u) | (solid ? (1u << 25) : 0u);
-            g_renderQueue.push_back(fq);
-            ++g_farSceneItems;
-        }
-    }
-
-    {
-        struct FarSoldier { float d; size_t p; };
-        std::vector<FarSoldier> cand;
-        for (size_t pIdx = 0; pIdx < placed.size(); ++pIdx)
-        {
-            const PlacedInstance& pi = placed[pIdx];
-            if (!pi.isSoldier || pi.team < 0 || (pi.inVehicle && !pi.riderVisible) || pi.modelIndex >= uniqueModels.size()) continue;
-            const ModelData& hm = uniqueModels[pi.modelIndex];
-            const Vector3 bc = QuatRotateVector(pi.rotation, hm.boundCenter);
+            if (g_farDbg & 1) break;
+            if (pi.isSoldier || pi.inVehicle || pi.doorIndex >= 0 || pi.modelIndex >= uniqueModels.size()) continue;
+            const ModelData& baseMd = uniqueModels[pi.modelIndex];
+            if (baseMd.lowdModelIndex == (size_t)-1 || baseMd.isAnimated || baseMd.lowdModelIndex >= uniqueModels.size()) continue;
+            const ModelData& lm = uniqueModels[baseMd.lowdModelIndex];
+            const Vector3 bc = QuatRotateVector(pi.rotation, baseMd.boundCenter);
             const Vector3 wc(pi.position.m_X + bc.m_X, pi.position.m_Y + bc.m_Y, pi.position.m_Z + bc.m_Z);
             const float dx = wc.m_X - camPos.m_X, dy = wc.m_Y - camPos.m_Y, dz = wc.m_Z - camPos.m_Z;
-            const float d = sqrtf(dx * dx + dy * dy + dz * dz), r = hm.boundRadius;
+            const float d = sqrtf(dx * dx + dy * dy + dz * dz), r = baseMd.boundRadius;
             if (d + r <= farB || d >= g_farScene.far || (r > 0.0f && d + r > r * 91.21f) || !SphereInFrustum(fr, wc, r)) continue;
-            cand.push_back({ d, pIdx });
-        }
-        std::sort(cand.begin(), cand.end(), [](const FarSoldier& a, const FarSoldier& b) { return a.d < b.d; });
-        if (cand.size() > 10) cand.resize(10);
-        if (g_farDbg & 8) cand.clear();
-        for (const FarSoldier& c : cand)
-        {
-            const PlacedInstance& pi = placed[c.p];
-            const ModelData* low = SoldierLowBody(c.p, pi, uniqueModels[pi.modelIndex], uniqueModels);
-            if (low == nullptr) continue;
             RenderQueueItem fq;
             QuatToMatrix(pi.rotation, fq.model);
             fq.model[12] = pi.position.m_X; fq.model[13] = pi.position.m_Y; fq.model[14] = pi.position.m_Z;
             fq.col[0] = fq.col[1] = fq.col[2] = fq.col[3] = 1.0f;
-            fq.md = low;
-            const uint32_t depth = (uint32_t)(fminf(fmaxf(c.d / 4000.0f, 0.0001f), 0.9999f) * 65535.0f);
-            for (size_t si = 0; si < low->segments.size(); ++si)
+            fq.md = &lm;
+            const float vz = -(view[2] * wc.m_X + view[6] * wc.m_Y + view[10] * wc.m_Z + view[14]);
+            const uint32_t depth = (uint32_t)(fminf(fmaxf(vz / 4000.0f, 0.0001f), 0.9999f) * 65535.0f);
+            for (size_t si = 0; si < lm.segments.size(); ++si)
             {
-                const SegmentData& sd = low->segments[si];
+                const SegmentData& sd = lm.segments[si];
                 fq.sd = &sd;
-                fq.skinned = (sd.interleavedVbo == 0 && low->gpuSkin && sd.skinVbo != 0 && !low->bonePalette.empty());
+                fq.skinned = false;
+                const bool solid = !sd.hardedged && !sd.transparent;
+                fq.key = (solid ? (65535u - depth) : depth) | (solid ? (1u << 26) : 0u) | (solid ? (1u << 25) : 0u);
+                g_renderQueue.push_back(fq);
+                ++g_farSceneItems;
+            }
+        }
+        {
+            struct FarSoldier { float d; size_t p; };
+            std::vector<FarSoldier> cand;
+            for (size_t pIdx = 0; pIdx < placed.size(); ++pIdx)
+            {
+                const PlacedInstance& pi = placed[pIdx];
+                if (!pi.isSoldier || pi.team < 0 || (pi.inVehicle && !pi.riderVisible) || pi.modelIndex >= uniqueModels.size()) continue;
+                const ModelData& hm = uniqueModels[pi.modelIndex];
+                const Vector3 bc = QuatRotateVector(pi.rotation, hm.boundCenter);
+                const Vector3 wc(pi.position.m_X + bc.m_X, pi.position.m_Y + bc.m_Y, pi.position.m_Z + bc.m_Z);
+                const float dx = wc.m_X - camPos.m_X, dy = wc.m_Y - camPos.m_Y, dz = wc.m_Z - camPos.m_Z;
+                const float d = sqrtf(dx * dx + dy * dy + dz * dz), r = hm.boundRadius;
+                if (d + r <= farB || d >= g_farScene.far || (r > 0.0f && d + r > r * 91.21f) || !SphereInFrustum(fr, wc, r)) continue;
+                cand.push_back({ d, pIdx });
+            }
+            std::sort(cand.begin(), cand.end(), [](const FarSoldier& a, const FarSoldier& b) { return a.d < b.d; });
+            if (cand.size() > 10) cand.resize(10);
+            if (g_farDbg & 8) cand.clear();
+            for (const FarSoldier& c : cand)
+            {
+                const PlacedInstance& pi = placed[c.p];
+                const ModelData* low = SoldierLowBody(c.p, pi, uniqueModels[pi.modelIndex], uniqueModels);
+                if (low == nullptr) continue;
+                RenderQueueItem fq;
+                QuatToMatrix(pi.rotation, fq.model);
+                fq.model[12] = pi.position.m_X; fq.model[13] = pi.position.m_Y; fq.model[14] = pi.position.m_Z;
+                fq.col[0] = fq.col[1] = fq.col[2] = fq.col[3] = 1.0f;
+                fq.md = low;
+                const uint32_t depth = (uint32_t)(fminf(fmaxf(c.d / 4000.0f, 0.0001f), 0.9999f) * 65535.0f);
+                for (size_t si = 0; si < low->segments.size(); ++si)
+                {
+                    const SegmentData& sd = low->segments[si];
+                    fq.sd = &sd;
+                    fq.skinned = (sd.interleavedVbo == 0 && low->gpuSkin && sd.skinVbo != 0 && !low->bonePalette.empty());
+                    const bool solid = !sd.hardedged && !sd.transparent;
+                    fq.key = (solid ? (65535u - depth) : depth) | (solid ? (1u << 26) : 0u) | ((solid && !fq.skinned) ? (1u << 25) : 0u);
+                    g_renderQueue.push_back(fq);
+                }
+                ++g_farSoldiers;
+            }
+        }
+        if (g_farUnitsDbg && g_farAtPlaced != SIZE_MAX)
+        {
+            static uint32_t s_fuAtFrameOld = 0;
+            if ((s_fuAtFrameOld++ % 3) == 0)
+                checkpointf("FARUNITS farat subject #%u \"%s\" cand 0 drawn 0 segs 0 (farunitsold: the old far pass draws statics + ten soldiers only)",
+                            (unsigned)g_farAtPlaced, placed[g_farAtPlaced].instName.c_str());
+        }
+    }
+    else
+    {
+        struct FarCand { float key, fDist, r; size_t p; const ModelData* md; bool soldier, vehicle; Vector3 wc; };
+        static std::vector<FarCand> s_fuCand;
+        s_fuCand.clear();
+        bool atCand = false, atDrawn = false;
+        const char* atWhy = "no LOWD pass";
+        const char* atName = "-";
+        float atDist = -1.0f;
+        uint32_t atSegs = 0;
+        const float fuMinRatio = 25.0f / 208000.0f;
+        for (size_t pIdx = 0; pIdx < placed.size(); ++pIdx)
+        {
+            if (g_farDbg & 1) break;
+            const PlacedInstance& pi = placed[pIdx];
+            if (pi.doorIndex >= 0 || pi.modelIndex >= uniqueModels.size()) continue;
+            if (pi.inVehicle && !pi.riderVisible) continue;
+            if (pi.isSoldier && pi.team < 0) continue;
+            if (pi.isVehicle && pi.position.m_Y <= VEHICLE_PARK_Y + 100.0f) continue;
+            const ModelData& baseMd = uniqueModels[pi.modelIndex];
+            const ModelData* low = nullptr;
+            if (!pi.isSoldier)
+            {
+                if (baseMd.lowdModelIndex != (size_t)-1 && baseMd.lowdModelIndex < uniqueModels.size()) low = &uniqueModels[baseMd.lowdModelIndex];
+                if (low == nullptr) { if (pIdx == g_farAtPlaced) atWhy = "no LOWD model"; continue; }
+                if (baseMd.isAnimated && !LowdOldToken()) low = &baseMd;
+            }
+            const Vector3 bc = QuatRotateVector(pi.rotation, baseMd.boundCenter);
+            const Vector3 wc(pi.position.m_X + bc.m_X, pi.position.m_Y + bc.m_Y, pi.position.m_Z + bc.m_Z);
+            const float r = baseMd.boundRadius;
+            const float dot = -(view[2] * wc.m_X + view[6] * wc.m_Y + view[10] * wc.m_Z + view[14]);
+            if (dot + r <= farB) { if (pIdx == g_farAtPlaced) atWhy = "before the near-scene fade start"; continue; }
+            if (!SphereInFrustum(fr, wc, r)) { if (pIdx == g_farAtPlaced) atWhy = "out of frustum"; continue; }
+            if (s_fuCand.size() >= 512) { if (pIdx == g_farAtPlaced) atWhy = "the 512-record heap is full"; continue; }
+            s_fuCand.push_back({ -(dot + r - farB - 4.0f * r), dot + r, r, pIdx, low, pi.isSoldier, pi.isVehicle, wc });
+            if (pIdx == g_farAtPlaced) { atCand = true; atDist = dot + r; atWhy = "candidate"; }
+        }
+        std::sort(s_fuCand.begin(), s_fuCand.end(), [](const FarCand& a, const FarCand& b) { return a.key > b.key; });
+        uint32_t fuDrawn = 0, fuDrawnSold = 0;
+        uint32_t fuIn[3] = {0, 0, 0}, fuOut[3] = {0, 0, 0};
+        uint32_t fuDropCap = 0, fuDropSold = 0, fuDropRange = 0, fuDropScreen = 0;
+        std::map<std::string, std::pair<uint32_t, uint32_t>> fuCls;
+        for (const FarCand& c : s_fuCand)
+        {
+            const int ck = c.soldier ? 2 : (c.vehicle ? 1 : 0);
+            ++fuIn[ck];
+            int vi = -1; std::string vnm;
+            if (c.vehicle && g_farUnitsDbg)
+            {
+                vi = VehicleIndexForPlaced(c.p);
+                vnm = (vi >= 0 && (size_t)vi < g_vehicles.size()) ? g_vehicles[(size_t)vi].cls : std::string("?");
+                ++fuCls[vnm].first;
+            }
+            if (fuDrawn >= 256) { ++fuDropCap; if (c.p == g_farAtPlaced) atWhy = "over the 256-object far budget"; continue; }
+            if (c.soldier && fuDrawnSold >= 10) { ++fuDropSold; if (c.p == g_farAtPlaced) atWhy = "over the 10-soldier class budget"; continue; }
+            if (c.fDist >= c.r + g_farScene.far) { ++fuDropRange; if (c.p == g_farAtPlaced) atWhy = "past FarSceneRange"; continue; }
+            if (c.r > 0.0f && c.fDist > 0.0001f && fuMinRatio > (c.r * c.r) / (c.fDist * c.fDist))
+            { ++fuDropScreen; if (c.p == g_farAtPlaced) atWhy = "under the 5 px minimum screen size"; continue; }
+            const PlacedInstance& pi = placed[c.p];
+            const ModelData* md = c.md;
+            if (c.soldier)
+            {
+                md = SoldierLowBody(c.p, pi, uniqueModels[pi.modelIndex], uniqueModels);
+                if (md == nullptr) { if (c.p == g_farAtPlaced) atWhy = "no low body"; continue; }
+            }
+            RenderQueueItem fq;
+            QuatToMatrix(pi.rotation, fq.model);
+            fq.model[12] = pi.position.m_X; fq.model[13] = pi.position.m_Y; fq.model[14] = pi.position.m_Z;
+            fq.col[0] = fq.col[1] = fq.col[2] = fq.col[3] = 1.0f;
+            fq.md = md;
+            const float vz = -(view[2] * c.wc.m_X + view[6] * c.wc.m_Y + view[10] * c.wc.m_Z + view[14]);
+            const uint32_t depth = (uint32_t)(fminf(fmaxf(vz / 4000.0f, 0.0001f), 0.9999f) * 65535.0f);
+            for (size_t si = 0; si < md->segments.size(); ++si)
+            {
+                const SegmentData& sd = md->segments[si];
+                fq.sd = &sd;
+                fq.skinned = (sd.interleavedVbo == 0 && md->gpuSkin && sd.skinVbo != 0 && !md->bonePalette.empty());
                 const bool solid = !sd.hardedged && !sd.transparent;
                 fq.key = (solid ? (65535u - depth) : depth) | (solid ? (1u << 26) : 0u) | ((solid && !fq.skinned) ? (1u << 25) : 0u);
                 g_renderQueue.push_back(fq);
+                if (!c.soldier) ++g_farSceneItems;
             }
-            ++g_farSoldiers;
+            if (c.soldier) ++g_farSoldiers;
+            if (c.p == g_farAtPlaced) { atDrawn = true; atWhy = "drawn"; atSegs = (uint32_t)md->segments.size(); atName = md->debugName.c_str(); }
+            if (SpiderLodDbg() && (md->debugName.find("spider") != std::string::npos || uniqueModels[placed[c.p].modelIndex].debugName.find("spider") != std::string::npos))
+            {
+                static float s_spFarNext = -1.0f;
+                if (animClockSec >= s_spFarNext)
+                {
+                    s_spFarNext = animClockSec + 1.0f;
+                    checkpointf("SPIDER2 far drawn t %.1f d %.1f model \"%s\" (base \"%s\")", animClockSec, c.fDist,
+                                md->debugName.c_str(), uniqueModels[placed[c.p].modelIndex].debugName.c_str());
+                }
+            }
+            ++fuDrawn;
+            ++fuOut[ck];
+            if (c.soldier) ++fuDrawnSold;
+            if (c.vehicle && g_farUnitsDbg) ++fuCls[vnm].second;
+        }
+        if (g_farUnitsDbg)
+        {
+            static float s_fuNext = -1.0f;
+            if (animClockSec >= s_fuNext)
+            {
+                s_fuNext = animClockSec + 1.0f;
+                std::string cls;
+                for (const auto& kv : fuCls)
+                {
+                    if (cls.size() > 220) { cls += " ..."; break; }
+                    char b[96]; snprintf(b, sizeof(b), " \"%s\" %u/%u", kv.first.c_str(), kv.second.first, kv.second.second);
+                    cls += b;
+                }
+                checkpointf("FARUNITS t %.1f eye (%.1f,%.1f,%.1f) far %.0f..%.0f | cand static %u veh %u soldier %u -> drawn static %u veh %u soldier %u | dropped cap %u soldiercap %u range %u screen %u | LOWD verts %u | vehicles%s",
+                            animClockSec, camPos.m_X, camPos.m_Y, camPos.m_Z, farB, g_farScene.far,
+                            fuIn[0], fuIn[1], fuIn[2], fuOut[0], fuOut[1], fuOut[2],
+                            fuDropCap, fuDropSold, fuDropRange, fuDropScreen, g_farUnitsLowdVerts, cls.empty() ? " none" : cls.c_str());
+            }
+        }
+        if (g_farUnitsDbg && g_farAtPlaced != SIZE_MAX)
+        {
+            static uint32_t s_fuAtFrame = 0;
+            if ((s_fuAtFrame++ % 3) == 0)
+                checkpointf("FARUNITS farat subject #%u \"%s\" d %.1f m cand %d drawn %d segs %u model \"%s\" (%s)",
+                            (unsigned)g_farAtPlaced, placed[g_farAtPlaced].instName.c_str(), atDist,
+                            (int)atCand, (int)atDrawn, atSegs, atName, atWhy);
         }
     }
     uint32_t calls = 0;
     if (!g_renderQueue.empty()) DrawRenderQueue(view, animClockSec, calls);
     g_renderQueue.swap(nearQueue);
     if (!(g_farDbg & 2)) DrawLowResSheetFar(fr, camPos);
-
     const bool drewFarContent = (g_farSceneItems != farItemsBefore) || (g_farSheetPatches != farSheetsBefore)
                              || (g_farSoldiers != farSoldiersBefore);
     if (drewFarContent && !(g_farDbg & 4)) DrawWater(camPos, view, g_farScene.fogOn,  true);
@@ -1685,7 +1792,6 @@ static void DrawFarScenePass(const std::vector<PlacedInstance>& placed, const st
 }
 
 static const float TERRAIN_PATCH_METERS = 32.0f * 8.0f;
-
 static const int TERRAIN_PS2_PATCH_CELLS = 8;
 static float g_terrainPatchMeters = TERRAIN_PATCH_METERS;
 static float TERRAIN_FAR_SCENE_RANGE = 500.0f;
@@ -1701,7 +1807,6 @@ static bool g_terrainProgSplit = true;
 static bool g_terrainLayerUV = true;
 static bool g_terrainPCFilter = true;
 static bool g_terrainPs2Light = true;
-
 static bool g_terrainBakePs2Grid = false;
 static bool g_bakeGsDbg = false;
 static bool g_terrainAmbDbg = false;
@@ -1713,7 +1818,6 @@ static float TerrainBakeScale()
 {
     return TerrainBakeIsPs2() ? 255.0f / 128.0f : 1.0f;
 }
-
 static void TerrainAmbient(float out[3])
 {
     out[0] = out[1] = out[2] = 0.0f;
@@ -1722,16 +1826,13 @@ static void TerrainAmbient(float out[3])
         out[0] = g_ambTop[0]; out[1] = g_ambTop[1]; out[2] = g_ambTop[2];
     }
 }
-
 static GLint g_terrainUterrLoc = -1, g_terrainClipLoc = -1;
 static GLint g_terrainUVLoc = -1;
 static GLint g_terrainUvMLoc = -1, g_terrainLayLoc = -1, g_terrainLay4Loc = -1;
 static GLint g_terrainDetailPLoc = -1;
 static bool g_terrainDTLX = true;
-
 static int g_terrKas = 0;
 static uint32_t g_terrDynRuns = 0, g_terrFullRuns = 0;
-
 static void KeepAwakeForTests()
 {
     static int s_on = -1; static uint64_t s_lastUs = 0;
@@ -1748,13 +1849,11 @@ static void KeepAwakeForTests()
     s_lastUs = now;
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 }
-
 static bool g_camLog = false;
 static bool g_testCamOn = false; static Vector3 g_testCamEye; static float g_testCamYaw = 0.0f, g_testCamPitch = 0.0f;
 static float g_terrainDetailStrength = 1.0f;
 static GLint g_terrainSkyFarLoc = -1, g_terrainSkyTexLoc = -1, g_terrainCamFwdLoc = -1, g_terrainFogBandLoc = -1;
 static GLint g_terrainCanopyPLoc = -1, g_terrainCanopyALoc = -1, g_terrainCanopyLLoc = -1, g_terrainCanopyTexLoc = -1;
-
 struct TerrainBaseProg
 {
     GLuint prog = 0;
@@ -1764,10 +1863,8 @@ struct TerrainBaseProg
           canopyP = -1, canopyA = -1, canopyL = -1, canopyTex = -1,
           shadowMat = -1;
 };
-
 static TerrainBaseProg g_terrainBase[8];
 static bool g_terrAddOk = false;
-
 struct TerrainLightProg { GLuint prog = 0; GLint mvp = -1, clip = -1, light = -1, col = -1; };
 static TerrainLightProg g_terrLightProg;
 static GLint g_terrainDgLoc = -1;
@@ -1809,7 +1906,6 @@ static void BuildTerrainPatches(TerrainData& td, std::vector<uint32_t>& outIndic
     const float TERRAIN_PATCH_METERS = g_terrainPatchMeters;
     const int nx = (int)ceilf((maxX - minX) / TERRAIN_PATCH_METERS + 1e-3f);
     const int nz = (int)ceilf((maxZ - minZ) / TERRAIN_PATCH_METERS + 1e-3f);
-
     std::vector<uint32_t> patchOf(triCount);
     std::vector<uint32_t> countOf((size_t)(nx * nz), 0);
     for (uint32_t t = 0; t < triCount; ++t)
@@ -2038,3 +2134,4 @@ static GLuint LoadTerrainShader(const char* baseName, const char* defines = null
 
     return program;
 }
+

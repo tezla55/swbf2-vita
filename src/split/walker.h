@@ -1,4 +1,3 @@
-
 #pragma once
 
 void DriveVehicle(size_t vi, float moveX, float moveY, float turnIn, float pitchIn, bool boost, float dt,

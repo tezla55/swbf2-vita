@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "collision_zero.h"
 
@@ -86,7 +85,6 @@ static bool ClosestPointOnTriangleZero(const Vector3& p,
 {
     if (ClosestPointOnTriangleZeroOneSided(p, v0, v1, v2, bailDistance, out, outNormal))
         return true;
-
     return ClosestPointOnTriangleZeroOneSided(p, v0, v2, v1, bailDistance, out, outNormal);
 }
 
@@ -139,7 +137,6 @@ bool FindClosestCollisionZero(const Vector3& pos, const Vector3& moveDir, float 
             for (uint32_t ti : cellIt->second)
             {
                 const CollisionFloorTri& tri = md.solidTris[ti];
-
                 const float tminX = fminf(tri.localA.m_X, fminf(tri.localB.m_X, tri.localC.m_X));
                 if (localPos.m_X + radius < tminX) continue;
                 const float tmaxX = fmaxf(tri.localA.m_X, fmaxf(tri.localB.m_X, tri.localC.m_X));

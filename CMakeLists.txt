@@ -162,6 +162,12 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/s
 # default and no game behaviour changes; the headless build does not use this file's flags.
 target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--defsym=__sce_headroom=0x1000")
 
+# VGLLOGO [P2] (2026-12-09): libvitaGL's vglInit starts its own boot splash (`invoke_splashscreen`);
+# redirect that one reference to __wrap_invoke_splashscreen (src/split/loading.h), which skips it in a
+# mission process (HEAPFIX relaunches one per match) so the logo shows once per boot - the shell's - and
+# not over the whole mission loading screen. Link-time only; the headless build has its own vitaGL stub.
+target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--wrap=invoke_splashscreen")
+
 # MILESTONE 482: the shell's Bink flyover movies. FFmpeg 6.1.2 built with
 # ONLY the bink demuxer + bink/binkaudio decoders (LGPL 2.1+, source and the
 # configure line in third_party/ - see THIRD_PARTY_NOTICES.md). Its headers

@@ -1,4 +1,3 @@
-
 #include "port_state.h"
 #include "camp_entity.h"
 
@@ -11,7 +10,6 @@ static CommandPostState* CampCommandPostByName(const char* name)
     for (CommandPostState& cp : g_commandPosts) if (strcasecmp(cp.name.c_str(), name) == 0) return &cp;
     return nullptr;
 }
-
 static size_t CampPlacedByName(const char* name)
 {
     if (name == nullptr || g_placedForScripts == nullptr) return SIZE_MAX;
@@ -19,18 +17,15 @@ static size_t CampPlacedByName(const char* name)
         if (strcasecmp((*g_placedForScripts)[i].instName.c_str(), name) == 0) return i;
     return SIZE_MAX;
 }
-
 bool CampIsAIUnitPlaced(size_t placedIdx)
 {
     for (const AIUnitState& u : g_aiUnits) if (u.placedIndex == placedIdx) return true;
     return false;
 }
-
 static void* CampCharHandle(int idx)
 {
     if (idx == 0) return g_playerSoldierForScripts;
     const size_t ai = (size_t)(idx - 1);
-
     return (ai < g_aiUnits.size()) ? (void*)(uintptr_t)(ai + 1) : nullptr;
 }
 static int CampCharTeam(int idx)
@@ -38,7 +33,6 @@ static int CampCharTeam(int idx)
     if (idx == 0) return g_playerTeam;
     const size_t ai = (size_t)(idx - 1);
     if (ai >= g_aiUnits.size()) return -1;
-
     return g_aiUnits[ai].homeTeam;
 }
 extern std::string g_playerClassName;
@@ -142,11 +136,22 @@ static int Lua_GetCharacterUnit(lua_State* L)
 {
     const int idx = lua_isnumber(L, 1) ? (int)lua_tonumber(L, 1) : -1;
     void* h = (idx >= 0) ? CampCharHandle(idx) : nullptr;
-
     if (idx >= 1 && (size_t)(idx - 1) < g_aiUnits.size() && g_aiUnits[(size_t)(idx - 1)].life != AI_LIFE_ALIVE) h = nullptr;
     if (h == nullptr) { lua_pushnil(L); return 1; }
     lua_pushlightuserdata(L, h);
     return 1;
+}
+
+static std::string CampEntityRosterList(int team)
+{
+    std::string out;
+    if (team < 0 || (size_t)team >= g_teams.size()) return "(no team)";
+    for (size_t i = 0; i < g_teams[(size_t)team].unitClasses.size(); ++i)
+    {
+        if (!out.empty()) out += ' ';
+        out += g_teams[(size_t)team].unitClasses[i] + "=" + std::to_string(i);
+    }
+    return out.empty() ? "(empty)" : out;
 }
 
 static int Lua_GetCharacterClass(lua_State* L)
@@ -157,14 +162,19 @@ static int Lua_GetCharacterClass(lua_State* L)
     const int team = CampCharTeam(idx);
     if (cls.empty())
     {
-
         lua_pushnumber(L, 0);
         return 1;
     }
     if (team >= 0 && (size_t)team < g_teams.size())
         for (size_t i = 0; i < g_teams[(size_t)team].unitClasses.size(); ++i)
             if (strcasecmp(g_teams[(size_t)team].unitClasses[i].c_str(), cls.c_str()) == 0)
-            { lua_pushnumber(L, (lua_Number)i); return 1; }
+            {
+                checkpointf("CAMPFIX2 GetCharacterClass(%d): \"%s\" -> %u (team %d roster: %s)", idx, cls.c_str(),
+                            (unsigned)i, team, CampEntityRosterList(team).c_str());
+                lua_pushnumber(L, (lua_Number)i); return 1;
+            }
+    checkpointf("CAMPFIX2 GetCharacterClass(%d): class \"%s\" is NOT in team %d's roster - 0 (retail's mClassIndex always exists)",
+                idx, cls.c_str(), team);
     lua_pushnumber(L, 0);
     return 1;
 }
@@ -248,9 +258,7 @@ static int Lua_SetAIDifficulty(lua_State* L)
 void CampInstallEntities(lua_State* L)
 {
     g_campAttackingTeam = 0; g_aiAutoBalanceEnabled = true; g_campClassNames.clear();
-
     for (int i = 0; i < 3; ++i) { AiScriptPlayerModifier()[i] = 0; AiScriptEnemyModifier()[i] = 0; }
-
     AiAutoBalanceLuaOff() = false; AiAutoBalancePlayerMod() = 0; AiAutoBalanceEnemyMod() = 0;
     AiAutoBalanceLastMode() = 3;
     lua_register(L, "SetAIDifficulty", Lua_SetAIDifficulty);

@@ -5,20 +5,15 @@ uniform float3 lightDiffuse;
 uniform float3 lightAmbient;
 
 uniform float3 cameraPos;
-
 uniform float3 camFwd;
-
 uniform float2 fogBand;
 uniform float fogStart;
 uniform float fogEnd;
 
 uniform float4x4 shadowMat;
 uniform float4x4 staticMat;
-
 uniform float4 Uterr;
-
 uniform float4 Uuv;
-
 uniform float4 clipPlane;
 
 void main(
@@ -46,7 +41,6 @@ void main(
 	float4 out gl_Position : POSITION
 ) {
 	gl_Position = mul(float4(position, 1.0f), modelViewProj);
-
 	float2 layerUV = texcoord;
 	if (Uuv.w > -0.5f)
 	{

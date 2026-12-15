@@ -15,7 +15,6 @@ static bool g_consoleOverlay = false;
 static std::unordered_map<std::string, int> g_consoleMissionUnits;
 static std::unordered_map<std::string, std::string> g_consoleWorld;
 static std::unordered_map<std::string, std::vector<float>> g_consoleSky;
-
 static bool ConsoleWorldProp(const std::string& instName, const char* prop, float& out)
 {
     if (!g_consoleOverlay) return false;
@@ -26,7 +25,6 @@ static bool ConsoleWorldProp(const std::string& instName, const char* prop, floa
     out = (float)atof(it->second.c_str());
     return true;
 }
-
 static const std::vector<float>* ConsoleMapVals(const char* key)
 {
     if (!g_consoleOverlay) return nullptr;
@@ -35,21 +33,75 @@ static const std::vector<float>* ConsoleMapVals(const char* key)
     auto it = g_consoleSky.find(k);
     return it == g_consoleSky.end() ? nullptr : &it->second;
 }
-
 static std::string MapObjectiveKey()
 {
     const std::string m = (g_map.mode == "con") ? "conquest" : (g_map.mode == "ctf" ? "ctf" : g_map.mode);
     return "level." + g_map.code + ".objectives." + m;
 }
-
 static const char* const SHELL_LAUNCH_PATH = "ux0:data/swbf2/launch.txt";
 static bool g_fromShell = false;
 static std::vector<std::string> g_playlistRest;
 static const char* const SHELL_RETURN_PATH = "ux0:data/swbf2/shell_return.txt";
+static const char* const SHELL_RESTART_PATH = "ux0:data/swbf2/restart.txt";
+static bool g_restartedRun = false;
+static const char* const SHELL_HANDOFF_TOKEN_PATH = "ux0:data/swbf2/handoff.txt";
+static const char* const BOOT_GEN_PATH = "ux0:data/swbf2/boot_gen.txt";
+static const char* const GC_BATTLE_PATH = "ux0:data/swbf2/gc_battle.txt";
+static const char* const GC_RETURN_PATH = "ux0:data/swbf2/gc_return.txt";
+static int g_bootGen = 0;
+static void WriteHandoffToken();
+static void WriteLaunchFile(const std::vector<std::string>& missions);
+struct RestartLaunchContext { bool present = false; int rules = -1; int fromShell = 0; };
+static bool RestartInPlaceToken()
+{
+    static int s = -1;
+    if (s < 0)
+    {
+        s = 0; char b[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "restartinplace")) s = 1; }
+    }
+    return s == 1;
+}
+static void WriteRestartLaunch(const std::string& mission, const std::vector<std::string>& rest, int rules, bool fromShell)
+{
+    std::vector<std::string> missions;
+    missions.push_back(mission);
+    for (const std::string& m : rest) missions.push_back(m);
+    WriteLaunchFile(missions);
+    FILE* f = fopen(SHELL_RESTART_PATH, "w");
+    if (f != nullptr) { fprintf(f, "rules %d\nfromshell %d\n", rules, fromShell ? 1 : 0); fclose(f); }
+    checkpointf("RESTARTRELOAD launch file: \"%s\" + %u playlist mission(s), rules %d, from shell %d",
+                mission.c_str(), (unsigned)rest.size(), rules, (int)fromShell);
+}
+static RestartLaunchContext TakeRestartLaunchContext()
+{
+    RestartLaunchContext c;
+    FILE* f = fopen(SHELL_RESTART_PATH, "r");
+    if (f == nullptr) return c;
+    char key[32] = {}; int v = 0;
+    while (fscanf(f, "%31s %d", key, &v) == 2)
+    {
+        if (strcmp(key, "rules") == 0) c.rules = v;
+        else if (strcmp(key, "fromshell") == 0) c.fromShell = v;
+    }
+    fclose(f);
+    sceIoRemove(SHELL_RESTART_PATH);
+    c.present = true;
+    return c;
+}
+static void WriteHandoffToken()
+{
+    FILE* f = fopen(SHELL_HANDOFF_TOKEN_PATH, "w");
+    if (f == nullptr) { checkpointf("STALEHANDOFF boot gen %d: could not write the commit token", g_bootGen); return; }
+    fprintf(f, "gen %d\n", g_bootGen);
+    fclose(f);
+}
 static void RelaunchApp(const char* why)
 {
     checkpointf("M480 relaunch: %s", why);
+    WriteHandoffToken();
     const int r = sceAppMgrLoadExec("app0:eboot.bin", nullptr, nullptr);
+    sceIoRemove(SHELL_HANDOFF_TOKEN_PATH);
     checkpointf("M480 sceAppMgrLoadExec failed (0x%08X) - exiting", (unsigned)r);
     sceKernelExitProcess(0);
 }
@@ -61,7 +113,6 @@ static void WriteLaunchFile(const std::vector<std::string>& missions)
         fclose(f);
     }
 }
-
 static void LeaveMission(bool nextInPlaylist)
 {
     if (nextInPlaylist && !g_playlistRest.empty()) { WriteLaunchFile(g_playlistRest); RelaunchApp("next playlist mission"); }
@@ -93,11 +144,9 @@ static void ChooseMission()
     g_map.era = g_map.mission.size() > 4 ? g_map.mission[4] : 'c';
     const size_t us = g_map.mission.find('_');
     g_map.mode = (us != std::string::npos) ? g_map.mission.substr(us + 1) : std::string();
-
     g_map.worldLvl = std::string(GAME_DATA_ROOT) + g_map.code.substr(0, 3) + "/" + g_map.code + ".lvl";
     g_map.worldSubs = { g_map.code + "_" + (g_map.mode == "con" ? std::string("conquest") : g_map.mode) };
 }
-
 static void ResolveMapFromScript()
 {
     for (const DataFileRequest& req : g_dataFileManifest)
@@ -216,7 +265,6 @@ static Level* TimedLevelFromFile(const LibSWBF2::Types::String& path,
             checkpointf("M385 extra open %s: not in the shared copy: %s", key.c_str(), missing.c_str());
             goto plainOpen;
         }
-
         cacheThis = true;
         if (!wantWhole)
         {
@@ -276,7 +324,6 @@ static void ReleaseUnusedSharedLevels()
 
 static SceUID g_logQueueMutex = -1;
 static std::vector<std::string> g_logQueue;
-
 static volatile uint32_t g_logFlushUs = 0, g_logFlushMaxUs = 0;
 static volatile uint32_t g_logBytes = 0;
 static int LogWriterThreadMain(SceSize, void*)
@@ -376,14 +423,12 @@ static void logMemory(const char* label)
             label, info.size_user / 1024, info.size_cdram / 1024, info.size_phycont / 1024);
     }
     NetLogSend(buf);
-
     if (g_log != nullptr)
     {
         fputs(buf, g_log);
         fflush(g_log);
         return;
     }
-
     std::string line(buf);
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
     checkpoint(line.c_str());
@@ -397,14 +442,12 @@ void logMallinfo(const char* label)
         label, (unsigned)(mi.arena / 1024), (unsigned)(mi.uordblks / 1024),
         (unsigned)(mi.fordblks / 1024), (unsigned)(_newlib_heap_size_user / 1024));
     NetLogSend(buf);
-
     if (g_log != nullptr)
     {
         fputs(buf, g_log);
         fflush(g_log);
         return;
     }
-
     std::string line(buf);
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
     checkpoint(line.c_str());
@@ -428,7 +471,6 @@ static void FailForever(const char* reason)
 {
     logf("FAILED: %s\n", reason);
     if (g_log) { fflush(g_log); fclose(g_log); g_log = nullptr; }
-
     sceKernelExitProcess(1);
     for (;;) sceKernelDelayThread(1000000);
 }
@@ -439,6 +481,61 @@ static bool FileExists(const char* path)
     if (f == nullptr) return false;
     fclose(f);
     return true;
+}
+
+static int HandoffTokenGen()
+{
+    FILE* f = fopen(SHELL_HANDOFF_TOKEN_PATH, "r");
+    if (f == nullptr) return -1;
+    char key[16] = {}; int gen = -1;
+    if (fscanf(f, "%15s %d", key, &gen) != 2 || strcmp(key, "gen") != 0) gen = -1;
+    fclose(f);
+    return gen;
+}
+static void DiscardHandoffs()
+{
+    sceIoRemove(SHELL_LAUNCH_PATH);
+    sceIoRemove(SHELL_RESTART_PATH);
+    sceIoRemove(GC_BATTLE_PATH);
+    sceIoRemove(GC_RETURN_PATH);
+    sceIoRemove(SHELL_RETURN_PATH);
+    sceIoRemove(SHELL_HANDOFF_TOKEN_PATH);
+}
+static bool BootHandoffGate()
+{
+    static int old = -1;
+    if (old < 0)
+    {
+        old = 0; char b[512] = {};
+        if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); if (strstr(b, "stalehandoffold")) old = 1; }
+    }
+    int prev = 0;
+    if (FILE* f = fopen(BOOT_GEN_PATH, "r")) { if (fscanf(f, "%d", &prev) != 1) prev = 0; fclose(f); }
+    if (prev < 0 || prev > 1000000000) prev = 0;
+    g_bootGen = prev + 1;
+    if (FILE* f = fopen(BOOT_GEN_PATH, "w")) { fprintf(f, "%d\n", g_bootGen); fclose(f); }
+    else checkpointf("STALEHANDOFF boot gen %d: cannot write %s - hand-offs cannot be checked", g_bootGen, BOOT_GEN_PATH);
+    const bool launchFile = FileExists(SHELL_LAUNCH_PATH);
+    const bool restartFile = FileExists(SHELL_RESTART_PATH);
+    const bool gcBattle = FileExists(GC_BATTLE_PATH);
+    const bool gcReturn = FileExists(GC_RETURN_PATH);
+    const bool shellReturn = FileExists(SHELL_RETURN_PATH);
+    const bool any = launchFile || restartFile || gcBattle || gcReturn || shellReturn;
+    const int tokenGen = HandoffTokenGen();
+    const bool haveToken = FileExists(SHELL_HANDOFF_TOKEN_PATH);
+    const char* what = launchFile || restartFile ? "launch/restart" : (gcBattle ? "gc_battle" : (gcReturn ? "gc_return" : (shellReturn ? "shell_return" : "none")));
+    if (old) { if (any || haveToken) checkpointf("STALEHANDOFF stalehandoffold: the old rule trusts the card (launch %d restart %d gc_battle %d gc_return %d token gen %d)", (int)launchFile, (int)restartFile, (int)gcBattle, (int)gcReturn, tokenGen); return true; }
+    if (!any && !haveToken) { checkpointf("STALEHANDOFF boot gen %d: no hand-off pending", g_bootGen); return true; }
+    if (haveToken && tokenGen == g_bootGen - 1)
+    {
+        sceIoRemove(SHELL_HANDOFF_TOKEN_PATH);
+        checkpointf("STALEHANDOFF boot gen %d: hand-off accepted (%s; token gen %d, the process before this one)", g_bootGen, what, tokenGen);
+        return true;
+    }
+    checkpointf("STALEHANDOFF boot gen %d: STALE hand-off removed (%s; token %s gen %d, expected gen %d) - the shell/menus",
+                g_bootGen, what, haveToken ? "present" : "missing", tokenGen, g_bootGen - 1);
+    DiscardHandoffs();
+    return false;
 }
 
 static GLuint LoadTGATexture(const char* path)
@@ -483,7 +580,6 @@ static GLuint LoadTGATexture(const char* path)
     std::vector<uint8_t> rgba((size_t)w * h * 4);
     for (uint32_t srcRow = 0; srcRow < h; ++srcRow)
     {
-
         uint32_t dstRow = topDown ? srcRow : (h - 1 - srcRow);
         for (uint32_t x = 0; x < w; ++x)
         {
@@ -533,7 +629,6 @@ static bool SliceTriangleAtY(const float vx[3], const float vy[3], const float v
 }
 
 static const float AI_WALKABLE_NY_MIN = 0.6428f;
-
 static const float AI_STEP_UP_REACH = 0.8f;
 
 int64_t PackGridCell(int32_t cx, int32_t cz)
@@ -567,7 +662,6 @@ static void ComputeSmoothTerrainNormals(const Vector3* verts, uint32_t vCount,
         const Vector3& p2 = verts[i2];
         Vector3 e1(p1.m_X - p0.m_X, p1.m_Y - p0.m_Y, p1.m_Z - p0.m_Z);
         Vector3 e2(p2.m_X - p0.m_X, p2.m_Y - p0.m_Y, p2.m_Z - p0.m_Z);
-
         Vector3 fn(
             e1.m_Y * e2.m_Z - e1.m_Z * e2.m_Y,
             e1.m_Z * e2.m_X - e1.m_X * e2.m_Z,
@@ -729,7 +823,6 @@ bool GetTerrainHeightAt(const TerrainData& td, float x, float z, float& outY, Ve
                 return true;
             }
         }
-
         return false;
     }
 
@@ -794,7 +887,6 @@ Vector3 QuatRotateVector(const Vector4& q, const Vector3& v)
 }
 
 static char g_floorSupportName[64] = "none";
-
 static uint32_t g_floorQueries = 0, g_floorTriVisits = 0;
 static std::vector<uint32_t> g_floorModelVisits;
 static const ModelData* g_floorModelBase = nullptr;
@@ -854,13 +946,11 @@ static bool GetModelFloorHeightAt(const ModelData& md, const PlacedInstance& pi,
 
         const float worldYHere = pi.position.m_Y + localY;
         if (worldYHere > acceptMaxWorldY || worldYHere < acceptMinWorldY) continue;
-
         {
             const float ys[3] = { tri.localA.m_Y, tri.localB.m_Y, tri.localC.m_Y };
             const float ySpan = fmaxf(ys[0], fmaxf(ys[1], ys[2])) - fminf(ys[0], fminf(ys[1], ys[2]));
             if (ySpan > 0.25f)
             {
-
                 const float e1x = tri.localB.m_X - tri.localA.m_X, e1y = tri.localB.m_Y - tri.localA.m_Y, e1z = tri.localB.m_Z - tri.localA.m_Z;
                 const float e2x = tri.localC.m_X - tri.localA.m_X, e2y = tri.localC.m_Y - tri.localA.m_Y, e2z = tri.localC.m_Z - tri.localA.m_Z;
                 const float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
@@ -870,7 +960,6 @@ static bool GetModelFloorHeightAt(const ModelData& md, const PlacedInstance& pi,
         }
         if (worldYHere > steepRejectAboveWorldY)
         {
-
             const float e1x = tri.localB.m_X - tri.localA.m_X, e1y = tri.localB.m_Y - tri.localA.m_Y, e1z = tri.localB.m_Z - tri.localA.m_Z;
             const float e2x = tri.localC.m_X - tri.localA.m_X, e2y = tri.localC.m_Y - tri.localA.m_Y, e2z = tri.localC.m_Z - tri.localA.m_Z;
             const float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
@@ -898,14 +987,12 @@ bool GetCombinedGroundHeightAt(const TerrainData& terrainData, const std::vector
 {
     size_t refusedPlaced = SIZE_MAX;
     float refusedY = -1e30f;
-
     float terrainY = 0.0f;
     Vector3 terrainN(0.0f, 1.0f, 0.0f);
     const bool terrainFound = GetTerrainHeightAt(terrainData, x, z, terrainY, terrainN, terrainHint);
     bool have = false;
 
     const float FLOOR_STEP_TOLERANCE = 1.78f;
-
     const float FLOOR_FALL_TOLERANCE = 8.0f;
     for (size_t fpi = 0; fpi < placed.size(); ++fpi)
     {
@@ -922,13 +1009,11 @@ bool GetCombinedGroundHeightAt(const TerrainData& terrainData, const std::vector
         if (dx * dx + dz * dz > reach * reach) continue;
 
         float floorY;
-
         const float modelStepReach = (g_groundStepReachOverride > -100.0f) ? g_groundStepReachOverride
                                      : aiWalker ? AI_STEP_UP_REACH : FLOOR_STEP_TOLERANCE;
         const bool aiFloorFound = GetModelFloorHeightAt(fmd, fp, x, currentY, z, floorY,
                 currentY + modelStepReach, currentY - FLOOR_FALL_TOLERANCE,
                 aiWalker ? currentY + 0.05f : 1e30f);
-
         if (aiWalker && outRefusedStep)
         {
             float legacyY;
@@ -942,7 +1027,6 @@ bool GetCombinedGroundHeightAt(const TerrainData& terrainData, const std::vector
             }
         }
         if (!aiFloorFound) continue;
-
         if (floorY > currentY + modelStepReach) continue;
         if (floorY < currentY - FLOOR_FALL_TOLERANCE) continue;
         if (!have || floorY > outY)
@@ -1054,7 +1138,6 @@ static bool GetCeilingHeightAt(const std::vector<ModelData>& uniqueModels,
 
             const float localY = tri.localA.m_Y + u * (tri.localC.m_Y - tri.localA.m_Y) + v * (tri.localB.m_Y - tri.localA.m_Y);
             const float worldYHere = fp.position.m_Y + localY;
-
             if (worldYHere <= fromHeadY || worldYHere > toHeadY) continue;
             if (!found || worldYHere < outY) { outY = worldYHere; found = true; }
         }
@@ -1068,7 +1151,6 @@ static bool    g_axisCalibrated = false;
 
 static float ReadAxisFrom(uint8_t raw, uint8_t centre)
 {
-
     if (centre < 96 || centre > 160) centre = 128;
     const float span = 128.0f;
     float v = ((float)raw - (float)centre) / span;
@@ -1094,7 +1176,6 @@ Vector3 GetRight(float yaw)
 
 float g_camRoll = 0.0f, g_camRollAt = -1e9f;
 float CamRollNow() { return g_camRoll; }
-
 float g_flyCamTele[12] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
 static float YawFromForward(float fx, float fz)
@@ -1120,7 +1201,6 @@ static void QuatToMatrix(const Vector4& qIn, float m[16])
 }
 
 struct Glyph { char c; uint8_t rows[5]; };
-
 static const Glyph FONT_GLYPHS[] = {
     {'0', {7,5,5,5,7}}, {'1', {2,6,2,2,7}}, {'2', {7,1,7,4,7}},
     {'3', {7,1,7,1,7}}, {'4', {5,5,7,1,1}}, {'5', {7,4,7,1,7}},
@@ -1149,7 +1229,6 @@ static const uint8_t* FindGlyph(char c)
 }
 
 bool g_worldAlphaMask = false;
-
 static bool g_opaqueAlphaWrite = true;
 void ApplyPass(const RenderPass& p)
 {
@@ -1291,11 +1370,8 @@ static const HudMeshInfo* FindHudMeshInfo(int slot, const std::string& name)
     for (const HudMeshInfo& m : kHudMeshInfo) if (m.slot == slot && strcasecmp(m.name, name.c_str()) == 0) return &m;
     return nullptr;
 }
-
 static const float kHudSlotK1 = 77.0f / 0.8f, kHudSlotK2 = 25.5f / 0.5f;
-
 static const float kHudIconPxPerUnit = 120.3f;
-
 static bool g_hudIconSizeOld = false;
 static void DrawHudWeaponModel(const std::vector<ModelData>& uniqueModels, size_t modelIndex,
                                float posXFrac, float posYFrac, float targetRadiusPx,
@@ -1338,7 +1414,6 @@ static void DrawHudWeaponModel(const std::vector<ModelData>& uniqueModels, size_
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexBinding);
 
     {
-
         const bool flatInX = (md.boundRadius > 0.0f && md.boundHalfX <= 0.05f * md.boundRadius);
         const bool flatIcon = (md.boundRadius > 0.0f && md.boundHalfZ <= 0.05f * md.boundRadius) || flatInX;
         if (flatIcon)
@@ -1349,7 +1424,6 @@ static void DrawHudWeaponModel(const std::vector<ModelData>& uniqueModels, size_
             glTranslatef(-md.boundCenter.m_X, -md.boundCenter.m_Y, -md.boundCenter.m_Z);
             glColor4f(1.0f, 1.0f, 1.0f, 0.98f);
             glEnableClientState(GL_VERTEX_ARRAY);
-
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
             {
@@ -1360,7 +1434,6 @@ static void DrawHudWeaponModel(const std::vector<ModelData>& uniqueModels, size_
                         (unsigned)md.segments[0].texId, md.segments[0].texName.c_str(), (void*)md.segments[0].uvs,
                         (unsigned)md.segments[0].hudColors.size(), scale, hx, hy);
             }
-
             glDisableClientState(GL_VERTEX_ARRAY);
             for (const SegmentData& sd : md.segments)
             {
@@ -1368,7 +1441,6 @@ static void DrawHudWeaponModel(const std::vector<ModelData>& uniqueModels, size_
                 const bool plainWhite = (sd.texId == 0 || sd.texName == "hud_white" || sd.texName == "white" || sd.uvs == nullptr);
                 if (plainWhite) glDisable(GL_TEXTURE_2D);
                 else { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, sd.texId); }
-
                 const bool haveCols = plainWhite && (sd.hudColors.size() == (size_t)sd.vCount * 4);
                 const bool haveUv = (sd.uvs != nullptr && sd.uvCount >= sd.vCount);
                 auto vtx = [&](uint16_t k) {
@@ -1451,12 +1523,10 @@ static void DrawHudWeaponModel(const std::vector<ModelData>& uniqueModels, size_
     else
     {
     glRotatef(-20.0f, 1.0f, 0.0f, 0.0f);
-
     const bool zThinnest = solidIcon && md.boundHalfZ < md.boundHalfX
         && md.boundHalfZ * md.boundHalfZ < md.boundRadius * md.boundRadius - md.boundHalfX * md.boundHalfX - md.boundHalfZ * md.boundHalfZ;
     if (!zThinnest)
     glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
-
     glTranslatef(-md.boundCenter.m_X, -md.boundCenter.m_Y, -md.boundCenter.m_Z);
     }
 
@@ -1569,7 +1639,6 @@ static void DrawOverlayText(const char* text, float x0, float y0, float pixelSiz
     glEnableClientState(GL_VERTEX_ARRAY);
     glVertexPointer(2, GL_FLOAT, 0, verts.data());
     glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(verts.size() / 2));
-
     ApplyPass(PASS_WORLD_BASELINE);
 
     glMatrixMode(GL_PROJECTION);
@@ -1577,3 +1646,4 @@ static void DrawOverlayText(const char* text, float x0, float y0, float pixelSiz
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
 }
+

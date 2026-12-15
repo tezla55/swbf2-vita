@@ -1,6 +1,10 @@
 
 std::map<std::string, VehicleClassDef> g_vehicleClassDefs;
 
+static bool g_rdSpaceVehDbg = false;
+static bool g_rdSpaceVehCamDbg = false;
+static bool g_spaTurretSndOldDbg = false;
+
 static bool SpaceVehOldToken(const char* name)
 {
     static std::string s_auto;
@@ -33,12 +37,10 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
 {
     if (lvl == nullptr || g_vehicleClassDefs.count(cls)) return;
     const std::string label = ClassLabelOf(lvl, cls.c_str());
-
     if (label != "hover" && label != "walker" && label != "flyer" && label != "commandflyer" && label != "commandwalker" && label != "commandhover"
         && label != "armedbuilding" && label != "portableturret" && label != "remoteterminal" && label != "defensegridturret") return;
     if (label == "commandflyer" && SpaceVehOldToken("laatold")) return;
     Level* activeLvl = lvl;
-
     std::vector<const EntityClass*> chain;
     for (const EntityClass* cur = GetEntityClassAnyLevel(activeLvl, cls.c_str(), activeLvl); cur != nullptr && chain.size() < 16; )
     {
@@ -50,13 +52,11 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
     if (chain.empty()) return;
 
     VehicleClassDef d; d.name = cls; d.label = label; d.seats = 0;
-
+    const bool seatOld = SpaceVehOldToken("flyerseatold");
     const int kMaxGunSeats = SpaceVehOldToken("seatsold") ? 2 : MAX_GUN_SEATS;
-
     d.hasBarrier = (label != "walker" && label != "commandwalker" && label != "remoteterminal");
     d.isTurret = (label == "armedbuilding" || label == "portableturret" || label == "defensegridturret");
     d.isRemoteTerminal = (label == "remoteterminal");
-
     if (label == "hover" || label == "treaded" || label == "walker" || label == "commandwalker" || label == "droid")
         d.camTension = VehicleClassDef::CamTension{ {12.0f, 12.0f, 12.0f, 12.0f, 12.0f, 12.0f}, 3.4e38f };
     auto H = [](const char* n) { return LibSWBF2::FNV::Hash(String(n)); };
@@ -97,25 +97,19 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
         hPilotType = H("PilotType"), hAutoFire = H("AutoFire"),
         hMaxPitchSpd = H("MaxPitchSpeed"),
         hAiRadius = H("AICollisionRadius"), hPitchTurnF = H("PitchTurnFactor"),
-
         hMinSpd = H("MinSpeed"), hMidSpd = H("MidSpeed"), hBank = H("BankAngle"), hBankF = H("BankFilter"),
         hLevelF = H("LevelFilter"), hPitchF = H("PitchFilter"), hPitchFD = H("PitchFilterDecel"),
         hTakeoffT = H("TakeoffTime"), hTakeoffS = H("TakeoffSpeed"), hTakeoffH = H("TakeoffHeight"),
         hLandingT = H("LandingTime"), hLandingS = H("LandingSpeed"), hLandedH = H("LandedHeight"),
         hTurnFD = H("TurnFilterDecel"), hPitchBU = H("PitchBuildupMultiplier"), hTurnBU = H("TurnBuildupMultiplier"),
         hLevelFL = H("LevelFilterLanding"), hRollR = H("RollRate"), hMomF = H("MomentumFilter"), hThrPitch = H("ThrustPitchAngle"),
-
         hETrickS = H("EnergyTrickDrainSingleTap"), hETrickD = H("EnergyTrickDrainDoubleTap"),
         hTrickRoll = H("TrickRollSpeed"), hTrickFlip = H("TrickFlipSpeed"),
         hTrickStrafe = H("TrickSideRollStrafeSpeed"),
         hTowNode = H("TowCableCollision"),
-
         hCollThr = H("CollisionThreshold"), hCollScale = H("CollisionScale"), hCollInflict = H("CollisionInflict"),
-
         hFlyerVsFlyer = H("PathFollowerFlyerVsFlyer"),
-
         hBlurEffect = H("BlurEffect"), hBlurStart = H("BlurStart");
-
     auto ParseCamTension = [&](LibSWBF2::FNVHash h, const char* v, VehicleClassDef::CamTension& t) -> bool {
         int axis = (h == hMoveTX) ? 0 : (h == hMoveTY) ? 1 : (h == hMoveTZ) ? 2 : -1;
         if (axis >= 0)
@@ -134,22 +128,37 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
         List<LibSWBF2::FNVHash> hs; List<String> vs;
         ec->GetAllProperties(hs, vs);
         int curWeaponSec = -1;
+        int curGunSeat = -1;
+        auto gunSeatIdx = [&]() -> int {
+            if (!seatOld) return curGunSeat;
+            return (d.seats >= 2 && d.seats <= 1 + kMaxGunSeats) ? (int)(d.seats - 2) : -1;
+        };
         for (size_t i = 0; i < hs.Size() && i < vs.Size(); ++i)
         {
             const LibSWBF2::FNVHash h = hs[i];
             const char* v = vs[i].Buffer();
-            if (h == hFlyer || h == hWalker || h == hBuildingSec) { ++d.seats; continue; }
+            if (h == hFlyer || h == hWalker || h == hBuildingSec)
+            {
+                if (seatOld) { ++d.seats; continue; }
+                int num = -1;
+                if (strncasecmp(v, "TURRET", 6) == 0) { num = atoi(v + 6); if (num < 1) num = 1; if (num > kMaxGunSeats) num = kMaxGunSeats; }
+                if (num > 0)
+                {
+                    curGunSeat = num - 1;
+                    if (d.gunSeats.size() <= (size_t)curGunSeat) d.gunSeats.resize((size_t)curGunSeat + 1);
+                    if (d.seats < num + 1) d.seats = num + 1;
+                }
+                else { curGunSeat = -1; if (d.seats < 1) d.seats = 1; }
+                continue;
+            }
             if (h == hRespawn) { d.respawnTime = (float)atof(v); continue; }
             if (h == hDeadGeom) { d.deadGeometry = v; continue; }
             if (h == hUnbuiltGeom) { d.unbuiltGeometry = v; continue; }
-
             if (h == hMaxHealth) { d.maxHealth = (float)atof(v); continue; }
             if (h == hAiRadius) { d.aiRadiusRow = (float)atof(v); continue; }
-
             if (h == hCollThr)   { sscanf(v, "%f %f %f", &d.collThreshold[0], &d.collThreshold[1], &d.collThreshold[2]); continue; }
             if (h == hCollScale) { sscanf(v, "%f %f %f", &d.collScale[0], &d.collScale[1], &d.collScale[2]); continue; }
             if (h == hCollInflict){ d.collInflict = (float)atof(v); continue; }
-
             if (h == hFlyerVsFlyer) { d.flyerVsFlyer = atoi(v) != 0; continue; }
             if (h == hReboard) { d.timeTilReboard = (float)atof(v); continue; }
             if (h == hEject)   { d.timeRequiredToEject = (float)atof(v); continue; }
@@ -166,13 +175,10 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
             if (h == hSpawnLoc) { d.spawnPoints.push_back(Vec3FromOdf(v)); continue; }
             if (h == hMapTex)   { d.mapTexture = v; continue; }
             if (h == hMapScale) { d.mapScale = (float)atof(v); continue; }
-
-            if (h == hFovThird && !(d.seats >= 2 && d.seats <= 1 + kMaxGunSeats)) { d.thirdPersonFov = (float)atof(v); continue; }
-
+            if (h == hFovThird && gunSeatIdx() < 0) { d.thirdPersonFov = (float)atof(v); continue; }
             if (h == hFovFx)    { d.fovEffect3rd = (float)atof(v); continue; }
             if (h == hFovFxMin) { d.fovFxMin = Vec3FromOdf(v); continue; }
             if (h == hFovFxMax) { d.fovFxMax = Vec3FromOdf(v); continue; }
-
             if (h == hBlurEffect) { d.blurEffect = (float)atof(v); continue; }
             if (h == hBlurStart)  { d.blurStart = (float)atof(v); continue; }
             if (h == hWheelSec) { d.wheels.push_back(VehicleClassDef::Wheel()); continue; }
@@ -188,7 +194,6 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
             if (h == hReserve) { d.reserveOneForPlayer = atoi(v) != 0; d.reserveAuthored = true; continue; }
             if (h == hAISize)
             {
-
                 if      (strcasecmp(v, "SOLDIER") == 0) d.aiSizeFlag = 1;
                 else if (strcasecmp(v, "HOVER") == 0)   d.aiSizeFlag = 2;
                 else if (strcasecmp(v, "SMALL") == 0)   d.aiSizeFlag = 4;
@@ -202,12 +207,12 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
                 d.springs.push_back(sp); continue;
             }
             if (h == hSpringLen) { if (!d.springs.empty()) d.springs.back().length = (float)atof(v); continue; }
-            if (d.seats >= 2 && d.seats <= 1 + kMaxGunSeats)
+            const int gsi = gunSeatIdx();
+            if (gsi >= 0)
             {
-                const size_t g = (size_t)(d.seats - 2);
+                const size_t g = (size_t)gsi;
                 if (d.gunSeats.size() <= g) { d.gunSeats.resize(g + 1); seatAimerGroup = 0; }
                 VehicleClassDef::GunSeat& gs = d.gunSeats[g];
-
                 auto aimerAt = [&]() -> VehicleClassDef::GunSeat::Aimer& {
                     while (gs.aimers.size() <= seatAimerGroup) gs.aimers.push_back(VehicleClassDef::GunSeat::Aimer());
                     return gs.aimers[seatAimerGroup]; };
@@ -227,7 +232,6 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
                 else if (ParseCamTension(h, v, gs.camTension)) {}
                 else if (h == hYawLim)    sscanf(v, "%f %f", &gs.yawMin, &gs.yawMax);
                 else if (h == hPitchLim)  sscanf(v, "%f %f", &gs.pitchMin, &gs.pitchMax);
-
                 else if (h == hTurn && label != "armedbuilding" && label != "defensegridturret")  gs.turnRate = (float)atof(v);
                 else if (h == hPitch && label != "armedbuilding" && label != "defensegridturret") gs.pitchRate = (float)atof(v);
                 else if (h == hMaxTurn && (label == "armedbuilding" || label == "defensegridturret"))      gs.turnRate = (float)atof(v);
@@ -243,13 +247,12 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
                 else if (h == hPilotExposed) gs.pilotExposed = atoi(v) != 0;
                 continue;
             }
-            if (d.seats > 1 + kMaxGunSeats) continue;
-            if (d.seats <= 1 && h == hPilotPos)  { d.drvPilotPosition = v; continue; }
-            if (d.seats <= 1 && h == hPilotExposed) { d.drvPilotExposed = atoi(v) != 0; continue; }
-
-            if (d.seats <= 1 && h == hAnimPilotPos) { if (d.drvPilotPosition.empty()) d.drvPilotPosition = v; continue; }
-            if (d.seats <= 1 && h == hPilot9) { d.drvHasPilotAnim = true; continue; }
-            if (d.seats <= 1 && h == hPilotAnim) { d.drvPilotAnimation = v; d.drvHasPilotAnim = true; continue; }
+            if (seatOld && d.seats > 1 + kMaxGunSeats) continue;
+            if (gsi < 0 && h == hPilotPos)  { d.drvPilotPosition = v; continue; }
+            if (gsi < 0 && h == hPilotExposed) { d.drvPilotExposed = atoi(v) != 0; continue; }
+            if (gsi < 0 && h == hAnimPilotPos) { if (d.drvPilotPosition.empty()) d.drvPilotPosition = v; continue; }
+            if (gsi < 0 && h == hPilot9) { d.drvHasPilotAnim = true; continue; }
+            if (gsi < 0 && h == hPilotAnim) { d.drvPilotAnimation = v; d.drvHasPilotAnim = true; continue; }
             if      (h == hSetAlt)  d.setAltitude = (float)atof(v);
             else if (h == hGrav)    d.gravityScale = (float)atof(v);
             else if (h == hLiftS)   d.liftSpring = (float)atof(v);
@@ -291,7 +294,6 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
             else if (h == hTurnBU)   d.turnBuildup = (float)atof(v);
             else if (h == hLevelFL)  d.levelFilterLanding = (float)atof(v);
             else if (h == hRollR)    d.rollRate = (float)atof(v);
-
             else if (h == hETrickS)  d.energyTrickSingle = (float)atof(v);
             else if (h == hETrickD)  d.energyTrickDouble = (float)atof(v);
             else if (h == hTrickRoll) d.trickRollSpeed = (float)atof(v);
@@ -317,7 +319,6 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
             else if (h == hTO)      d.trackOffset = Vec3FromOdf(v);
             else if (h == hTilt)    d.tiltValue = (float)atof(v);
             else if (ParseCamTension(h, v, d.camTension)) {}
-
             else if (h == hWeapSec) { curWeaponSec = atoi(v) - 1; if (curWeaponSec < 0) curWeaponSec = 0;
                                       if ((size_t)curWeaponSec >= d.weapons.size()) d.weapons.resize((size_t)curWeaponSec + 1); }
             else if (h == hWeap)    { if (curWeaponSec < 0) curWeaponSec = 0;
@@ -344,6 +345,7 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
         }
     }
     if (d.seats < 1) d.seats = 1;
+    if (!seatOld && d.seats < 1 + (int)d.gunSeats.size()) d.seats = 1 + (int)d.gunSeats.size();
     {
         float r = 0.0f;
         for (const VehicleSpring& sp : d.springs) r = fmaxf(r, sqrtf(sp.x * sp.x + sp.z * sp.z));
@@ -404,6 +406,72 @@ static void ParseVehicleClass(Level* lvl, const std::string& cls)
 
 void LoadEffectDefs(const Level* lvl, const char* what, const char* nameFilter);
 static std::map<std::string, size_t> g_localWeaponModels;
+static std::map<std::string, JetWingEffect> g_classJetWings;
+static bool FxGeomWingFrames(const Level* lvl, const std::string& fxName, JetWingEffect& out)
+{
+    if (lvl == nullptr || fxName.empty()) return false;
+    const uint32_t want = LibSWBF2::FNV::Hash(String(fxName.c_str()));
+    const uint32_t hPE = LibSWBF2::FNV::Hash(String("ParticleEmitter")), hGeo = LibSWBF2::FNV::Hash(String("Geometry")),
+                   hType = LibSWBF2::FNV::Hash(String("Type")), hModel = LibSWBF2::FNV::Hash(String("Model")),
+                   hStart = LibSWBF2::FNV::Hash(String("StartDelay")), hBurst = LibSWBF2::FNV::Hash(String("BurstDelay")),
+                   hTrans = LibSWBF2::FNV::Hash(String("Transformer")), hLife = LibSWBF2::FNV::Hash(String("LifeTime")),
+                   hMaxLod = LibSWBF2::FNV::Hash(String("MaxLodDist")),
+                   hSp = LibSWBF2::FNV::Hash(String("Spawner")), hOff = LibSWBF2::FNV::Hash(String("Offset")),
+                   hCirc = LibSWBF2::FNV::Hash(String("Circle"));
+    auto rangeZero = [&](const Field* scope) -> bool {
+        if (scope == nullptr) return true;
+        for (const char* k : { "PositionX", "PositionY", "PositionZ" })
+        {
+            List<const Field*> l = scope->m_Scope.GetFields(LibSWBF2::FNV::Hash(String(k)));
+            if (l.Size() && (fabsf(l[0]->GetFloat(0)) > 0.001f || (l[0]->GetNumValues() > 1 && fabsf(l[0]->GetFloat(1)) > 0.001f))) return false;
+        }
+        return true;
+    };
+    std::function<void(const Field*)> walk = [&](const Field* pe)
+    {
+        const List<const Field*> geo = pe->m_Scope.GetFields(hGeo);
+        if (geo.Size())
+        {
+            List<const Field*> ty = geo[0]->m_Scope.GetFields(hType), mo = geo[0]->m_Scope.GetFields(hModel);
+            if (ty.Size() && mo.Size() && strcasecmp(ty[0]->GetString(0).Buffer(), "GEOMETRY") == 0)
+            {
+                List<const Field*> sp = pe->m_Scope.GetFields(hSp);
+                const Field* circ = nullptr; const Field* off = nullptr;
+                if (sp.Size()) { List<const Field*> a = sp[0]->m_Scope.GetFields(hCirc), b = sp[0]->m_Scope.GetFields(hOff); if (a.Size()) circ = a[0]; if (b.Size()) off = b[0]; }
+                std::string m = mo[0]->GetString(0).Buffer();
+                if (m.size() > 4 && strcasecmp(m.c_str() + m.size() - 4, ".msh") == 0) m.resize(m.size() - 4);
+                if (!rangeZero(circ) || !rangeZero(off)) { logf("JETWINGS %s: GEOMETRY emitter \"%s\" has a spawn offset - not drawn\n", fxName.c_str(), m.c_str()); }
+                else if (!m.empty())
+                {
+                    JetWingFrame f; f.model = m;
+                    List<const Field*> st = pe->m_Scope.GetFields(hStart);
+                    if (st.Size()) f.start = st[0]->GetFloat(0);
+                    List<const Field*> tr = pe->m_Scope.GetFields(hTrans);
+                    if (tr.Size()) { List<const Field*> lt = tr[0]->m_Scope.GetFields(hLife); if (lt.Size()) f.life = lt[0]->GetFloat(0); }
+                    out.frames.push_back(f);
+                }
+            }
+            List<const Field*> bd = pe->m_Scope.GetFields(hBurst);
+            if (bd.Size() && bd[0]->GetFloat(0) > 0.001f) out.burst = bd[0]->GetFloat(0);
+            List<const Field*> ml = pe->m_Scope.GetFields(hMaxLod);
+            if (ml.Size() && ml[0]->GetFloat(0) > 0.001f) out.maxLod = ml[0]->GetFloat(0);
+            List<const Field*> kids = geo[0]->m_Scope.GetFields(hPE);
+            for (size_t k = 0; k < kids.Size(); ++k) walk(kids[k]);
+            List<const Field*> own = pe->m_Scope.GetFields(hPE);
+            for (size_t k = 0; k < own.Size(); ++k) walk(own[k]);
+        }
+    };
+    const List<const Config*> cfgs = lvl->GetConfigs(EConfigType::Effect);
+    for (size_t c = 0; c < cfgs.Size(); ++c)
+    {
+        if (cfgs[c]->m_Name != want) continue;
+        List<const Field*> pes = cfgs[c]->GetFields(hPE);
+        for (size_t e = 0; e < pes.Size(); ++e) walk(pes[e]);
+        return !out.frames.empty();
+    }
+    return false;
+}
+static std::map<std::string, size_t> g_lateWeaponModelIndex;
 static void LoadExternalModelsMixed(const std::string& lvlPath,
     const std::vector<const char*>& directModelNames,
     const std::vector<const char*>& entityClassNames,
@@ -464,7 +532,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
     {
         if (n == nullptr) continue;
         const std::string cls(n);
-
         {
             std::string rs;
             if (!g_unitClassRootScale.count(cls) && GetPropertyValueInherited(extLvl, cls.c_str(), "SkeletonRootScale", rs) && atof(rs.c_str()) > 0.0)
@@ -493,7 +560,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                      cls.c_str());
             }
         }
-
         bool isHeroCls = cls.find("_hero_") != std::string::npos;
         for (const TeamInfo& ti : g_teams) if (ti.heroClass == cls) isHeroCls = true;
         if (isHeroCls && g_unitClassAnimName.find(cls) == g_unitClassAnimName.end())
@@ -511,7 +577,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
             else g_unitClassAnimName[cls] = "";
         }
         ReadClassUnlockCost(extLvl, cls);
-
         if (g_unitClassWeapon.find(cls) != g_unitClassWeapon.end()) continue;
         try
         {
@@ -524,7 +589,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 List<String> names, ammos, chans;
                 GetPropertyListInherited(extLvl, cls.c_str(), "WeaponName", names);
                 GetPropertyListInherited(extLvl, cls.c_str(), "WeaponAmmo", ammos);
-
                 if (names.Size() == 0)
                 {
                     for (int n = 1; n <= 8; ++n)
@@ -540,7 +604,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 {
                     const std::string wn = names[i].Buffer();
                     if (wn.empty()) continue;
-
                     const int wIdx = ResolveWeaponByName(extLvl, wn);
                     lo.slotWeapon.push_back(wIdx);
                     lo.slotName.push_back(wn);
@@ -548,13 +611,10 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                     lo.slotChannel.push_back((i < chans.Size()) ? atoi(chans[i].Buffer()) : 0);
                 }
                 ReadClassJetpack(extLvl, cls, lo);
-
                 { float ne = 0.0f; if (GetFloatPropertyInherited(extLvl, cls.c_str(), "NoEnterVehicles", ne)) lo.noEnterVehicles = (ne != 0.0f); }
-
                 for (size_t rsi = 0; rsi < lo.slotName.size(); ++rsi)
                 {
                     const std::string& rwn = lo.slotName[rsi];
-
                     if (rwn.find("autoturret_dispenser") != std::string::npos && !g_autoturretClass.count(rwn))
                     {
                         std::string tord;
@@ -562,7 +622,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                         {
                             ParseVehicleClass(extLvl, tord);
                             g_autoturretClass[rwn] = tord;
-
                             auto vd = g_vehicleClassDefs.find(tord);
                             if (vd != g_vehicleClassDefs.end() && !vd->second.gunSeats.empty())
                             {
@@ -594,7 +653,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 if (!lo.slotWeapon.empty())
                 {
                     g_unitClassLoadout[cls] = lo;
-
                     if (idx < 0 && lo.slotWeapon[0] >= 0)
                     {
                         g_unitClassWeapon[cls] = lo.slotWeapon[0];
@@ -610,7 +668,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                         dump += b;
                     }
                     logf("  M180 loadout \"%s\":%s\n", cls.c_str(), dump.c_str());
-
                     {
                         std::string prim, ord;
                         for (size_t i = 0; i < lo.slotName.size(); ++i)
@@ -648,25 +705,132 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
 
     std::map<std::string, size_t> geometryToModelIndex;
 
-    auto buildFromModel = [&](const std::string& geomName) -> size_t
+    static int s_spiderColOld = -1;
+    if (s_spiderColOld < 0) { s_spiderColOld = AutotestHas("spidercolold") ? 1 : 0; }
+    auto buildFromModel = [&](const std::string& geomName, const char* clsName = nullptr) -> size_t
     {
-        auto already = geometryToModelIndex.find(geomName);
-        if (already != geometryToModelIndex.end()) return already->second;
+        bool wantLayers = (clsName != nullptr && s_spiderColOld == 0);
+        CollisionLayerSelect sel;
         const Model* m = extLvl->GetModel(String(geomName.c_str()));
         if (m == nullptr) return MODEL_LOAD_FAILED;
+        if (wantLayers)
+        {
+            sel = ReadCollisionLayers(extLvl, clsName, *m);
+            bool drops = false;
+            if (sel.soldierSet || !sel.vehicleOnly.empty())
+            {
+                List<CollisionPrimitive> prs = m->GetCollisionPrimitives();
+                for (size_t p = 0; p < prs.Size() && !drops; ++p)
+                {
+                    std::string ln = prs[p].GetName().Buffer();
+                    for (char& ch : ln) ch = (char)tolower((unsigned char)ch);
+                    if (sel.Select(ln) == 0) drops = true;
+                }
+                if (!drops && sel.Select("collisionmesh") == 0)
+                {
+                    uint32_t vc = 0; Vector3* v = nullptr;
+                    m->GetCollisionMesh().GetVertexBuffer(vc, v);
+                    if (vc > 0) drops = true;
+                }
+            }
+            if (!drops) wantLayers = false;
+        }
+        std::string cacheKey = geomName;
+        if (wantLayers) cacheKey += "|cls:" + std::string(clsName);
+        auto already = geometryToModelIndex.find(cacheKey);
+        if (already != geometryToModelIndex.end()) return already->second;
         ModelData md;
-        BuildModelData(*m, md, animBank, animCRC, animFrame);
+        if (wantLayers) BuildModelData(*m, md, animBank, animCRC, animFrame, false, &sel);
+        else BuildModelData(*m, md, animBank, animCRC, animFrame);
         if (md.segments.empty()) return MODEL_LOAD_FAILED;
         size_t idx = uniqueModels.size();
         uniqueModels.push_back(md);
-        geometryToModelIndex[geomName] = idx;
+        geometryToModelIndex[cacheKey] = idx;
+        if (!AutotestHas("farunitsloadold"))
+        {
+            const Model* lm = extLvl->GetModel(String((geomName + "LOWD").c_str()));
+            if (lm != nullptr)
+            {
+                ModelData lmd;
+                BuildModelData(*lm, lmd, animBank, animCRC, animFrame, false, wantLayers ? &sel : nullptr);
+                if (!lmd.segments.empty())
+                {
+                    const size_t li = uniqueModels.size();
+                    uniqueModels.push_back(lmd);
+                    ModelData& bm = uniqueModels[idx];
+                    bm.lowdModelIndex = li;
+                    uint32_t tris = 0;
+                    for (const SegmentData& sg : bm.segments) tris += (sg.glMode == GL_TRIANGLE_STRIP) ? (sg.iCount > 2 ? sg.iCount - 2 : 0) : sg.iCount / 3;
+                    uint32_t lowTris = 0, lowVerts = 0;
+                    for (const SegmentData& sg : lmd.segments) { lowTris += (sg.glMode == GL_TRIANGLE_STRIP) ? (sg.iCount > 2 ? sg.iCount - 2 : 0) : sg.iCount / 3; lowVerts += sg.vCount; }
+                    g_farUnitsLowdVerts += lowVerts;
+                    logf("FARUNITS: \"%s\" LOWD variant loaded (model %u, %u segs, base %u tris -> low %u tris / %u verts; near switch unchanged %.1f m)\n",
+                         geomName.c_str(), (unsigned)li, (unsigned)lmd.segments.size(), (unsigned)tris, (unsigned)lowTris, (unsigned)lowVerts, bm.lodSwitchDist);
+                }
+            }
+        }
         return idx;
     };
+
+    static int s_maceHiltOld = -1;
+    if (s_maceHiltOld < 0) { s_maceHiltOld = 0; char hb[512] = {}; if (FILE* hf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t hn = fread(hb, 1, sizeof(hb) - 1, hf); hb[hn] = 0; fclose(hf); if (strstr(hb, "macehiltold")) s_maceHiltOld = 1; } }
+    static int s_maceReuseOld = -1;
+    if (s_maceReuseOld < 0) { s_maceReuseOld = 0; char rb[512] = {}; if (FILE* rf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t rn = fread(rb, 1, sizeof(rb) - 1, rf); rb[rn] = 0; fclose(rf); if (strstr(rb, "reuseold")) s_maceReuseOld = 1; } }
+    if (s_maceHiltOld == 0)
+    {
+        std::vector<std::string> lateGeoms;
+        for (const char* n : entityClassNames)
+        {
+            if (n == nullptr) continue;
+            auto lit = g_unitClassLoadout.find(n);
+            if (lit == g_unitClassLoadout.end()) continue;
+            for (int wi : lit->second.slotWeapon)
+            {
+                if (wi < 0 || (size_t)wi >= g_weaponTable.size() || g_weaponTable[(size_t)wi].offhandWeapon) continue;
+                auto git = g_weaponGeometry.find(g_weaponTable[(size_t)wi].name);
+                if (git == g_weaponGeometry.end() || git->second.empty()) continue;
+                if (std::find(lateGeoms.begin(), lateGeoms.end(), git->second) == lateGeoms.end()) lateGeoms.push_back(git->second);
+            }
+        }
+        for (const std::string& g : lateGeoms)
+        {
+            auto oit = outNameToModelIndex.find(g);
+            if (oit != outNameToModelIndex.end() && oit->second != MODEL_LOAD_FAILED) continue;
+            auto rit = g_lateWeaponModelIndex.find(lvlPath + "|" + g);
+            if (s_maceReuseOld == 0 && rit != g_lateWeaponModelIndex.end()
+                && rit->second != MODEL_LOAD_FAILED && rit->second < uniqueModels.size())
+            {
+                outNameToModelIndex[g] = rit->second;
+                logf("MACELOAD: weapon geometry \"%s\" reused from the earlier open (model index %u) - built once\n",
+                     g.c_str(), (unsigned)rit->second);
+                continue;
+            }
+            size_t idx = buildFromModel(g);
+            if (idx == MODEL_LOAD_FAILED)
+            {
+                std::string geo;
+                for (size_t w = 0; w < g_weaponTable.size(); ++w)
+                    if (g_weaponGeometry.count(g_weaponTable[w].name) && g_weaponGeometry[g_weaponTable[w].name] == g) { geo = g_weaponTable[w].name; break; }
+                if (!geo.empty())
+                {
+                    std::string g2;
+                    if (GetPropertyValueInherited(extLvl, geo.c_str(), "GeometryName", g2) && !g2.empty() && strcasecmp(g2.c_str(), g.c_str()) != 0)
+                        idx = buildFromModel(g2);
+                }
+            }
+            if (idx != MODEL_LOAD_FAILED)
+            {
+                outNameToModelIndex[g] = idx;
+                if (idx < uniqueModels.size() && !uniqueModels[idx].isAnimated) g_lateWeaponModelIndex[lvlPath + "|" + g] = idx;
+                logf("PT1201MACE: weapon geometry \"%s\" loaded with its class from %s (model index %u) - the class scan resolves weapons after the caller built the load list\n",
+                     g.c_str(), lvlPath.c_str(), (unsigned)idx);
+            }            else logf("PT1201MACE: weapon geometry \"%s\" is not in %s's loaded sub-LVLs\n", g.c_str(), lvlPath.c_str());
+        }
+    }
 
     logLoadTiming(("M532 " + lvlPath.substr(lvlPath.rfind('/') + 1) + " unit classes (weapons + models)").c_str());
     if (lvlPath.find("ingame.lvl") != std::string::npos && !g_vehicleClassDefs.count("com_bldg_inf_defenseturret"))
     {
-
         ParseVehicleClass(extLvl, "com_bldg_inf_defenseturret");
         auto vd = g_vehicleClassDefs.find("com_bldg_inf_defenseturret");
         std::string tw;
@@ -677,7 +841,18 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
     for (const char* name : directModelNames)
     {
         ParseVehicleClass(extLvl, name);
-        size_t idx = buildFromModel(name);
+        size_t idx;
+        auto reuseIt = g_lateWeaponModelIndex.find(lvlPath + "|" + name);
+        if (s_maceReuseOld == 0 && reuseIt != g_lateWeaponModelIndex.end()
+            && reuseIt->second != MODEL_LOAD_FAILED && reuseIt->second < uniqueModels.size())
+        {
+            idx = reuseIt->second;
+            logf("MACELOAD: geometry \"%s\" reused from an earlier open of this file (model index %u) - built once\n",
+                 name, (unsigned)idx);
+        }
+        else
+        {
+        idx = buildFromModel(name, g_vehicleClassDefs.count(name) ? name : nullptr);
         if (idx == MODEL_LOAD_FAILED)
         {
             std::string geo;
@@ -687,7 +862,10 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 logf("BETA class \"%s\": its own GeometryName \"%s\" %s\n", name, geo.c_str(), idx != MODEL_LOAD_FAILED ? "loaded" : "not found either");
             }
         }
-
+        if (s_maceReuseOld == 0 && !restrictLoad && idx != MODEL_LOAD_FAILED && idx < uniqueModels.size()
+            && !uniqueModels[idx].isAnimated)
+            g_lateWeaponModelIndex[lvlPath + "|" + name] = idx;
+        }
         {
             auto vit = g_vehicleClassDefs.find(name);
             if (vit != g_vehicleClassDefs.end() && !vit->second.barrierValid && vit->second.hasBarrier)
@@ -707,13 +885,15 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                         vd.barrierOX = vd.barrierOZ = 0.0f;
                     }
                     vd.barrierValid = true;
+                    vd.spawnOX = vmd.boundCenter.m_X; vd.spawnOZ = vmd.boundCenter.m_Z;
+                    vd.spawnOY = vmd.boundCenter.m_Y;
+                    vd.spawnRadius = fmaxf(0.5f, vmd.boundRadius);
                     logf("  VEHPATH class \"%s\": barrier %.2f x %.2f m, offset (%.2f, %.2f) - %s\n",
                          name, vd.barrierX, vd.barrierZ, vd.barrierOX, vd.barrierOZ,
                          (vmd.collValid ? "collision mesh AABB" : "model bound radius (no collision data)"));
                 }
             }
         }
-
         {
             auto vit = g_vehicleClassDefs.find(name);
             if (vit != g_vehicleClassDefs.end() && vit->second.aiCollisionRadius <= 0.0f && idx != MODEL_LOAD_FAILED)
@@ -735,7 +915,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                          vd.forwardSpeed, vd.strafeSpeed, vd.walkMaxSpeed, vd.turnRate);
             }
         }
-
         {
             auto vit = g_vehicleClassDefs.find(name);
             if (vit != g_vehicleClassDefs.end() && !vit->second.finAnimation.empty() && idx != MODEL_LOAD_FAILED
@@ -757,10 +936,8 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 logf("  M442 vehicle 9-pose \"%s\" / \"%s\": %s (frames %u, bones %u)\n", vd.animationName.c_str(),
                      vd.finAnimation.c_str(), vd.poses.empty() ? "NOT FOUND" : "loaded", pf, pnb);
             }
-
             if (vit != g_vehicleClassDefs.end() && !vit->second.mapTexture.empty())
                 GrabLvlTexture(extLvl, vit->second.mapTexture.c_str());
-
             if (vit != g_vehicleClassDefs.end() && vit->second.IsFlyer() && idx != MODEL_LOAD_FAILED
                 && !vit->second.hasFlyTakeoff && uniqueModels[idx].bindBones.Size() > 0)
             {
@@ -785,7 +962,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 logf("  SPACEVEH flyer \"%s\" bank \"%s\": takeoff clip %s (%u frames, %u bones, model %u bones)\n",
                      name, vd.animationName.c_str(), vd.hasFlyTakeoff ? "loaded" : "NOT FOUND", pf, pnb, (unsigned)nb);
             }
-
             if (vit != g_vehicleClassDefs.end() && (vit->second.label == "walker" || vit->second.label == "commandwalker")
                 && idx != MODEL_LOAD_FAILED && !vit->second.hasWalk && uniqueModels[idx].bindBones.Size() > 0)
             {
@@ -805,10 +981,8 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                     VehicleClassDef::WalkClip& clip = vd.walk[c];
                     clip.frames = wf;
                     clip.rot.resize((size_t)wf * nb); clip.pos.resize((size_t)wf * nb);
-
                     std::vector<char> keepBind(nb, 0);
                     {
-
                         List<Bone> first = bind;
                         ApplyAnimationToSkeleton(first, *wb, wc, 0);
                         const std::vector<BoneWorldTransform> bwt = ComputeBoneWorldTransforms(bind);
@@ -856,13 +1030,11 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                 }
                 vd.hasWalk = vd.walk[VehicleClassDef::WALK_IDLE].frames > 0 && vd.walk[VehicleClassDef::WALK_L_TO_R].frames > 0
                           && vd.walk[VehicleClassDef::WALK_R_TO_L].frames > 0;
-
                 if (vd.hasWalk)
                 {
                     const VehicleClassDef::WalkClip& sc = vd.walk[VehicleClassDef::WALK_L_TO_R];
                     std::vector<float> per;
                     List<Bone> posed = bind;
-
                     std::vector<char> cand(nb, 0);
                     for (size_t b = 0; b < nb; ++b)
                     {
@@ -889,7 +1061,6 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
                         std::sort(per.begin(), per.end());
                         vd.walkStrideSpeed = per[per.size() / 2] * 30.0f;
                     }
-
                     if (sc.frames > 1)
                     {
                         const AnimatedBonePose rp = SampleBonePose(*wb, LibSWBF2::CRC::CalcLowerCRC(kWalkNames[VehicleClassDef::WALK_L_TO_R]),
@@ -929,7 +1100,8 @@ static void LoadExternalModelsMixed(const std::string& lvlPath,
             logf("entity class \"%s\" in %s has no real GeometryName property - skipping\n", className, lvlPath.c_str());
             continue;
         }
-        size_t idx = buildFromModel(geomName.Buffer());
+        const char* clsArg = g_vehicleClassDefs.count(className) ? className : nullptr;
+        size_t idx = buildFromModel(geomName.Buffer(), clsArg);
         outNameToModelIndex[className] = idx;
         if (idx != MODEL_LOAD_FAILED)
             logf("entity class \"%s\": real geometry \"%s\" loaded from %s (unique model index %u)\n",
@@ -999,30 +1171,24 @@ static void PlaceAtRealInstances(const World* world, const char* className, size
 
 static const char* VEHICLE_CLASS_PROPS[] = {
     "classrepatk", "classcisdef", "classcisatk", "classhisatk", "classhisdef",
-
     "classallatk", "classalldef", "classimpatk", "classimpdef"
 };
 
 struct VehicleReq
 {
     Vector3 position; Vector4 rotation; std::string name; std::string vehicleClass;
-
     std::string controlZone;
     std::map<std::string, std::string> classByKey;
     int   fixedTeam = -1;
     float spawnTime = 0.0f, expireTimeEnemy = 0.0f, expireTimeField = 0.0f, decayTime = 0.0f;
-
     int   spawnCount = 1;
-
     int team = -1;
     std::string geometry;
-
     bool isRemoteTerminal = false;
     std::string remoteGun, nextTerminal, prevTerminal;
 };
 
 std::vector<VehicleState> g_vehicles;
-
 static void ScriptSetVehicleTeam(const std::string& lowerName, int team)
 {
     if (g_placedForScripts == nullptr) return;
@@ -1041,23 +1207,17 @@ void AiBoardNoteSpawn(int vi);
 void AiBoardNoteAllSpawned();
 void AiBoardInstrument(float dt);
 int  g_playerVehicle = -1;
-
 static int  g_playerRemoteTerminal = -1;
 static bool g_flyerTakeoffLand = false;
-
 static bool g_flyerTrickPress = false;
-
 static bool g_flyerTrickDbl = false;
 static bool g_flyTrickOldDbg = false;
 static bool g_flyFlipOldDbg = false;
 static bool g_flyCamRollOldDbg = false;
 static bool g_flyTrickFrameOldDbg = false;
 static bool g_flyFlipHalfDbg = false;
-
 static bool g_dodge2OldDbg = false;
-
 static bool g_vehCamOldDbg = false;
-
 static int g_vehCamDroveVeh = -1;
 static bool g_vehCamSeatDbg = false;
 static bool g_gunnerCamOldDbg = false;
@@ -1065,15 +1225,13 @@ static bool g_gunnerCamSweepDbg = false;
 static bool g_vehCamNoSwayDbg = false;
 static bool g_camFlipDbg = false;
 static bool g_flyStrafeDecayOldDbg = false;
-
 static bool g_seatKeyOldDbg = false;
 static bool g_seatEyeOldDbg = false;
 static bool g_laatSeatsDbg = false;
-
+static bool g_seatPauseOldDbg = false;
 static bool g_flyTrace = false;
 
 int  g_playerSeat = 0;
-
 static void KillPlacedVehicleObject(const std::string& name)
 {
     if (g_placedForScripts == nullptr) return;
@@ -1091,21 +1249,18 @@ static void KillPlacedVehicleObject(const std::string& name)
         checkpointf("SPACEROOM KillObject(\"%s\"): vehicle #%u \"%s\" removed from the scene", name.c_str(), (unsigned)vi, v.cls.c_str());
     }
 }
-
 static int& VehicleSeatRef(VehicleState& v, int seat) { return seat <= 0 ? v.pilot : v.gunner[seat - 1]; }
 bool VehicleHasGunnerAboard(const VehicleState& v)
 {
     for (int g = 0; g < MAX_GUN_SEATS; ++g) if (v.gunner[g] != -1) return true;
     return false;
 }
-
 static int FirstFreeGunSeat(const VehicleState& v, const VehicleClassDef& d)
 {
     for (size_t g = 0; g < d.gunSeats.size() && g < (size_t)MAX_GUN_SEATS; ++g)
         if (v.gunner[g] == -1) return (int)g + 1;
     return 0;
 }
-
 static int SeatWeaponSlot(int seat) { return seat <= 0 ? 0 : 1 + seat; }
 int g_damageByAi = -2;
 const char* g_damageSource = nullptr;
@@ -1117,17 +1272,14 @@ bool g_damageByPlayer = false;
 void AiOnDamagedByPlayer(size_t victim, const std::vector<PlacedInstance>& placedRef);
 
 static float g_menuUnitFovDeg = 35.0f;
-
 static float HorizontalToVerticalFov4x3(float horizontalDeg)
 {
     if (horizontalDeg <= 1.0f) return 52.06f;
-
     const float halfRad = horizontalDeg * 0.5f * 3.14159265f / 180.0f;
     return 2.0f * atanf(tanf(halfRad) * 0.7666f) * 180.0f / 3.14159265f;
 }
 static const float kPs2SoldierFovHDeg = 65.0f;
 static const float kPs2SoldierFovVDeg = 52.06f;
-
 static const float kSoldierFirstPersonFovHDeg = 70.0f;
 static float g_soldierFovHDeg = kPs2SoldierFovHDeg;
 static bool  g_scopeView = false;
@@ -1142,6 +1294,10 @@ static bool  g_zoomPressEdge = false;
 static bool  g_vehScope = false;
 static size_t g_vehScopeHull = SIZE_MAX;
 static float g_vehFovH = 0.0f;
+static bool g_atteTerOldDbg = false;
+static bool g_atteLogDbg = false;
+static Vector3 g_atteAimCam(0.0f, 0.0f, 0.0f), g_atteAimDir(0.0f, 0.0f, 1.0f);
+static bool g_atteAimValid = false;
 extern float g_guidedFovHDeg;
 static float CurrentThirdPersonFovDeg()
 {
@@ -1151,7 +1307,6 @@ static float CurrentThirdPersonFovDeg()
         auto dit = g_vehicleClassDefs.find(g_vehicles[(size_t)g_playerVehicle].cls);
         if (dit != g_vehicleClassDefs.end())
         {
-
             if (g_vehFovH > 1.0f) return HorizontalToVerticalFov4x3(g_vehFovH);
             if (dit->second.thirdPersonFov > 1.0f) return HorizontalToVerticalFov4x3(dit->second.thirdPersonFov);
         }
@@ -1159,9 +1314,10 @@ static float CurrentThirdPersonFovDeg()
     return HorizontalToVerticalFov4x3(g_soldierFovHDeg);
 }
 bool g_playerVehicleKilled = false;
-
 std::vector<VehicleSpawnState> g_vehicleSpawns;
 bool g_spawnCountOld = false;
+bool g_vehSpawnOld = false;
+bool g_vehSpawnDbg = false;
 
 bool g_respawnDbg = false;
 void RespawnNoteVehicleDeath(size_t vi);
@@ -1176,7 +1332,6 @@ struct SpawnPathNode
     float yaw = 0.0f;
 };
 static std::map<std::string, std::vector<SpawnPathNode>> g_spawnPaths;
-
 static std::set<size_t> g_campDormantPlaced;
 static bool CampAutoSpawnAllowed(const AIUnitState& au)
 {
@@ -1184,7 +1339,6 @@ static bool CampAutoSpawnAllowed(const AIUnitState& au)
     if (au.scriptOnly) return false;
     return !(au.homeTeam >= 0 && (size_t)au.homeTeam < g_teams.size() && !g_teams[(size_t)au.homeTeam].allowAiSpawn);
 }
-
 static bool g_spawnPathLastDbg = false;
 
 static std::string LowerStr(const std::string& in)
@@ -1207,7 +1361,6 @@ static void BuildSpawnPathsFromLevel(Level* lvl)
         List<const Field*> fields = cfgs[c]->GetFields();
         for (uint32_t i = 0; i < fields.Size(); ++i)
         {
-
             static const LibSWBF2::FNVHash PATH_FIELD_HASH = LibSWBF2::FNV::Hash(String("path"));
             if (fields[i]->GetNameHash() != PATH_FIELD_HASH) continue;
             String pathName = fields[i]->GetString();
@@ -1237,15 +1390,12 @@ static void BuildSpawnPathsFromLevel(Level* lvl)
                         }
                     }
                     if (!havePos) continue;
-
                     node.position.m_Z = -node.position.m_Z;
-
                     node.yaw = -node.yaw;
                     nodes.push_back(node);
                 }
             }
             if (nodes.empty()) continue;
-
             const std::string lowerName = LowerStr(pathName.Buffer());
             auto prev = g_spawnPaths.find(lowerName);
             if (prev == g_spawnPaths.end())
@@ -1260,7 +1410,6 @@ static void BuildSpawnPathsFromLevel(Level* lvl)
             }
             else
             {
-
                 float maxOffSq = 0.0f;
                 const size_t n = (prev->second.size() < nodes.size()) ? prev->second.size() : nodes.size();
                 for (size_t k = 0; k < n; ++k)
@@ -1314,7 +1463,6 @@ static void BuildBattlefieldBoundaryFromLevel(Level* lvl)
     if (lvl == nullptr) return;
     static const LibSWBF2::FNVHash BOUNDARY_HASH = LibSWBF2::FNV::Hash(String("boundary"));
     static const LibSWBF2::FNVHash PATH_HASH = LibSWBF2::FNV::Hash(String("path"));
-
     std::vector<std::pair<std::string, std::vector<Vector3>>> firstPaths, lastPaths;
     std::map<std::string, size_t> firstIndex, lastIndex;
     List<const Config*> paths = lvl->GetConfigs(EConfigType::Path);
@@ -1359,10 +1507,8 @@ static void BuildBattlefieldBoundaryFromLevel(Level* lvl)
                     if (LibSWBF2::FNV::Hash(String(firstPaths[p].first.c_str())) != nameHash) continue;
                     const std::vector<Vector3>& shape = firstPaths[p].second;
                     if (shape.size() >= 3) { g_boundaryShapes.push_back(shape); totalNodes += (uint32_t)shape.size(); matchedNames += (matchedNames.empty() ? "" : ", ") + firstPaths[p].first; }
-
                     for (size_t q = 0; q < lastPaths.size(); ++q)
                         if (lastPaths[q].first == firstPaths[p].first) { g_boundaryShapesLast.push_back(lastPaths[q].second); break; }
-
                     for (size_t q = 0; q < lastPaths.size(); ++q)
                     {
                         if (lastPaths[q].first != firstPaths[p].first) continue;
@@ -1393,7 +1539,6 @@ static void BuildBattlefieldBoundaryFromLevel(Level* lvl)
         g_boundaryShapes.empty() ? "no boundary on this map" : "boundary active",
         matchedNames.empty() ? "" : "; path(s): ", matchedNames.c_str());
     if (!dupNote.empty()) logf("BOUNDS: %s (T1p C4 / T1r 0x00820c20 - `bndlast` for the old behaviour)\n", dupNote.c_str());
-
     for (size_t s = 0; s < g_boundaryShapes.size(); ++s)
     {
         const std::vector<Vector3>& shape = g_boundaryShapes[s];
@@ -1440,7 +1585,6 @@ static bool RetailSpawnGroundSnap(Vector3& p, const TerrainData& terrainData,
 {
     if (SpawnSnapOldDbg()) return false;
     float gy = 0.0f; Vector3 gn(0.0f, 1.0f, 0.0f); uint32_t hint = 0;
-
     if (GetCombinedGroundHeightAt(terrainData, uniqueModels, placed, p.m_X, p.m_Y + 10.0f, p.m_Z,
                                   hint, gy, gn, SIZE_MAX, false, false, nullptr))
     {
@@ -1465,8 +1609,8 @@ struct CommandPostInfo;
 static std::map<std::string, CommandPostInfo> g_scriptKilledPosts;
 struct CommandPostInfo
 {
-
     std::map<std::string, float> valueAtk, valueDef;
+    int strategicBan = 0;
     std::string spawnPath;
     std::string allyPath;
     int allyCount = 0;
@@ -1513,7 +1657,6 @@ static void UiOpenPauseMenu()
     UiPush(pause);
     PlayUiSoundEffect(UI_SFX_CONFIRM);
 }
-
 static std::string LocKeyForClass(const std::string& cls, bool weapon)
 {
     const size_t u = cls.find('_');
@@ -1544,7 +1687,6 @@ static void LoadLocalizedStrings(const std::vector<std::string>& keys)
 }
 
 static bool  g_mapBoundsValid = false;
-
 static float g_mapMinX = 0.0f, g_mapMinZ = 0.0f, g_mapSizeX = 1.0f, g_mapSizeZ = 1.0f;
 static std::vector<uint8_t> g_mapPixels;
 static uint16_t g_mapPixW = 0, g_mapPixH = 0;
@@ -1603,7 +1745,6 @@ static void ReadCpHologramData(Level* lvl, const char* cpClass)
         g_cpHolo.lightRadius, g_cpHolo.imageI, g_cpHolo.flareI, g_cpHolo.rotateRate, g_cpHolo.flickerRate, g_cpHolo.flickerMin,
         g_cpHolo.flickerMax, g_cpHolo.fadeIn, g_cpHolo.turnOnTime, (unsigned)g_cpHolo.icons.size());
 }
-
 static const char* CpHoloFaction(int team)
 {
     if (team <= 0) return nullptr;
@@ -1616,14 +1757,12 @@ static const char* CpHoloFaction(int team)
     if (n.empty()) return team == 1 ? "republic" : team == 2 ? "cis" : nullptr;
     return nullptr;
 }
-
 static void CpHoloColour(int team, float c[3])
 {
     if (team <= 0) { c[0] = c[1] = c[2] = 1.0f; return; }
     if (team != g_playerTeam && IsHostile(g_playerTeam, team)) { c[0] = 150.0f / 255.0f; c[1] = 30.0f / 255.0f; c[2] = 30.0f / 255.0f; }
     else { c[0] = 1.0f / 255.0f; c[1] = 86.0f / 255.0f; c[2] = 213.0f / 255.0f; }
 }
-
 static float CpHoloOnFraction(size_t i)
 {
     if (i >= g_cpHoloState.size()) return 1.0f;
@@ -1632,9 +1771,7 @@ static float CpHoloOnFraction(size_t i)
 }
 
 static bool g_turretOldDbg = false;
-
 static bool g_turretLosOld = false;
-
 static bool g_turretEyeOld = false;
 static bool g_pitchOldRule = false;
 static bool g_turretBubbleOld = false;
@@ -1646,25 +1783,19 @@ static bool g_turLodOld = false;
 static bool g_flyTourOld = false;
 static uint32_t g_flyTourArrivals = 0;
 static bool g_flyNoHubOld = false;
-
 static bool g_flyPostNew = false;
-
 static bool g_flyRaiseOld = false;
 static int g_flyRouteTrace = -1;
 static uint32_t g_flyRaiseRays = 0, g_flyRaiseHits = 0;
-
 static bool g_flyDirectOldDbg = false;
 static bool g_flyBounceOldDbg = false;
-
 static bool g_hangarDwellDbg = false;
 static bool g_vehWepSelVehOld = false;
 static bool g_boardContactOld = false;
 static uint32_t g_boardContactN[2] = {};
 static bool g_boardOldDbg = false;
-
 bool g_boardFightOldDbg = false;
 bool g_padLandOldDbg = false;
-
 bool g_boardLiveOldDbg = false;
 static bool g_boltDrawOld = false;
 bool g_flyBubbleOld = false;
@@ -1674,7 +1805,6 @@ inline float VehicleClassDef::GunSeat::ClampPitchRad(float p) const
     const float lo = g_pitchOldRule ? pitchMin : -pitchMax, hi = g_pitchOldRule ? pitchMax : -pitchMin;
     return fmaxf(lo * 0.01745329f, fminf(hi * 0.01745329f, p));
 }
-
 static bool SpaceKillHullToken()
 {
     static int s_read = -1;
@@ -1686,7 +1816,6 @@ static bool SpaceKillHullToken()
     }
     return s_read == 1;
 }
-
 static bool TurretOldToken()
 {
     static int s_read = -1;
@@ -1784,7 +1913,6 @@ static void GatherRealSpawnRequests(Level* lvl,
             for (size_t r = 0; r < regions->Size(); ++r)
             {
                 const Region& region = (*regions)[r];
-
                 bool match = !nameTaken && strcasecmp(region.GetName().Buffer(), drName.c_str()) == 0;
                 if (match) nameTaken = true;
                 if (!match)
@@ -1806,8 +1934,9 @@ static void GatherRealSpawnRequests(Level* lvl,
                 dr.size = region.GetSize();
                 dr.type = region.GetType().Buffer();
                 g_deathRegions.push_back(dr);
-                logf("  death region \"%s\": %s at (%.1f, %.1f, %.1f) size (%.1f, %.1f, %.1f)\n", drName.c_str(), dr.type.c_str(),
-                     dr.pos.m_X, dr.pos.m_Y, dr.pos.m_Z, dr.size.m_X, dr.size.m_Y, dr.size.m_Z);
+                checkpointf("death region \"%s\": %s at (%.1f, %.1f, %.1f) size (%.1f, %.1f, %.1f) rot (%.3f, %.3f, %.3f, %.3f)", drName.c_str(), dr.type.c_str(),
+                            dr.pos.m_X, dr.pos.m_Y, dr.pos.m_Z, dr.size.m_X, dr.size.m_Y, dr.size.m_Z,
+                            dr.rot.m_X, dr.rot.m_Y, dr.rot.m_Z, dr.rot.m_W);
                 found = true;
             }
             if (!found)
@@ -1852,7 +1981,6 @@ static void GatherRealSpawnRequests(Level* lvl,
             logf("  SOUNDSPACE region \"%s\" (%s) -> %s\n", nm, sr.type.c_str(),
                  sr.def >= 0 ? "space defined" : "NO Space() in the bank");
         }
-
     if (regions != nullptr)
         for (size_t r = 0; r < regions->Size() && !g_mapBoundsValid; ++r)
         {
@@ -1867,7 +1995,6 @@ static void GatherRealSpawnRequests(Level* lvl,
         }
     if (lvl != nullptr)
     {
-
         std::vector<std::string> names = { g_map.code };
         const List<World>& ws = lvl->GetWorlds();
         for (size_t w = 0; w < ws.Size(); ++w) names.push_back(ws[w].GetName().Buffer());
@@ -1965,14 +2092,12 @@ static void GatherRealSpawnRequests(Level* lvl,
         VehicleReq vr;
         vr.position = inst.GetPosition(); vr.rotation = inst.GetRotation(); vr.name = inst.GetName().Buffer(); vr.vehicleClass = cls;
         {
-
             String v;
             if (inst.GetProperty(String("ControlZone"), v)) vr.controlZone = v.Buffer();
             if (inst.GetProperty(String("Team"), v) && v.Length() > 0) vr.fixedTeam = atoi(v.Buffer());
             if (inst.GetProperty(String("SpawnTime"), v)) vr.spawnTime = (float)atof(v.Buffer());
             if (inst.GetProperty(String("SpawnCount"), v) && v.Length() > 0)
             {
-
                 vr.spawnCount = atoi(v.Buffer());
                 if (vr.spawnCount < 1) vr.spawnCount = 1;
                 if (vr.spawnCount > 8) vr.spawnCount = 8;
@@ -2012,17 +2137,14 @@ static void GatherRealSpawnRequests(Level* lvl,
     {
         const Instance& inst = insts[i];
         const std::string cls = inst.GetEntityClassName().Buffer();
-
         const bool fromTurLvl = turClasses.count(LowerStr(cls)) != 0;
         if (!fromTurLvl && g_turretOldDbg) continue;
-
         const std::string label = ClassLabelOf(lvl, cls.c_str());
         const bool isTerminal = (label == "remoteterminal");
         if (!fromTurLvl && !isTerminal && label != "armedbuilding") continue;
         if (!fromTurLvl) ParseVehicleClass(lvl, cls);
         if (!fromTurLvl && !isTerminal)
         {
-
             auto dit = g_vehicleClassDefs.find(cls);
             if (dit == g_vehicleClassDefs.end() || !dit->second.HasGunner()) continue;
         }
@@ -2056,7 +2178,6 @@ static void GatherRealSpawnRequests(Level* lvl,
         if (pcIt == isPostClass.end())
             pcIt = isPostClass.emplace(postCls, postCls == "com_bldg_controlzone" || ClassLabelOf(lvl, postCls.c_str()) == "commandpost").first;
         if (!pcIt->second) continue;
-
         static int s_cpRespawnOld = -1;
         if (s_cpRespawnOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_cpRespawnOld = strstr(ab, "cprespawnold") ? 1 : 0; }
         const bool killedAtLoad = IsKilledObjectName(inst.GetName().Buffer());
@@ -2066,7 +2187,6 @@ static void GatherRealSpawnRequests(Level* lvl,
         CommandPostInfo cp;
         cp.position = inst.GetPosition();
         cp.rotation = inst.GetRotation();
-
         cp.name = inst.GetName().Buffer();
         for (char& c : cp.name) c = (char)tolower((unsigned char)c);
         cp.className = postCls;
@@ -2104,7 +2224,13 @@ static void GatherRealSpawnRequests(Level* lvl,
             if (ConsoleWorldProp(cp.name, (std::string("Value_ATK_") + fac).c_str(), cv)) cp.valueAtk[fac] = cv;
             if (ConsoleWorldProp(cp.name, (std::string("Value_DEF_") + fac).c_str(), cv)) cp.valueDef[fac] = cv;
         }
-
+        for (int bi = 0; bi < 6; ++bi)
+        {
+            static const char* banProps[6] = { "SoldierBan", "HoverBan", "SmallBan", "MediumBan", "HugeBan", "FlyerBan" };
+            String bv;
+            if (inst.GetProperty(String(banProps[bi]), bv) && bv.Length() > 0 && atoi(bv.Buffer()) > 0)
+                cp.strategicBan |= 1 << bi;
+        }
         String spawnPathName;
         if (inst.GetProperty(String("SpawnPath"), spawnPathName) && spawnPathName.Length() > 0)
             cp.spawnPath = spawnPathName.Buffer();
@@ -2126,7 +2252,6 @@ static void GatherRealSpawnRequests(Level* lvl,
             for (size_t r = 0; r < regions->Size(); ++r)
             {
                 const Region& region = (*regions)[r];
-
                 if (strcasecmp(region.GetName().Buffer(), captureRegionName.Buffer()) != 0) continue;
                 cp.hasCaptureRegion = true;
                 cp.captureRegionPos = region.GetPosition();
@@ -2147,7 +2272,6 @@ static void GatherRealSpawnRequests(Level* lvl,
         }
         if (!cp.hasCaptureRegion)
         {
-
             String rv; const float rad = (inst.GetProperty(String("Radius"), rv) && rv.Length() > 0) ? (float)atof(rv.Buffer()) : -1.0f;
             logf("  command post \"%s\": NON-CAPTURABLE (no CaptureRegion, Radius %.1f; T1d CommandPost::SetProperty)\n",
                  cp.name.c_str(), rad);
@@ -2171,7 +2295,6 @@ static std::string AnimCharacterTypeForClass(const std::string& unitClass);
 static void GatherPowerupStations(Level* lvl)
 {
     g_stations.clear();
-
     std::vector<const Instance*> insts;
     {
         const List<World>& ws = lvl->GetWorlds();
@@ -2215,7 +2338,6 @@ static void GatherPowerupStations(Level* lvl)
         GetPropertyValueInherited(lvl, s.cls.c_str(), "GeometryName", s.liveGeometry);
         GetPropertyValueInherited(lvl, s.cls.c_str(), "DestroyedGeometryName", s.deadGeometry);
         GetPropertyValueInherited(lvl, s.cls.c_str(), "UnbuiltGeometryName", s.unbuiltGeometry);
-
         GetFloatPropertyInherited(lvl, s.cls.c_str(), "IdleRotateSpeed", s.idleRotateSpeed);
         GetFloatPropertyInherited(lvl, s.cls.c_str(), "IdleWaitTime", s.idleWaitTime);
         GetFloatPropertyInherited(lvl, s.cls.c_str(), "IdleWobbleFactor", s.idleWobbleFactor);
@@ -2226,7 +2348,6 @@ static void GatherPowerupStations(Level* lvl)
         if (GetPropertyValueInherited(lvl, s.cls.c_str(), "AmbientSound", s.ambientSound))
             s.ambientSound = s.ambientSound.substr(0, s.ambientSound.find(' '));
         {
-
             const EntityClass* e = GetEntityClassAnyLevel(lvl, s.cls.c_str(), lvl);
             List<String> vals;
             if (e != nullptr && e->GetProperty(String("ActiveRotateNode"), vals))
@@ -2294,7 +2415,6 @@ static void ResolveSpaceCriticalSystemDeath(Level* lvl, std::vector<ModelData>& 
     if (strs.empty()) { logf("SPACEDMG: no critical system class authors a DestroyedGeometryName\n"); return; }
     for (const std::string& n : strs) names.push_back(n.c_str());
     std::map<std::string, size_t> idx;
-
     LoadExternalModelsMixed(g_map.worldLvl, names, std::vector<const char*>(), uniqueModels, idx,  false);
     unsigned withDead = 0, removed = 0;
     for (CriticalSystemState& s : g_criticalSystems)
@@ -2337,7 +2457,6 @@ static void ResolveSpaceDestructibleProps(const std::string& lvlPath, std::vecto
         if (it == idx.end() || it->second == MODEL_LOAD_FAILED) continue;
         g_placedDestructibleDeadModel[n] = it->second; ++loaded;
     }
-
     for (const auto& cd : g_classDeadGeometry)
     {
         auto it = idx.find(cd.second);
@@ -2345,20 +2464,25 @@ static void ResolveSpaceDestructibleProps(const std::string& lvlPath, std::vecto
     }
     logf("SYSDAMAGE: %u placed-building damaged model(s) loaded (of %u authored)\n", loaded, (unsigned)strs.size());
 }
-
 static void CollectSpaceDestructibleProps(Level* lvl)
 {
     g_classDeadGeometry.clear();
+    g_classDestructibleNoDead.clear();
     if (lvl == nullptr) return;
     for (const auto& kv : g_classMaxHealth)
     {
         if (kv.second <= 0.0f) continue;
         std::string dg;
-        if (!GetPropertyValueInherited(lvl, kv.first.c_str(), "DestroyedGeometryName", dg) || dg.empty()) continue;
+        if (!GetPropertyValueInherited(lvl, kv.first.c_str(), "DestroyedGeometryName", dg) || dg.empty())
+        {
+            if (ClassLabelOf(lvl, kv.first.c_str()) == "destructablebuilding") g_classDestructibleNoDead.insert(kv.first);
+            continue;
+        }
         if (dg.size() > 4 && strcasecmp(dg.c_str() + dg.size() - 4, ".msh") == 0) dg.resize(dg.size() - 4);
         g_classDeadGeometry[kv.first] = dg;
     }
-    logf("SYSDAMAGE: %u class(es) with authored health + DestroyedGeometryName\n", (unsigned)g_classDeadGeometry.size());
+    logf("SYSDAMAGE: %u class(es) with authored health + DestroyedGeometryName, %u destructablebuilding(s) with none (removed on death)\n",
+         (unsigned)g_classDeadGeometry.size(), (unsigned)g_classDestructibleNoDead.size());
 }
 
 static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs,
@@ -2368,18 +2492,32 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
     size_t& outSoldierModelIndex, const TerrainData& terrainData)
 {
     logLoadTiming("M532 SpawnRealVehiclesAndUnits start");
-
     std::set<std::string> repDirect, cisDirect;
-
     std::map<std::string, std::set<std::string>> localDirect;
-
     auto scriptLoads = [](const char* sideKey, const std::string& cls) {
         for (const DataFileRequest& req : g_dataFileManifest)
             if (NormalizeLvlKey(req.lvlFile.c_str()) == sideKey)
                 for (const std::string& sub : req.subResources) if (strcasecmp(sub.c_str(), cls.c_str()) == 0) return true;
         return false;
     };
+    auto sideKeyListing = [&](const std::string& cls) -> std::string {
+        for (const DataFileRequest& req : g_dataFileManifest)
+        {
+            const std::string key = NormalizeLvlKey(req.lvlFile.c_str());
+            if (key.compare(0, 5, "side/") != 0) continue;
+            for (const std::string& sub : req.subResources) if (strcasecmp(sub.c_str(), cls.c_str()) == 0) return key;
+        }
+        return std::string();
+    };
     auto addVehicleClass = [&](const std::string& cls) {
+        const std::string listed = sideKeyListing(cls);
+        if (!listed.empty())
+        {
+            if (listed == "side/rep.lvl") repDirect.insert(cls);
+            else if (listed == "side/cis.lvl") cisDirect.insert(cls);
+            else localDirect[std::string(GAME_DATA_ROOT) + listed].insert(cls);
+            return;
+        }
         if (cls.rfind("rep_", 0) == 0 && scriptLoads("side/rep.lvl", cls)) repDirect.insert(cls);
         else if (cls.rfind("cis_", 0) == 0 && scriptLoads("side/cis.lvl", cls)) cisDirect.insert(cls);
         else if (cls.find('_') != std::string::npos && scriptLoads(("side/" + cls.substr(0, cls.find('_')) + ".lvl").c_str(), cls))
@@ -2409,9 +2547,7 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
     struct UnitReq { int teamIdx; std::string teamName; std::string unitClass; bool noClass = false; };
     std::vector<UnitReq> unitReqs;
     std::set<std::string> repClass, cisClass, geoClass;
-
     std::map<std::string, std::set<std::string>> localClass;
-
     auto localSideFor = [](const std::string& cls) -> std::string {
         for (const DataFileRequest& req : g_dataFileManifest)
         {
@@ -2449,7 +2585,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             g_classPickOld = strstr(ab, "classpickold") != nullptr;
         }
         std::vector<int> pickCounts(team.unitClasses.size(), 0);
-
         for (size_t u = 0; u < target; ++u)
         {
             if (g_classPickOld)
@@ -2458,12 +2593,10 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 unitReqs.push_back({ (int)t, team.name, cls });
                 continue;
             }
-
             const int ci = TeamPickRandomClassIndex(team, pickCounts, true);
             if (ci >= 0) { ++pickCounts[(size_t)ci]; unitReqs.push_back({ (int)t, team.name, team.unitClasses[(size_t)ci] }); }
             else
             {
-
                 const int c2 = TeamPickRandomClassIndex(team, pickCounts, false);
                 if (c2 >= 0) { ++pickCounts[(size_t)c2]; unitReqs.push_back({ (int)t, team.name, team.unitClasses[(size_t)c2], true }); }
                 else unitReqs.push_back({ (int)t, team.name, team.unitClasses[0], true });
@@ -2487,7 +2620,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
     capClassSet(repClass, MAX_REAL_UNIT_CLASSES_PER_SIDE);
     capClassSet(cisClass, MAX_REAL_UNIT_CLASSES_PER_SIDE);
     for (auto& kv : localClass) capClassSet(kv.second, MAX_REAL_UNIT_CLASSES_PER_SIDE);
-
     for (size_t t = 0; t < g_teams.size(); ++t)
     {
         const std::string& hc = g_teams[t].heroClass;
@@ -2508,7 +2640,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
 
     if (cisClass.count("cis_inf_rifleman"))
         for (const HudNameMesh* e = kHudNameMesh; e->weapon != nullptr; ++e) cisDirectV.push_back(e->mesh);
-
     if (cisClass.count("cis_inf_droideka")) cisDirectV.push_back("hud_droideka_shield");
 
     std::map<std::string, size_t> nameToModelIndex;
@@ -2529,7 +2660,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         if (hm != nameToModelIndex.end() && hm->second != MODEL_LOAD_FAILED) g_hudIconMeshIndex["hud_droideka_shield"] = hm->second;
         logf("M465 hud_droideka_shield from cis.lvl: %s\n", (hm != nameToModelIndex.end() && hm->second != MODEL_LOAD_FAILED) ? "loaded" : "NOT loaded");
     }
-
     std::set<std::string> localFiles;
     for (const auto& kv : localClass) localFiles.insert(kv.first);
     for (const auto& kv : localDirect) localFiles.insert(kv.first);
@@ -2546,7 +2676,7 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         logf("M488 side file %s: %ld KB, %u class(es) + %u model(s), %s\n", path.c_str(), bytes / 1024, (unsigned)v.size(), (unsigned)d.size(),
              small ? "whole" : "restricted");
         if (cit != localClass.end()) g_localSideLvls.insert(path);
-
+        std::vector<std::string> wingModels;
         if (small && cit != localClass.end())
         {
             Level* ll = nullptr;
@@ -2555,14 +2685,47 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             {
                 for (const std::string& c : cit->second)
                 {
+                    {
+                        std::string jfx;
+                        if (GetPropertyValueInherited(ll, c.c_str(), "JetEffect", jfx) && !jfx.empty())
+                        {
+                            JetWingEffect we;
+                            if (FxGeomWingFrames(ll, jfx, we))
+                            {
+                                for (const JetWingFrame& f : we.frames)
+                                    if (std::find(wingModels.begin(), wingModels.end(), f.model) == wingModels.end())
+                                        wingModels.push_back(f.model);
+                                g_classJetWings[c] = we;
+                            }
+                        }
+                    }
                     std::string low;
                     if (!GetPropertyValueInherited(ll, c.c_str(), "GeometryLowRes", low) || low.empty()) continue;
                     g_localLowPending.push_back(LocalLowBody{ path, c, low });
                 }
                 ReleaseLevel(ll);
+                for (const std::string& w : wingModels) d.push_back(w.c_str());
             }
+        }        LoadExternalModelsMixed(path, d, v, uniqueModels, nameToModelIndex,  !small);
+        for (auto& kw : g_classJetWings)
+        {
+            JetWingEffect& we = kw.second;
+            for (JetWingFrame& f : we.frames)
+            {
+                auto it = nameToModelIndex.find(f.model);
+                if (it != nameToModelIndex.end() && it->second != MODEL_LOAD_FAILED && it->second < uniqueModels.size())
+                    f.modelIndex = it->second;
+            }
+            std::string rows;
+            for (const JetWingFrame& f : we.frames)
+            {
+                char b[160];
+                snprintf(b, sizeof b, " %s@%.3f+%.3f(model %u)", f.model.c_str(), f.start, f.life, (unsigned)f.modelIndex);
+                rows += b;
+            }
+            logf("JETWINGS class \"%s\": %u frame(s), burst %.3f s, maxLod %.0f m:%s\n", kw.first.c_str(),
+                 (unsigned)we.frames.size(), we.burst, we.maxLod, rows.c_str());
         }
-        LoadExternalModelsMixed(path, d, v, uniqueModels, nameToModelIndex,  !small);
     }
     logLoadTiming("local side files done");
     for (SkyObjectDef& so : g_skyObjectDefs)
@@ -2580,7 +2743,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
     {
         auto it = nameToModelIndex.find(Team1PrimaryClass());
         outSoldierModelIndex = (it != nameToModelIndex.end()) ? it->second : MODEL_LOAD_FAILED;
-
         logf("SpawnRealVehiclesAndUnits: real player-soldier model index = %u (%s)\n",
             (unsigned)outSoldierModelIndex, outSoldierModelIndex != MODEL_LOAD_FAILED ? "resolved" : "NOT FOUND - soldier will be invisible");
     }
@@ -2610,7 +2772,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 logf("  vehicle spawn \"%s\" (%s): model unavailable - skipping\n", req.name.c_str(), ck->second.c_str());
                 continue;
             }
-
             const int slots = g_spawnCountOld ? 1 : vs.spawnCount;
             for (int k = 0; k < slots; ++k)
             {
@@ -2620,7 +2781,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             pi.rotation = req.rotation;
             pi.isVehicle = true;
             pi.team = team;
-
             {
                 static int s_vnOld = -1;
                 if (s_vnOld < 0) { char ab[512] = {}; if (FILE* af = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t an = fread(ab, 1, sizeof(ab) - 1, af); ab[an] = 0; fclose(af); } s_vnOld = strstr(ab, "vehnameold") ? 1 : 0; }
@@ -2638,20 +2798,28 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                          g_vehicleClassDefs.count(ck->second) ? g_vehicleClassDefs[ck->second].landedHeight : -1.0f);
             }
             VehicleState v;
-            v.spawn = (int)g_vehicleSpawns.size(); v.team = team; v.cls = ck->second;
+            v.spawn = (int)g_vehicleSpawns.size(); v.team = team; v.homeTeam = team; v.cls = ck->second;
             v.placedIndex = placed.size();
             v.landedH = FlyerLandedHeight(v.cls, pi.modelIndex, uniqueModels);
             auto dit = g_vehicleClassDefs.find(v.cls);
             v.hitPoints = (dit != g_vehicleClassDefs.end()) ? dit->second.maxHealth : 1000.0f;
             if (k == 0 && dit != g_vehicleClassDefs.end() && dit->second.barrierX > 0.0f)
-            { vs.regionHalfX = dit->second.barrierX; vs.regionHalfZ = dit->second.barrierZ; }
+            {
+                static int s_padBoxOld = -1;
+                if (s_padBoxOld < 0) { s_padBoxOld = 0; char pb[256] = {}; if (FILE* pf = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t pn = fread(pb, 1, sizeof(pb) - 1, pf); pb[pn] = 0; fclose(pf); if (strstr(pb, "padboxold")) s_padBoxOld = 1; } }
+                const float boxK = (s_padBoxOld == 1) ? 1.0f : 0.5f;
+                vs.regionHalfX = dit->second.barrierX * boxK; vs.regionHalfZ = dit->second.barrierZ * boxK;
+                if (!g_vehSpawnOld && uniqueModels[pi.modelIndex].boundHalfX > 0.0f && uniqueModels[pi.modelIndex].boundHalfZ > 0.0f)
+                { vs.regionHalfX = uniqueModels[pi.modelIndex].boundHalfX; vs.regionHalfZ = uniqueModels[pi.modelIndex].boundHalfZ;
+                  vs.regionCenterY = uniqueModels[pi.modelIndex].boundCenter.m_Y; vs.regionHalfY = uniqueModels[pi.modelIndex].boundHalfY; }
+                vs.boxHalfX[team] = vs.regionHalfX; vs.boxHalfZ[team] = vs.regionHalfZ;
+                vs.boxHalfY[team] = vs.regionHalfY; vs.boxCenterY[team] = vs.regionCenterY; }
             v.alive = outNow;
             if (k == 0) vs.vehicleForTeam[team] = (int)g_vehicles.size();
             if (outNow) vs.active = (int)g_vehicles.size();
             v.yaw = 2.0f * atan2f(req.rotation.m_Y, req.rotation.m_W) + 3.14159265f;
             v.awake = outNow;
             if (dit != g_vehicleClassDefs.end()) v.boostEnergy = dit->second.energyBar;
-
             if (dit != g_vehicleClassDefs.end())
                 for (size_t g = 0; g < dit->second.gunSeats.size() && g < (size_t)MAX_GUN_SEATS; ++g) v.gunYaw[g] = dit->second.gunSeats[g].RestYawRad();
             g_vehicles.push_back(v);
@@ -2667,7 +2835,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             logf("  vehicle spawn \"%s\": team %d \"%s\" at pos=(%.1f,%.1f,%.1f)%s\n", req.name.c_str(), team, v.cls.c_str(),
                 req.position.m_X, req.position.m_Y, req.position.m_Z, outNow ? " - out at match start" : " - parked until its team owns the CP");
             {
-
                 const ModelData& vmd = uniqueModels[it->second];
                 uint32_t vtris = 0;
                 for (const SegmentData& sg : vmd.segments)
@@ -2684,7 +2851,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         }
         g_vehicleSpawns.push_back(vs);
     }
-
     for (VehicleState& v : g_vehicles)
     {
         auto dit = g_vehicleClassDefs.find(v.cls);
@@ -2701,7 +2867,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         v.poseModel = uniqueModels.size();
         v.poseBones = clone.bindBones;
         {
-
             const std::vector<BoneWorldTransform> bw = ComputeBoneWorldTransforms(clone.bindBones);
             float fmin = 1e9f;
             for (size_t b = 0; b < clone.bindBones.Size() && b < bw.size(); ++b)
@@ -2711,7 +2876,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 if (bn.find("foot") != std::string::npos || bn.find("toe") != std::string::npos) fmin = fminf(fmin, bw[b].position.m_Y);
             }
             if (fmin < 1e8f) v.walkSole = fmin - clone.boundMinY;
-
             if (dit->second.hasWalk && dit->second.walk[VehicleClassDef::WALK_IDLE].frames > 0)
             {
                 const VehicleClassDef::WalkClip& idle = dit->second.walk[VehicleClassDef::WALK_IDLE];
@@ -2736,7 +2900,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 }
             }
         }
-
         if (!dit->second.poses.empty()) v.poseBones = dit->second.poses[4];
         uniqueModels.push_back(clone);
         placed[v.placedIndex].modelIndex = v.poseModel;
@@ -2791,7 +2954,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             cpModelsPlaced++;
         }
     }
-
     if (cpModelIdx != MODEL_LOAD_FAILED)
         for (const auto& kp : g_scriptKilledPosts)
         {
@@ -2806,11 +2968,9 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         }
     logf("SpawnRealVehiclesAndUnits: placed %u of %u real command-post model(s)\n",
         cpModelsPlaced, (unsigned)commandPosts.size());
-
     g_muzzleFlashModel = LoadExternalModel(INGAME_LVL_PATH, "com_sfx_muzzleflash", uniqueModels);
     logf("MUZZLE FLASH model com_sfx_muzzleflash: %s\n", g_muzzleFlashModel != MODEL_LOAD_FAILED ? "loaded" : "MISSING");
     if (g_muzzleFlashModel == MODEL_LOAD_FAILED) g_muzzleFlashModel = (size_t)-1;
-
     for (const auto& fi : g_cpHolo.icons)
     {
         const size_t mi = LoadExternalModel(INGAME_LVL_PATH, fi.second.c_str(), uniqueModels);
@@ -2841,7 +3001,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 auto ui = idx.find(s.unbuiltGeometry);
                 if (ui != idx.end() && ui->second != MODEL_LOAD_FAILED) s.unbuiltModel = ui->second;
             }
-
             if (uniqueModels[s.liveModel].bindBones.Size() > 0)
             {
                 ModelData clone = uniqueModels[s.liveModel];
@@ -2850,7 +3009,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 clone.animBank = nullptr;
                 clone.gpuSkinChecked = false;
                 clone.gpuSkin = false;
-
                 uint32_t unbaked = 0;
                 for (SegmentData& sd : clone.segments)
                     if (sd.vertexBoneIndices != nullptr && sd.localVerts != nullptr && sd.interleavedVbo != 0) { sd.interleavedVbo = 0; ++unbaked; }
@@ -2876,8 +3034,9 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                      s.boneActive.size() > 0 ? s.boneActive[0] : -1, s.boneActive.size() > 1 ? s.boneActive[1] : -1, unbaked);
             }
             PlacedInstance pi;
+            static const bool s_campNameOld = AutotestHas("campnamedold");
+            if (!s_campNameOld) pi.instName = s.name;
             pi.modelIndex = s.liveModel;
-
             if (s.unbuiltModel != SIZE_MAX) { pi.modelIndex = s.unbuiltModel; s.alive = false; s.hitPoints = 0.0f; }
             pi.position = s.position;
             pi.rotation = s.rotation;
@@ -2901,7 +3060,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         LoadExternalModelsMixed(TUR_LVL_PATH, turretDirect, turretClassNames, uniqueModels, turretNameToModelIndex);
     }
     logLoadTiming("tur.lvl done");
-
     {
         std::vector<std::string> names;
         for (const std::string& c : turretClassSet)
@@ -2919,7 +3077,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
         }
     }
     uint32_t turretsPlaced = 0;
-
     {
         std::vector<std::string> geoms;
         for (const VehicleReq& r : turretReqs)
@@ -2936,13 +3093,33 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
     std::map<std::string, size_t> worldModelByName;
     for (size_t mi = 0; mi < uniqueModels.size(); ++mi)
         if (!uniqueModels[mi].debugName.empty()) worldModelByName.emplace(uniqueModels[mi].debugName, mi);
+    {
+        std::vector<std::string> geoms;
+        for (const VehicleReq& r : turretReqs)
+        {
+            if (r.geometry.empty()) continue;
+            auto known = turretNameToModelIndex.find(r.geometry);
+            if (known != turretNameToModelIndex.end() && known->second != MODEL_LOAD_FAILED) continue;
+            if (worldModelByName.find(r.geometry) != worldModelByName.end()) continue;
+            if (std::find(geoms.begin(), geoms.end(), r.geometry) != geoms.end()) continue;
+            geoms.push_back(r.geometry);
+        }
+        if (!geoms.empty())
+        {
+            std::vector<const char*> direct, noClasses;
+            for (const std::string& g : geoms) direct.push_back(g.c_str());
+            LoadExternalModelsMixed(g_map.worldLvl, direct, noClasses, uniqueModels, turretNameToModelIndex,  false);
+            std::string names;
+            for (const std::string& g : geoms) { if (!names.empty()) names += ", "; names += g; }
+            logf("CAMPOBJ6: loaded %u turret geometry name(s) from %s: %s\n", (unsigned)geoms.size(), g_map.worldLvl.c_str(), names.c_str());
+        }
+    }
     for (const VehicleReq& req : turretReqs)
     {
         auto turretModelIt = turretNameToModelIndex.find(req.vehicleClass);
         size_t turretModelIndex = (turretModelIt != turretNameToModelIndex.end()) ? turretModelIt->second : MODEL_LOAD_FAILED;
         if (turretModelIndex == MODEL_LOAD_FAILED && !req.geometry.empty())
         {
-
             auto git = turretNameToModelIndex.find(req.geometry);
             if (git != turretNameToModelIndex.end() && git->second != MODEL_LOAD_FAILED) turretModelIndex = git->second;
             else
@@ -2956,7 +3133,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             logf("  M481 turret \"%s\" (%s): model unavailable - skipping\n", req.name.c_str(), req.vehicleClass.c_str());
             continue;
         }
-
         auto tdit = g_vehicleClassDefs.find(req.vehicleClass);
         size_t deadModel = SIZE_MAX;
         if (tdit != g_vehicleClassDefs.end() && (!tdit->second.deadGeometry.empty() || !tdit->second.unbuiltGeometry.empty()))
@@ -2973,7 +3149,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             pi.worldClass = req.vehicleClass;
             if (tdit != g_vehicleClassDefs.end() && tdit->second.isRemoteTerminal)
             {
-
                 pi.isVehicle = true; pi.team = 0;
                 VehicleState v;
                 v.spawn = -1; v.team = 0; v.cls = req.vehicleClass; v.isRemoteTerminal = true;
@@ -2988,9 +3163,7 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             }
             else if (tdit != g_vehicleClassDefs.end() && tdit->second.HasGunner())
             {
-
                 const int turretTeam = (req.team >= 0) ? req.team : 0;
-
                 bool selfPiloted = false;
                 for (const VehicleClassDef::GunSeat& gs : tdit->second.gunSeats)
                     if (gs.pilotType == "self") selfPiloted = true;
@@ -2998,7 +3171,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 VehicleState v;
                 v.spawn = -1; v.team = turretTeam; v.cls = req.vehicleClass; v.isTurret = true;
                 v.autoTurret = selfPiloted && !g_turretOldDbg;
-
                 v.autoScanSec = (0.3f / 9.0f) * (float)(g_vehicles.size() % 9);
                 v.placedIndex = placed.size(); v.alive = true; v.hitPoints = tdit->second.maxHealth;
                 v.yaw = 2.0f * atan2f(req.rotation.m_Y, req.rotation.m_W) + 3.14159265f;
@@ -3007,7 +3179,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 if (base < uniqueModels.size() && (uniqueModels[base].bindBones.Size() > 0 || uniqueModels[base].rigidBones.Size() > 0))
                 {
                     ModelData clone = uniqueModels[base];
-
                     if (clone.bindBones.Size() == 0)
                     {
                         const unsigned rigid = BindRigidSegmentsToBones(clone);
@@ -3030,7 +3201,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             }
             else logf("  M472 turret \"%s\": class not parsed as a vehicle - static prop\n", req.name.c_str());
             placed.push_back(pi);
-
             for (size_t pj = 0; pj + 1 < placed.size() && !g_turretLosOld; ++pj)
             {
                 PlacedInstance& twin = placed[pj];
@@ -3094,7 +3264,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                             req.teamIdx, req.teamName.c_str(), req.unitClass.c_str());
                         continue;
                     }
-
                     allyCps.push_back(commandPosts[0]);
                     g_campDormantPlaced.insert(placed.size());
                     logf("  CAMPSPAWN team %d (\"%s\") unit class \"%s\": no post - created dormant for the script\n",
@@ -3119,14 +3288,12 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             float angle = (float)cursor * 0.9f;
             float radius = 3.0f + 1.5f * (float)(cursor / eligibleCPs.size());
             Vector3 pos(cp.position.m_X + cosf(angle) * radius, cp.position.m_Y, cp.position.m_Z + sinf(angle) * radius);
-
             uint32_t allyNode = 0;
             bool allyNodeReal = false;
             float allyYaw = 0.0f;
             {
                 static std::map<std::string, uint32_t> s_spawnSlotPerCp;
                 Vector3 nodePos;
-
                 if (isLocals)
                 {
                     uint32_t& slot = s_spawnSlotPerCp["#ally:" + LowerStr(cp.allyPath)];
@@ -3137,7 +3304,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 }
                 else if (RealSpawnPathNode(cp.spawnPath, s_spawnSlotPerCp[cp.name]++, nodePos, nullptr)) pos = nodePos;
             }
-
             if (!allyNodeReal && cp.spawnPath.empty()) RetailSpawnGroundSnap(pos, terrainData, uniqueModels, placed);
             cursor++;
             if (isLocals)
@@ -3152,10 +3318,8 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
             pi.team = req.teamIdx;
             pi.isSoldier = true;
             pi.isDroideka = (req.unitClass == "cis_inf_droideka");
-
             pi.animCharacterType = AnimCharacterTypeForClass(req.unitClass);
             pi.unitClass = req.unitClass;
-
             {
                 auto loIt = g_unitClassLoadout.find(req.unitClass);
                 if (loIt != g_unitClassLoadout.end())
@@ -3168,7 +3332,6 @@ static void SpawnRealVehiclesAndUnits(const std::vector<VehicleReq>& vehicleReqs
                 }
             }
             {
-
                 auto wIt = g_unitClassWeapon.find(req.unitClass);
                 pi.weaponIndex = (wIt != g_unitClassWeapon.end()) ? wIt->second : -1;
             }
@@ -3195,7 +3358,6 @@ static void ScriptSetPostTeam(const std::string& lowerName, int team)
 {
     for (CommandPostState& cp : g_commandPosts) if (cp.name == lowerName) { cp.team = team; cp.captureTeam = 0; cp.captureTimer = 0.0f; }
 }
-
 template <class P> static void PostApplyCaptureRegion(P& post, const char* region)
 {
     post.hasCaptureRegion = false;
@@ -3227,7 +3389,6 @@ static std::vector<CpLostEvent> g_cpLostEvents;
 static std::vector<int> g_cpCapturedEvents;
 static std::vector<int> s_cpAssigned[8], s_cpEnemiesNear[8];
 static int s_teamAlive[8] = {};
-
 static std::vector<int> s_cpDeaths[8];
 static std::vector<float> s_cpDeathDistSum[8];
 
@@ -3307,3 +3468,4 @@ static void ResolveCommandPostClassTimings()
     }
     ReleaseLevel(lvl);
 }
+

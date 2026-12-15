@@ -1,4 +1,3 @@
-
 #pragma once
 
 void RespawnNoteVehicleDeath(size_t vi);
@@ -7,6 +6,7 @@ void RespawnNoteAiDeath(size_t aiIndex);
 void RespawnNoteAiAlive(size_t aiIndex);
 void RespawnInstrument(float dt, std::vector<PlacedInstance>& placedRef);
 
+void VehSpawnInstrument(float dt, const std::vector<PlacedInstance>& placedRef);
 extern bool g_aiBoardDbg;
 extern bool g_aiBoardOldDbg;
 extern std::vector<float> g_aiBoardSpawnT;
@@ -26,7 +26,6 @@ extern unsigned g_laatCrewBoards;
 extern unsigned g_laatCrewProbe;
 extern unsigned g_laatCrewShotLines;
 void LaatCrewInstrument(float dt, const std::vector<PlacedInstance>& placedRef);
-
 extern bool g_board3Dbg;
 extern float g_board3Stuck[3];
 extern unsigned g_board3Boards[3];

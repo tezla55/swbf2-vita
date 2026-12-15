@@ -24,7 +24,6 @@ static int CampKillRegister(lua_State* L, int kind)
 static int Lua_OnObjectKill(lua_State* L)      { return CampKillRegister(L, 0); }
 static int Lua_OnObjectKillClass(lua_State* L) { return CampKillRegister(L, 1); }
 static int Lua_OnObjectKillTeam(lua_State* L)  { return CampKillRegister(L, 2); }
-
 static int Lua_ReleaseObjectKill(lua_State* L)
 {
     if (!lua_isnumber(L, 1)) return 0;
@@ -63,7 +62,6 @@ void CampFireObjectKill(const std::string& cls, const std::string& name, int tea
 {
     if (g_missionLuaState == nullptr || g_campKillHooks.empty()) return;
     std::string lc = cls; for (char& c : lc) c = (char)tolower((unsigned char)c);
-
     std::string wpn;
     if (weapon != nullptr && strchr(weapon, ' ') == nullptr) wpn = weapon;
     const std::vector<CampKillHook> hooks = g_campKillHooks;
@@ -215,14 +213,12 @@ void CampFireFinishCaptureName(const char* cpName)
     if (cpName == nullptr || g_campFinishCapHooks.empty()) return;
     CampCallNamed(g_campFinishCapHooks, cpName, "OnFinishCaptureName", [&](lua_State* L) { lua_pushstring(L, cpName); return 1; });
 }
-
 void CampFireLandedFlyer(void* character, const std::string& flyerName)
 {
     if (g_campLandedFlyerRefs.empty()) return;
     checkpointf("CAMPEVT OnCharacterLandedFlyer: \"%s\", %u handler(s)", flyerName.c_str(), (unsigned)g_campLandedFlyerRefs.size());
     CampCallRefs(g_campLandedFlyerRefs, "OnCharacterLandedFlyer", [&](lua_State* L) { PushCharacter(L, character); CampPushObjectByName(L, flyerName); return 2; });
 }
-
 void CampFireObjectInit(const std::string& name)
 {
     CampCallNamed(g_campInitHooks, name, "OnObjectInitName", [&](lua_State* L) { CampPushObjectByName(L, name); return 1; });

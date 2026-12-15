@@ -3,7 +3,6 @@ struct GalInstance { std::string cls; Vector3 pos; float m[16]; };
 struct GalLight { Vector3 pos; float radius, r, g, b; };
 struct GalModel { ModelData md; std::set<std::string> additiveTex; bool ok = false; };
 struct GalLitCache { std::vector<FxVert> verts; uint8_t alpha = 255; };
-
 static uint64_t GalLitKey(const float m[16], const void* seg)
 {
     uint32_t h = 2166136261u;
@@ -21,7 +20,6 @@ struct GalaxyView
     std::vector<GalLight> lights;
     std::vector<float> litColors;
     std::unordered_map<uint64_t, GalLitCache> litCache;
-
     float camM[16];
     float target[16];
     Vector3 moveCur, moveOld;
@@ -36,7 +34,6 @@ struct GalaxyView
     std::string selected, next;
     bool fleetSelected = false;
     bool buildHere = false;
-
     struct Flare { float pos[3]; uint8_t r, g, b, a; float size, rot; };
     std::vector<Flare> flares;
 };
@@ -49,7 +46,6 @@ static Vector3 GalMul(const Vector3& a, float s) { return Vector3(a.m_X * s, a.m
 static float GalLen(const Vector3& a) { return sqrtf(a.m_X * a.m_X + a.m_Y * a.m_Y + a.m_Z * a.m_Z); }
 static Vector3 GalNorm(const Vector3& a) { const float l = GalLen(a); return l > 1e-6f ? GalMul(a, 1.0f / l) : Vector3(0, 0, 1); }
 static Vector3 GalCross(const Vector3& a, const Vector3& b) { return Vector3(a.m_Y * b.m_Z - a.m_Z * b.m_Y, a.m_Z * b.m_X - a.m_X * b.m_Z, a.m_X * b.m_Y - a.m_Y * b.m_X); }
-
 static Vector3 GalRow(const float m[16], int k) { return Vector3(m[k * 4], m[k * 4 + 1], m[k * 4 + 2]); }
 
 static void GalUploadModelTextures(ModelData& md)
@@ -119,7 +115,6 @@ static int GalModelForClass(const std::string& cls)
     if (idx >= 0) g_gal.modelOfClass[cls] = (size_t)idx;
     return idx;
 }
-
 static void GalSpawnEffects()
 {
     std::map<std::string, unsigned> perEffect;
@@ -196,7 +191,6 @@ static bool GalLoad()
     }
     g_gal.skyModel = GalModelFor("gal1_sky_dome");
     {
-
         const List<const Config*> cfgs = g_gal.lvl->GetConfigs(EConfigType::Lighting);
         const uint32_t hLight = LibSWBF2::FNV::Hash(String("light")), hColor = LibSWBF2::FNV::Hash(String("color")), hRange = LibSWBF2::FNV::Hash(String("range"));
         for (size_t c = 0; c < cfgs.Size(); ++c)
@@ -219,7 +213,6 @@ static bool GalLoad()
             }
         }
     }
-
     for (const auto& kv : g_gal.inst)
         if (kv.second.cls != "gal_prp_camera_pos" && kv.second.cls != "gal_prp_moncalamaricruiser" && kv.second.cls != "gal_prp_stardestroyer")
             GalModelForClass(kv.second.cls);
@@ -248,7 +241,6 @@ static bool GalEntityMatrix(const std::string& name, float out[16])
     memcpy(out, it->second.m, sizeof(float) * 16);
     return true;
 }
-
 static void GalCreateMatrix(float angle, const Vector3& axis, const Vector3& t, const float parent[16], float out[16])
 {
     float local[16];
@@ -264,7 +256,6 @@ static void GalCreateMatrix(float angle, const Vector3& axis, const Vector3& t, 
     for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r)
     { float s = 0.0f; for (int k = 0; k < 4; ++k) s += parent[k * 4 + r] * local[c * 4 + k]; out[c * 4 + r] = s; }
 }
-
 static bool GalPlanetMatrix(const std::string& p, int slot, float out[16])
 {
     float m[16];
@@ -291,7 +282,6 @@ static void GalDirectionMatrix(const Vector3& dir, const Vector3& pos, float m[1
     m[8] = d.m_X; m[9] = d.m_Y; m[10] = d.m_Z; m[11] = 0;
     m[12] = pos.m_X; m[13] = pos.m_Y; m[14] = pos.m_Z; m[15] = 1;
 }
-
 static void GalMoveCameraTo(const std::string& name)
 {
     float m[16];
@@ -339,7 +329,6 @@ static void GalCameraUpdate(float dt)
         GalDirectionMatrix(zd, zp, g.camM);
     }
     else { GalDirectionMatrix(g.zoomNewDir, g.zoomNewPos, g.camM); g.zoomDir = 0; g.zoomRatio = 1.0f; }
-
     const int zoom = g.zoom, dirZ = g.zoomDir; const float ratio = g.zoomRatio;
     if (zoom == 2 || zoom - dirZ == 2)
     {
@@ -350,7 +339,6 @@ static void GalCameraUpdate(float dt)
     else g.renderAlpha = 1.0f;
 }
 static bool GalFocus() { return g_gal.zoom == 2 || g_gal.zoom - g_gal.zoomDir == 2; }
-
 static void GalSelect(const std::string& p)
 {
     if (g_gal.selected == p) return;
@@ -362,13 +350,11 @@ static const float kGalFovX = 0.83775806f, kGalNear = 0.7f, kGalFar = 3000.0f;
 static void GalViewProj(float view[16], float proj[16])
 {
     const Vector3 r = GalRow(g_gal.camM, 0), u = GalRow(g_gal.camM, 1), d = GalRow(g_gal.camM, 2), p = GalRow(g_gal.camM, 3);
-
     view[0] = r.m_X; view[4] = r.m_Y; view[8] = r.m_Z;  view[12] = -(r.m_X * p.m_X + r.m_Y * p.m_Y + r.m_Z * p.m_Z);
     view[1] = u.m_X; view[5] = u.m_Y; view[9] = u.m_Z;  view[13] = -(u.m_X * p.m_X + u.m_Y * p.m_Y + u.m_Z * p.m_Z);
     view[2] = d.m_X; view[6] = d.m_Y; view[10] = d.m_Z; view[14] = -(d.m_X * p.m_X + d.m_Y * p.m_Y + d.m_Z * p.m_Z);
     view[3] = 0; view[7] = 0; view[11] = 0; view[15] = 1;
     const float tw = tanf(kGalFovX * 0.5f), th = tw * (float)SCREEN_H / (float)SCREEN_W;
-
     static int s_nearOld = -1;
     if (s_nearOld < 0) { char b[512] = {}; if (FILE* f = fopen("ux0:data/swbf2/autotest.txt", "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); } s_nearOld = strstr(b, "galnearold") ? 1 : 0; }
     const float zn = (!s_nearOld && GalFocus()) ? 0.05f : kGalNear;
@@ -377,7 +363,6 @@ static void GalViewProj(float view[16], float proj[16])
     proj[10] = -(kGalFar + zn) / (kGalFar - zn); proj[11] = -1.0f;
     proj[14] = -2.0f * kGalFar * zn / (kGalFar - zn);
 }
-
 static bool GalScreenPos(const Vector3& w, float& sx, float& sy)
 {
     float v[16], p[16]; GalViewProj(v, p);
@@ -389,7 +374,6 @@ static bool GalScreenPos(const Vector3& w, float& sx, float& sy)
     sx = (nx * 0.5f + 0.5f) * SCREEN_W; sy = (0.5f - ny * 0.5f) * SCREEN_H;
     return true;
 }
-
 static void GalLightSegment(const SegmentData& sd, const float m[16], const int* li, int nl, float alpha)
 {
     std::vector<float>& col = g_gal.litColors;
@@ -459,7 +443,6 @@ static void GalDrawModel(const GalModel& gm, const float m[16], float alpha, boo
         }
         if (litSeg)
         {
-
             GalLitCache& lc = g_gal.litCache[GalLitKey(m, &sd)];
             if (lc.verts.empty())
             {
@@ -512,12 +495,10 @@ static void GalDrawInstance(const std::string& name, float alpha, bool lit = tru
     const int mi = GalModelForClass(it->second.cls);
     if (mi >= 0) GalDrawModel(g_gal.models[(size_t)mi], it->second.m, alpha, lit);
 }
-
 static void GalParticle(const Vector3& p, GLuint tex, float width, float r, float g, float b, float a)
 {
     if (tex == 0 || a <= 0.0f) return;
     const Vector3 R = GalRow(g_gal.camM, 0), U = GalRow(g_gal.camM, 1);
-
     const float h = width;
     const Vector3 rx = GalMul(R, h), uy = GalMul(U, h);
     const float v[12] = { p.m_X - rx.m_X - uy.m_X, p.m_Y - rx.m_Y - uy.m_Y, p.m_Z - rx.m_Z - uy.m_Z,
@@ -530,10 +511,8 @@ static void GalParticle(const Vector3& p, GLuint tex, float width, float r, floa
     glVertexPointer(3, GL_FLOAT, 0, v); glTexCoordPointer(2, GL_FLOAT, 0, uv);
     glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
 }
-
 static void GalBeam(const Vector3& a, const Vector3& b, GLuint tex, float width, float r, float g, float bl, float al, float shift, float rep)
 {
-
     if (tex == 0 || al <= 0.0f) return;
     const Vector3 eye = GalRow(g_gal.camM, 3);
     const Vector3 dir = GalNorm(GalSub(b, a));
@@ -554,13 +533,11 @@ static void GalBeam(const Vector3& a, const Vector3& b, GLuint tex, float width,
     glVertexPointer(3, GL_FLOAT, 0, v.data()); glTexCoordPointer(2, GL_FLOAT, 0, uv.data());
     glDrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)pts.size() * 2);
 }
-
 static void GalTeamColor(int team, float& r, float& g, float& b)
 {
     if (team <= 0) { r = g = b = 255; return; }
     if (team == g_gc.humanTeam) { r = 32; g = 96; b = 255; } else { r = 255; g = 32; b = 32; }
 }
-
 static void GalFlareVert(std::vector<float>& v, std::vector<uint8_t>& c, float x, float y, float z, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     v.push_back(x); v.push_back(y); v.push_back(z);
@@ -589,7 +566,6 @@ static void GalDrawFlares(float dt, const float view[16], float alpha)
             { c1 * size35, s1 * size },
             { (c1 * -0.5f - s1 * 0.866f) * size35, (c1 * 0.866f - s1 * 0.5f) * size },
             { (c1 * -0.5f - s1 * -0.866f) * size35, (s1 * -0.5f - c1 * 0.866f) * size } };
-
         const int order[14] = { 0, 0, 1, -1, 2, 0, 0, 3, 3, 4, -1, 5, 3, 3 };
         size_t start = v.size() / 3;
         for (int i = 0; i < 14; ++i)
@@ -598,7 +574,6 @@ static void GalDrawFlares(float dt, const float view[16], float alpha)
             else GalFlareVert(v, c, px + V[order[i]][0], py + V[order[i]][1], pz, 0, 0, 0, 0);
         }
         strips.push_back({ start, 14 });
-
         const float r0 = 0.0f, r1 = f.size, r2 = f.size * 4.0f;
         const uint8_t ha = (uint8_t)(fa >> 1);
         start = v.size() / 3;
@@ -619,7 +594,6 @@ static void GalDrawFlares(float dt, const float view[16], float alpha)
         strips.push_back({ start, 26 });
     }
     if (strips.empty()) return;
-
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE); glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_ALPHA_TEST); glDisable(GL_TEXTURE_2D);
@@ -638,7 +612,6 @@ static void GalDrawFlares(float dt, const float view[16], float alpha)
     if (s_log > 5.0f) { s_log = 0.0f; checkpointf("GALFX: %u flares drawn of %u (alpha %.2f)", (unsigned)strips.size() / 3, (unsigned)g_gal.flares.size(), alpha); }
 }
 static void GalDrawBody(float dt);
-
 static void GalDraw(float dt)
 {
     if (!g_gal.loaded) return;
@@ -662,7 +635,6 @@ static void GalDrawBody(float dt)
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadMatrixf(proj);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadMatrixf(view);
     glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_ALPHA_TEST);
-
     if (gv.skyModel >= 0)
     {
         glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
@@ -673,7 +645,6 @@ static void GalDrawBody(float dt)
         GalDrawModel(sky, sm, 1.0f, false);
     }
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
-
     if (alpha > 0.0f) GalDrawInstance("gal_prp_galaxy", alpha, false);
     const bool focus = GalFocus();
     for (const auto& kv : g_gc.planetTeam)
@@ -691,14 +662,12 @@ static void GalDrawBody(float dt)
                         float fm[16]; const int mi = GalModelForClass(g_gc.fleetClass[t]);
                         if (mi >= 0 && GalFleetModelMatrix(f.first, t, fm)) GalDrawModel(gv.models[(size_t)mi], fm, 1.0f);
                     }
-
     glDisable(GL_CULL_FACE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); glDisable(GL_DEPTH_TEST);
     glEnable(GL_TEXTURE_2D);
     glEnableClientState(GL_VERTEX_ARRAY); glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     if (alpha > 0.0f)
     {
-
         const GLuint lane = LvlTex("lane_selected");
         for (const auto& d : g_gc.dest)
             for (const std::string& p2 : d.second)
@@ -719,7 +688,6 @@ static void GalDrawBody(float dt)
                 }
                 GalBeam(GalRow(m1, 3), GalRow(m2, 3), lane, 1.0f, 255, 255, 255, a * alpha, shift, rep);
             }
-
         const GLuint halo = LvlTex("planetgraphic_halo"), cursor = LvlTex("planetgraphic_cursor"), flare = LvlTex("star_flare");
         for (const auto& d : g_gc.dest)
         {
@@ -747,7 +715,6 @@ static void GalDrawBody(float dt)
                 }
             }
         }
-
         for (const auto& f : g_gc.planetFleet)
             for (int t = 1; t <= 2; ++t)
             {
@@ -763,7 +730,6 @@ static void GalDrawBody(float dt)
                 GalParticle(GalRow(m, 3), LvlTex((code + "_fleet_normal_stroke").c_str()), 16, r, g, b, 255 * alpha);
                 GalParticle(GalRow(m, 3), LvlTex((code + "_fleet_normal_icon").c_str()), 16, 255, 255, 255, 255 * alpha);
             }
-
         {
             const int me = g_gc.humanTeam;
             std::string at;

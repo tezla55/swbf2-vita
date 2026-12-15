@@ -1,4 +1,3 @@
-
 struct SoundSpaceDef { const char* bank; const char* name; float directGain, occHF, occLF; const char* connected; };
 static const SoundSpaceDef kSoundSpaces[] = {
     { "cor1", "outside", 1.000f, 1.000f, 1.000f, "" },

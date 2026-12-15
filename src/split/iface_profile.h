@@ -65,7 +65,6 @@ static std::string IfProfileDefaultName()
 {
     std::string tmpl = IfUiLocString("ifs.Profile.nametemplate");
     if (tmpl.empty()) tmpl = "Player %d";
-
     for (int n = 1; n <= 999; ++n)
     {
         char buf[128];
@@ -410,7 +409,6 @@ static void IfProfileKeyboardForAccept(bool prompt)
     std::string typed;
     if (prompt && IfProfileImePrompt(IfProfileDefaultName(), typed)) IfProfilePutEditboxText(typed);
     else IfUiLog("PROFILE1 keyboard: no dialog on this press - the shipped default name is submitted");
-
     if (IfFindScreen("ifs_kb") != nullptr)
     {
         lua_getglobal(g_iface0L, "ScriptCB_PushScreen");

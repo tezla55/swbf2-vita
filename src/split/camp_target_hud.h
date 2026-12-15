@@ -13,13 +13,11 @@ static void ObjMarkerZReadTokens()
 }
 static bool ObjMarkerZOld() { ObjMarkerZReadTokens(); return (g_objMarkerZTok & 1) != 0; }
 static bool ObjMarkerZDbg() { ObjMarkerZReadTokens(); return (g_objMarkerZTok & 2) != 0; }
-
 static float ObjMarkerZoomNow() { return (g_camZoomFactor > 0.01f) ? g_camZoomFactor : 1.0f; }
 static const CtfFlagState* CampMarkerFlag(const CampMarker& m)
 {
     return (m.kind == 0 && m.entityIndex < g_scriptEntities.size()) ? CtfFlagByName(g_scriptEntities[m.entityIndex].name.c_str()) : nullptr;
 }
-
 static Vector3 CampMarkerPoint(const Vector3& base, const CtfFlagState* mf)
 {
     if (mf != nullptr && mf->carrier == nullptr)
@@ -47,7 +45,6 @@ static void ObjMarkerZoomRig(float& soldierYaw, float& soldierPitch, const Vecto
         c = CampMarkerPoint(pts[0], CampMarkerFlag(m)); hit = &m; break;
     }
     if (hit == nullptr) return;
-
     {
         static float s_last = -1.0f, s_vt = 0.0f;
         const float now = MissionClockSec();
@@ -59,7 +56,6 @@ static void ObjMarkerZoomRig(float& soldierYaw, float& soldierPitch, const Vecto
         s_start = s_vt;
     }
     const float el = s_start;
-
     const float wantYaw = ((el < 6.0f) ? 4.0f : 1.2f) * 3.14159265f / 180.0f;
     const float wantPitch = ((el < 6.0f) ? 2.0f : 0.6f) * 3.14159265f / 180.0f;
     const Vector3 cf = GetForward(camYaw, camPitch), cr = GetRight(camYaw);
@@ -72,11 +68,9 @@ static void ObjMarkerZoomRig(float& soldierYaw, float& soldierPitch, const Vecto
     {
         const float yawOff = atan2f(vx, z), pitchOff = atan2f(vy, sqrtf(vx * vx + z * z));
         const float dy = wantYaw - yawOff, dp = wantPitch - pitchOff;
-
         soldierYaw += fmaxf(-0.03f, fminf(0.03f, dy * 0.35f));
         soldierPitch -= fmaxf(-0.03f, fminf(0.03f, dp * 0.35f));
     }
-
     if (el < 2.0f) g_testZoomHeld = false;
     else if (el < 6.0f) g_testZoomHeld = true;
     else if (el < 12.0f) g_testZoomHeld = (el >= 6.1f && fmodf(el - 6.1f, 1.5f) < 0.1f);
@@ -125,7 +119,6 @@ static void CampMarkerLivePositions(const CampMarker& m, const std::vector<Place
         std::vector<Vector3> st; CampMarkerPositions(m, st);
         out.insert(out.end(), st.begin(), st.end());
     }
-
 }
 
 static void DrawCampObjectiveHud(const Vector3& camPos, float camYaw, float camPitch, const std::vector<PlacedInstance>& placed,
@@ -134,19 +127,15 @@ static void DrawCampObjectiveHud(const Vector3& camPos, float camYaw, float camP
     if (g_campMarkers.empty()) return;
     const GLuint texOn = LvlTex("hud_objective_icon"), texHid = LvlTex("hud_objective_icon_hidden"),
                  texOff = LvlTex("hud_objective_icon_offscreen"), texFlag = LvlTex("hud_target_flag_onscreen");
-
     const bool flagRules = (g_gameRules != 2);
     if (texOn == 0 && texOff == 0) return;
     ObjMarkerZReadTokens();
     const bool zOld = ObjMarkerZOld();
     const Vector3 cf = GetForward(camYaw, camPitch), cr = GetRight(camYaw);
     const Vector3 cu(cr.m_Y * cf.m_Z - cr.m_Z * cf.m_Y, cr.m_Z * cf.m_X - cr.m_X * cf.m_Z, cr.m_X * cf.m_Y - cr.m_Y * cf.m_X);
-
     const float tanV = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f) / (zOld ? 1.0f : ObjMarkerZoomNow());
     const float tanH = tanV * (float)SCREEN_W / (float)SCREEN_H;
-
     const float w43 = zOld ? 1.0f : HudW43();
-
     float mzProj[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }, mzView[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     if (ObjMarkerZDbg())
     {
@@ -195,7 +184,6 @@ static void DrawCampObjectiveHud(const Vector3& camPos, float camYaw, float camP
         const bool isFlag = flagRules && mf != nullptr && texFlag != 0;
         for (const Vector3& base : pts)
         {
-
             const Vector3 c = CampMarkerPoint(base, mf);
             const Vector3 d(c.m_X - camPos.m_X, c.m_Y - camPos.m_Y, c.m_Z - camPos.m_Z);
             const float dist = sqrtf(d.m_X * d.m_X + d.m_Y * d.m_Y + d.m_Z * d.m_Z);
@@ -217,7 +205,6 @@ static void DrawCampObjectiveHud(const Vector3& camPos, float camYaw, float camP
                 const float k = (fabsf(nx) >= fabsf(ny)) ? kSafe / fmaxf(fabsf(nx), 1e-4f) : kSafe / fmaxf(fabsf(ny), 1e-4f);
                 nx *= k; ny *= k; off = true;
             }
-
             float hd = 0.0f; Vector3 hp; size_t hitPlaced = SIZE_MAX;
             const Vector3 dir(d.m_X / dist, d.m_Y / dist, d.m_Z / dist);
             const bool hidden = FireRayHitTest(camPos, dir, fmaxf(0.1f, dist - 2.0f), uniqueModels, placed, hd, hp, SIZE_MAX, true, &hitPlaced);
@@ -227,7 +214,6 @@ static void DrawCampObjectiveHud(const Vector3& camPos, float camYaw, float camP
             if (m.pulse && !off) sc = (1.0f - mt) * sc + m.pulseStartScale;
             float a = m.flash ? (1.0f - mt) : 1.0f;
             const float w = 0.05f * w43 * SCREEN_W, h = 0.06f * SCREEN_H;
-
             if (ObjMarkerZDbg())
             {
                 static float s_mzLog = -100.0f;
@@ -282,7 +268,6 @@ static void DrawCtfCarrierHints(const Vector3& camPos, float camYaw, float camPi
     const float W = (float)SCREEN_W, H = (float)SCREEN_H;
     const Vector3 cf = GetForward(camYaw, camPitch), cr = GetRight(camYaw);
     const Vector3 cu(cr.m_Y * cf.m_Z - cr.m_Z * cf.m_Y, cr.m_Z * cf.m_X - cr.m_X * cf.m_Z, cr.m_X * cf.m_Y - cr.m_Y * cf.m_X);
-
     const float zf = (g_camZoomFactor > 0.01f) ? g_camZoomFactor : 1.0f;
     const float tanV = tanf(CurrentThirdPersonFovDeg() * 0.5f * 3.14159265f / 180.0f) / zf;
     const float tanH = tanV * W / H;
@@ -337,7 +322,6 @@ static void DrawCtfFlagHud()
         if (f.carrier != nullptr)
         {
             if (aff == 0) { Vector3 p; int ct = 0; bool al = false, iv = false; if (CtfCharState(f.carrier, p, ct, al, iv)) aff = (ct == g_playerTeam) ? -1 : 1; }
-
             if (aff > 0) ++fc; else ++ec;
         }
         else if (f.moved) { if (aff > 0) ++fd; else ++ed; }

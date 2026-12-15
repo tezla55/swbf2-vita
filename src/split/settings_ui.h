@@ -13,7 +13,6 @@ static UiScreenState UiBuildDebugOptions(bool inMatch, bool freeCamOn, bool coll
     r = UiRow{}; r.label = "Anti-Aliasing";     r.detail = AaLabel(); r.action = UI_ACT_CYCLE_AA; dbg.rows.push_back(r);
     r = UiRow{}; r.label = "FPS Cap";           r.detail = g_fpsCap30 ? "30" : "Off"; r.action = UI_ACT_TOGGLE_FPSCAP; dbg.rows.push_back(r);
     r = UiRow{}; r.label = "Show FPS";          r.detail = g_showFps ? "On" : "Off"; r.action = UI_ACT_TOGGLE_SHOWFPS; dbg.rows.push_back(r);
-
     r = UiRow{}; r.label = "Mist"; r.detail = g_mistPs2 ? "PS2" : "Light"; r.action = UI_ACT_TOGGLE_MIST; dbg.rows.push_back(r);
     r = UiRow{}; r.label = "Campaign"; r.detail = g_roteEnabled ? "On (experimental)" : "Off"; r.action = UI_ACT_TOGGLE_ROTE; dbg.rows.push_back(r);
     r = UiRow{}; r.label = "Heroes";            r.detail = g_heroesEnabled ? "On" : "Off"; r.action = UI_ACT_TOGGLE_HEROES; dbg.rows.push_back(r);
@@ -116,7 +115,6 @@ static bool HandleSettingsAction(int action)
             checkpointf("DEBUG: difficulty -> %s", kDifficultyName[AiDifficultyLevel()]);
             break;
         case UI_ACT_TOGGLE_GROUNDLIGHT:
-
             g_ps2Lighting = !g_ps2Lighting; g_terrainPs2Light = g_ps2Lighting;
             if (UiTop()) UiTop()->rows[(size_t)g_uiPendingRow].detail = g_ps2Lighting ? "Baked + unit shadows" : "Port (lit + shadows)";
             checkpointf("SHADOWS lighting -> %s", g_ps2Lighting ? "baked + unit shadow map" : "port (lit + shadow maps)");
@@ -128,7 +126,6 @@ static bool HandleSettingsAction(int action)
             break;
         case UI_ACT_CYCLE_SOLDIERLOD:
         {
-
             if (g_soldierLodOn && !g_soldierLodAll) { g_soldierLodOn = false; g_soldierLodAll = false; }
             else if (!g_soldierLodOn) { g_soldierLodOn = true; g_soldierLodAll = true; }
             else { g_soldierLodOn = true; g_soldierLodAll = false; }
@@ -138,7 +135,6 @@ static bool HandleSettingsAction(int action)
             break;
         }
         case UI_ACT_BACK: UiPop(); break;
-
         case UI_ACT_OPEN_OPTIONS:      UiPush(UiBuildOptionsTop()); break;
         case UI_ACT_OPEN_OPT_CTRLMODES: UiPush(UiBuildOptCtrlModes()); break;
         case UI_ACT_OPEN_OPT_GAME:     UiPush(UiBuildOptGame()); break;
