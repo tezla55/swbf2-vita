@@ -342,6 +342,19 @@ static PblHashTable<FLLocalizeEntry, 16384> s_r0Fallback;
 static int s_r0FallbackN = 0;
 static bool s_r0AddonNoLang = false;
 
+// Some mods ship a table for this language with names left empty. Those show the mod's English text.
+// Texts the game itself leaves empty (the first English table after a reset is the game's) stay empty.
+static int s_r0TableN = 0;
+static bool s_abR0PendingMod[16];
+static unsigned s_auR0StockEmpty[64];
+static int s_r0StockEmptyN = 0;
+static bool R0StockEmpty(unsigned uHash)
+{
+    for (int i = 0; i < s_r0StockEmptyN; ++i)
+        if (s_auR0StockEmpty[i] == uHash) return true;
+    return false;
+}
+
 static bool s_r0FallbackDead = false;
 static void R0FallbackFree()
 {
@@ -389,13 +402,24 @@ static void R0LocalizeFlush()
             qsort(apBase, iBase, sizeof(*apBase), R0CmpEntry);
         }
     }
-    int iKept = 0, iOver = 0;
+    if (s_r0PendingN && !s_abR0PendingMod[0])
+    {
+        for (FLLocalizeEntry* p = s_apR0Pending[0]; p->mEntryLen && s_r0StockEmptyN < 64; p = R0NextEntry(p))
+        {
+            const FLLocalizeEntry* pHave = p->mData[0] ? sMasterLocalizeHash.Find(p->mEntryHash) : 0;
+            if (pHave && !pHave->mData[0]) s_auR0StockEmpty[s_r0StockEmptyN++] = (unsigned)p->mEntryHash;
+        }
+    }
+    int iKept = 0, iOver = 0, iFill = 0;
     for (int t = s_r0PendingN - 1; t >= 0; --t)
     {
         for (FLLocalizeEntry* p = s_apR0Pending[t]; p->mEntryLen; p = R0NextEntry(p))
         {
-            bool bTake = !sMasterLocalizeHash.Find(p->mEntryHash);
+            const FLLocalizeEntry* pHave = sMasterLocalizeHash.Find(p->mEntryHash);
+            bool bTake = !pHave;
             bool bOver = false;
+            const bool bFill = pHave && !pHave->mData[0] && p->mData[0] && s_abR0PendingMod[t] && !R0StockEmpty((unsigned)p->mEntryHash);
+            if (bFill) bTake = true;
             if (!bTake && apBase && t > 0)
             {
                 FLLocalizeEntry* const* pp = (FLLocalizeEntry* const*)bsearch(&p, apBase, iBase, sizeof(*apBase), R0CmpEntry);
@@ -411,12 +435,13 @@ static void R0LocalizeFlush()
             s_r0Fallback.Store(p->mEntryHash, pShow);
             ++s_r0FallbackN;
             if (bOver) { sMasterLocalizeHash.Remove(p->mEntryHash); ++iOver; }
+            else if (bFill) { sMasterLocalizeHash.Remove(p->mEntryHash); ++iFill; }
             ++iKept;
         }
     }
     for (int t = 0; t < s_r0PendingN; ++t) free(s_apR0Pending[t]);
     if (apBase) free(apBase);
-    Stage4Log("R0LANG English below %s: %d strings (%d changed by the mod) from %d table(s)", gLanguageStr, iKept, iOver, s_r0PendingN);
+    Stage4Log("R0LANG English below %s: %d strings (%d changed by the mod, %d left empty by the mod) from %d table(s)", gLanguageStr, iKept, iOver, iFill, s_r0PendingN);
     s_r0PendingN = 0;
 }
 
@@ -428,6 +453,7 @@ static void R0ReadEnglishBelow(PblFileChunk& chunk)
     if (!p) return;
     chunk._pFile->ReadData(p, iSize);
     memset((char*)p + iSize, 0, 8);
+    s_abR0PendingMod[s_r0PendingN] = s_r0TableN++ > 0;
     s_apR0Pending[s_r0PendingN++] = p;
 }
 
@@ -459,11 +485,12 @@ const unsigned short* Find(unsigned int uiHash, bool bNullIfMissing)
     }
 
     FLLocalizeEntry* pEntry = sMasterLocalizeHash.Find(uiHash);
-    if (!pEntry && (s_r0PendingN || s_r0FallbackN))
+    if (s_r0PendingN && (!pEntry || !pEntry->mData[0]))
     {
-        if (s_r0PendingN) R0LocalizeFlush();
-        pEntry = s_r0Fallback.Find(uiHash);
+        R0LocalizeFlush();
+        pEntry = sMasterLocalizeHash.Find(uiHash);
     }
+    if (!pEntry && s_r0FallbackN) pEntry = s_r0Fallback.Find(uiHash);
     if (!pEntry)
     {
 
@@ -589,6 +616,8 @@ void RedLocalizeDB::Reset()
     sMasterLocalizeHash.Clear();
     for (int t = 0; t < s_r0PendingN; ++t) free(s_apR0Pending[t]);
     s_r0PendingN = 0;
+    s_r0TableN = 0;
+    s_r0StockEmptyN = 0;
     if (s_r0FallbackN) s_r0FallbackDead = true;
     s_r0FallbackN = 0;
     gbDeterminedLang = false;
