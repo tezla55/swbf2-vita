@@ -4,7 +4,7 @@
 Developed by Tezla55
 
 ## Development Assistance and QA
-Firepetapack
+[Firepetapack](https://github.com/firepetapack-ai)
 
 ## Libraries and References
 - **LibSWBF2**: Ben1138 and contributors
