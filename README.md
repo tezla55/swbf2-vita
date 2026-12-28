@@ -1,14 +1,14 @@
-# Star Wars Battlefront II for PS Vita — Beta 2
+# Star Wars Battlefront II for PS Vita — 1.0
 
 **A native PS Vita port of the 2005 classic, running on your own copy of the PC game.**
 
 ![swbf2-vita banner](images/banner.png)
 
-This is the **second** public beta release of a custom built port of **Star Wars: Battlefront II (2005)**
+This is the **1.0** public release of a native port of **Star Wars: Battlefront II (2005)**
 on the PS Vita using the data files from **your own copy of the PC game**. The VPK contains no game
 content.
 
-This is still a **beta**: every retail map and mode is now playable, but expect rough edges, some graphical glitches, incomplete mechanics, and some performance dips.
+This port is built off of [GameToast's SWBF2 decompilation.](https://github.com/Gametoast/swbf2decomp)
 
 ## What you need
 
@@ -18,41 +18,25 @@ This is still a **beta**: every retail map and mode is now playable, but expect 
 
 ## Install
 
-1. Download `swbf2-vita.vpk` from this repository's **Releases** page and install it with VitaShell.
+1. Download `swbf2-vita-1.0.0.vpk` from this repository's **Releases** page and install it with VitaShell.
 2. Copy the PC game's `GameData` folder to `ux0:data/swbf2/GameData/`, keeping its layout. The app
    reads `ux0:data/swbf2/GameData/data/_lvl_pc/`.
-3. *Optional, for the console-style menu frames:* from the official **Battlefront II Mod Tools**,
-   copy `BF2_ModTools/data/Common/interface/` to
-   `ux0:data/swbf2/BF2_ModTools/data/Common/interface/`. Without it the menus use the PC frames.
+2a. The PC game files are about 9GB in size, but if you want to save space, leave out the "movies" folder within GameDate/_LVL_/
+3. Optional: For console menu movies, copy console videos to ux0:data/swbf2/console_files/. (Instructions below)
 4. Launch **Star Wars Battlefront II** from the LiveArea.
 
-## What's new in Beta 2
+## 1.0 Features
 
-- Space battles: All space maps are now playable in Assault, with dogfights, capital ship boarding, capital ship systems destruction, and is playable in both Instant Action and...
-- Galactic Conquest: Works well from initial implementation, but a full playthrough has not been tested.
-- Heroes: Heroes and villains are now playable across all modes in Instant Action, including Hero Assault on Mos Eisley. You can also buy the Leader bonus in Galactic Conquest and use them there, too. They're mostly functional, but some abilities may not work as intended. Also no cloth physics yet, so Jedi/Sith robes aren't visible yet.
-- Hunt: Hunt is available across the retail modes including Hoth, Geonosis, Endor, and Mos Eisley. I've really only tested Hoth, so YMMV on the other maps.
-- CTF: 1-Flag and 2-Flag CTF are here as well. This one was also a last minute addition so expect some bugs. The flag model, for instance, doesn't look correct right now.
-- Controls and sensitivity: Aim settings have been adjusted, and gyro aim has also been added when zooming/scoped. Control options have been added to the settings menu.
+- **Fully Native Vita Port**: 1.0 uses GameToast's decompilation effort to port every function from the PC game to the Vita, meaning gameplay and behavior match 1:1 to retail.
+- **Console menus**: Menus and interface have been rebuilt from the PC version for a more console-like experience emulating the original SWBF2 console versions.
+- **Fully Featured**: Campaign, Instant Action, Galactic Conquest, and Multiplayer are all fully functional, with every PC game mode playable on device.
+- **Modding Support**: Since this is a native PC port, mods made for the original PC version are also mostly compatible, including modded maps and units. Some crashes can happen with mods, and performance will vary.
+- **Performance**: This port runs at a mostly steady 30fps, usually around native resolution with a dynamic resolution solution for heavier scenes. FPS can dip in foliage heavy or busy environments like Endor.
 
-### Not in this beta
+## Gameplay Trailer
 
-Multiplayer, modding support, and full campaign. You can try out the campaign by enabling it in **Debug Options**, but a number of objectives are impossible to complete, making the campaign broken.
-
-## Screenshots
-
-![Geonosis](images/Geonosis.jpg)
-
-*Geonosis*
-
-![Hoth](images/Hoth.jpg)
-
-*Hoth*
-
-## Gameplay Demo of Beta 1
-
-[<img src="https://img.youtube.com/vi/oAci8LxzTC0/maxresdefault.jpg" width="1280" height="720"
-/>](https://www.youtube.com/embed/oAci8LxzTC0)
+[<img src="https://img.youtube.com/vi/zr_MxnMSnXI/maxresdefault.jpg" width="1280" height="720"
+/>](https://www.youtube.com/watch?v=zr_MxnMSnXI)
 
 ## Controls
 
@@ -66,8 +50,8 @@ Multiplayer, modding support, and full campaign. You can try out the campaign by
 | Bottom Left Touch Screen | Secondary weapon (grenade, etc.) / Secondary fire (vehicles) |
 | Bottom Right Touch Screen | Aim / Zoom |
 | Cross | Jump / confirm |
-| Circle | Back |
-| Triangle | Use / enter or exit vehicle |
+| Circle | Back / Crouch / Roll / Dodge |
+| Triangle | Use / enter or exit vehicle / Switch unit |
 | Left D-pad | Switch secondary weapon |
 | Right D-pad | Switch primary weapon / Switch vehicle seat |
 | Down D-pad | Reload |
@@ -75,30 +59,19 @@ Multiplayer, modding support, and full campaign. You can try out the campaign by
 | Start | Pause |
 | Select | Map / Objectives |
 
-## Options
+### Optional console files
+Options > Game Options > Menu background has options for a static menu background, PC videos menu background, Console menu video background. The Console option can be used when at least one of these files is in `ux0:data/swbf2/console_files/`. The game does not create that folder and does not need it: make it yourself and use files from your own copy of the console version or the Classic Collection.
 
-**Pause → Debug Options** has the performance settings:
+- Main menu movies: `shell_main1.bik`, `shell_main2.bik`
+- Movies of the other menus: `shell_suball1.bik`, `shell_suball2.bik`, `shell_subimp1.bik`, `shell_subimp2.bik`, `shell_subrep1.bik`, `shell_subrep2.bik`, `shell_subcis1.bik`, `shell_subcis2.bik`
+- Instant Action picture: `iface_instant_action_wide.tga` or `iface_instant_action.tga` (24 or 32 bit)
 
-- **FPS Cap** — 30 by default (steadier); turn it off to run uncapped.
-- **Anti-Aliasing** — MSAA and FXAA combinations (MSAA changes apply after a restart).
-- **Light / Shadows** — baked or ported lighting, blob or real-time unit shadows.
+The movies must be Bink 1. The ones in the Classic Collection are Bink 2, so they have to be converted once on a Windows PC:
 
-## Performance
-
-Runs at a **stable 30 fps on most maps** on real hardware. A dynamic-resolution system drops to
-**0.80** on a few foliage-heavy maps (Yavin 4, Kashyyyk, Endor) to hold the frame rate. Expect dips
-when a lot of foliage is on screen.
-
-## Known issues
-
-- The main menu is functional but not a full recreation of the console front end; it uses the
-  game's campaign cutscenes in place of the retail menu movie.
-- Some AI units can get stuck in matches. AI behaviour is mostly implemented but has some bugs.
-- Some unit abilities may not behave 1:1 with retail
-- Some effects are missing and some distant scenery can differ
-  from the console.
-- No multiplayer, campaign, or modding yet
-- Riders in turrets and vehicles don't tilt with their aim.
+1. Open `port/tools/console_files_extractor.html` in a browser and choose `shell.mvs` and `shell.lvl` from the Classic Collection (`Battle/data2/_lvl_common`, the first one in `movies`). It gives you the ten movies (`.bk2`) and the picture (`.tga`, ready to use). Nothing leaves your computer.
+2. Install the free RAD Video Tools from radgametools.com, choose a movie and press "Bink it!". If it asks to treat the files as a sequence, answer No.
+3. Set File format to Bink 1, add a Scale filter of 800 x 408 and turn off Compress audio. Keep the name, with the number, and `.bik` at the end. Press Bink.
+4. Copy the ten `.bik` files and the picture to `ux0:data/swbf2/console_files/`.
 
 ## Reporting a bug
 
@@ -107,7 +80,7 @@ Press **L + R + SELECT** in a match to save a snapshot of every unit's state
 description and, if you can, a screenshot.
 
 ## AI Disclaimer
-This mod was made with the assistance of Claude. That being said, every build was tested by a real human being with real Vita hardware. Build features were implemented with a human in the loop reviewing, testing, and pushing back. Assisted by documentation and tools including [LibSWBF2](https://github.com/Ben1138/LibSWBF2) and [BF2GameExt](https://github.com/S1thK3nny/BF2GameExt) (see credits below).
+This mod was made with the assistance of Claude. That being said, every build was tested on real Vita hardware by humans. Build features were implemented with humans in the loop reviewing, testing, and pushing back. 
 
 ## Enjoying the port?
 Feel free to [buy me a coffee :)](https://buymeacoffee.com/drtezla)
@@ -125,11 +98,12 @@ convenience.
 
 ## Credits
 
-- **Port, engine and tools:** tezla55.
+- **Port, engine, and tools:** tezla55.
+- **Development Assistance and QA** firepetapack.
+- **[swbf2decomp](https://github.com/S1thK3nny/BF2GameExt):** Gametoast and contributors.
 - **[LibSWBF2](https://github.com/Ben1138/LibSWBF2):** Ben1138 and contributors.
 - **[vitaGL](https://github.com/Rinnegatamante/vitaGL):** Rinnegatamante and contributors.
 - **[BF2GameExt](https://github.com/S1thK3nny/BF2GameExt):** S1thK3nny
-- **[swbf2decomp](https://github.com/S1thK3nny/BF2GameExt):** Gametoast and contributors.
 - **[SWBF2Pheonix](https://github.com/Ben1138/SWBF2Phoenix):** (used for documentation) Ben1138
 - **[openbf](https://github.com/sprucey149/openbf):** (used for documentation) sprucey149
 - **Lua 5.0:** Lua.org, with the SWBF2 bytecode patches.

@@ -1,0 +1,120 @@
+#pragma once
+
+#include "PebbleFL/Common/PblHashTable.h"
+
+#include <stddef.h>
+
+#include "OrdnanceBullet.h"
+#include "SoldierAnimationBank.h"
+
+class OrdnanceGrapplingHookClass : public OrdnanceBulletClass
+{
+public:
+    OrdnanceGrapplingHookClass(unsigned int uHash);
+    virtual ~OrdnanceGrapplingHookClass();
+    OrdnanceGrapplingHookClass(OrdnanceGrapplingHookClass* pBase, unsigned int uHash);
+
+    virtual OrdnanceClass* Derive(unsigned int uHash);
+    virtual Ordnance* Build(const OrdnanceDesc& desc);
+    virtual bool IsRtti(unsigned int uRtti) const;
+    virtual unsigned int GetDerivedRtti() const;
+    virtual const char* GetDerivedRttiName() const;
+    virtual void SetProperty(unsigned int uProperty, const char* pszValue);
+
+    SoldierAnimationBank::ANIMATION mAttachSoldierAnimation;
+
+    static PblHash rttiHashOrdnanceGrapplingHookClass;
+    static const char rttiNameOrdnanceGrapplingHookClass[];
+};
+
+class EntitySoldier;
+class WeaponGrapplingHook;
+
+enum GrapplingHookState
+{
+    HOOK_ATTACHING = 0,
+    HOOK_WAITING = 1,
+    HOOK_LIFTING = 2,
+    HOOK_HANGING = 3,
+    HOOK_ABORTING = 4
+};
+
+class OrdnanceGrapplingHook : public OrdnanceBullet
+{
+public:
+    OrdnanceGrapplingHook(OrdnanceGrapplingHookClass* pClass, const OrdnanceDesc& desc);
+    virtual ~OrdnanceGrapplingHook();
+
+    virtual bool IsRtti(unsigned int uRtti) const;
+    virtual unsigned int GetDerivedRtti() const;
+    virtual const char* GetDerivedRttiName() const;
+    virtual bool Collide(CollisionObject* pObject, const PblVector3& vPos,
+                         const PblVector3& vNormal, int iBodyId);
+    virtual void Render(unsigned char ucViewport, float fDist, unsigned int uiFlags);
+
+    void MoveSoldier(EntitySoldier* pSoldier, float fDeltaTime);
+
+protected:
+    virtual bool Update(float fDeltaTime);
+
+    void HookFailure();
+
+public:
+    GrapplingHookState mState;
+    WeaponGrapplingHook* mFireWeapon;
+    PblHandle<GameObject> mHitObject;
+    int mCollBodyID;
+    PblVector3 mCollOffset;
+    PblVector3 mWeaponOffset;
+    float mMaxLifetime;
+    float mWaitTime;
+    float mDeltaTime;
+
+    static PblHash rttiHashOrdnanceGrapplingHook;
+    static const char rttiNameOrdnanceGrapplingHook[];
+
+    static void PlatformInit();
+
+    static void PlatformCleanup();
+    static class pcRedShader* sShader;
+
+    static unsigned int sTextureHash;
+};
+
+inline bool OrdnanceGrapplingHook::IsRtti(unsigned int uRtti) const
+{
+    if (rttiHashOrdnanceGrapplingHook == uRtti)
+    {
+        return true;
+    }
+    return OrdnanceBullet::IsRtti(uRtti);
+}
+
+inline unsigned int OrdnanceGrapplingHook::GetDerivedRtti() const
+{
+    return rttiHashOrdnanceGrapplingHook;
+}
+
+inline const char* OrdnanceGrapplingHook::GetDerivedRttiName() const
+{
+    return rttiNameOrdnanceGrapplingHook;
+}
+
+inline bool OrdnanceGrapplingHookClass::IsRtti(unsigned int uRtti) const
+{
+    if (rttiHashOrdnanceGrapplingHookClass == uRtti)
+    {
+        return true;
+    }
+    return OrdnanceBulletClass::IsRtti(uRtti);
+}
+
+inline unsigned int OrdnanceGrapplingHookClass::GetDerivedRtti() const
+{
+    return rttiHashOrdnanceGrapplingHookClass;
+}
+
+inline const char* OrdnanceGrapplingHookClass::GetDerivedRttiName() const
+{
+    return rttiNameOrdnanceGrapplingHookClass;
+}

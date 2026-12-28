@@ -1,0 +1,23 @@
+--- a/libavcodec/bink.c
++++ b/libavcodec/bink.c
+@@ -396,13 +396,14 @@
+     int last = 0;
+     const uint8_t *dec_end;
+ 
+-    CHECK_READ_VAL(gb, b, t);
+-    if (c->version == 'k') {
++    if (!b->cur_dec || (b->cur_dec > b->cur_ptr))
++        return 0;
++    t = get_bits(gb, b->len);
++    if (c->version == 'k')
+         t ^= 0xBBu;
+-        if (t == 0) {
+-            b->cur_dec = NULL;
+-            return 0;
+-        }
++    if (!t) {
++        b->cur_dec = NULL;
++        return 0;
+     }
+     dec_end = b->cur_dec + t;
+     if (dec_end > b->data_end) {

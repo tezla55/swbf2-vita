@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SWBF2 Vita: console files extractor</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;background:#14181d;color:#e6e9ec}
+h1{font-size:1.4rem}code{background:#242b33;padding:.1em .35em;border-radius:4px}
+input,button{font:inherit;color:inherit}button{background:#2b5d8c;border:0;border-radius:6px;padding:.5em 1em;cursor:pointer}
+li{margin:.35rem 0}#log{white-space:pre-line;margin:1rem 0;font-weight:600}a{color:#8cc4ff}
+</style></head><body>
+<h1>SWBF2 Vita: console files extractor</h1>
+<p>Takes the menu movies and the Instant Action picture out of your own copy of the Battlefront Classic Collection. Everything stays on this computer.</p>
+<p>In the Classic Collection folder, open <code>Battle/data2/_lvl_common</code> and choose:</p>
+<ul><li><code>movies/shell.mvs</code> for the 10 menu movies</li><li><code>shell.lvl</code> for the Instant Action picture</li></ul>
+<input type="file" id="pick" multiple accept=".mvs,.lvl">
+<div id="log" role="status"></div><button id="all" hidden>Save all</button><ul id="out"></ul>
+<p>The movies come out as Bink 2 (<code>.bk2</code>). Convert them to Bink 1 (<code>.bik</code>), 800 pixels wide, before copying them to <code>ux0:data/swbf2/console_files/</code>. The <code>.tga</code> picture is ready to use.</p>
+<script>
+const hash = s => { let x = 0x811c9dc5; for (const c of s) x = Math.imul(x ^ (c.charCodeAt(0) | 0x20), 0x01000193) >>> 0; return x; };
+const MOVIES = ['shell_main1', 'shell_main2'].concat(...['all', 'imp', 'rep', 'cis'].map(t => [1, 2].map(i => 'shell_sub' + t + i)));
+const view = async (file, a, b) => new DataView(await file.slice(a, b).arrayBuffer());
+const tag = (d, o) => String.fromCharCode(d.getUint8(o), d.getUint8(o + 1), d.getUint8(o + 2), d.getUint8(o + 3));
+
+async function movies(file) {
+  const h = await view(file, 0, 32);
+  if (tag(h, 0) !== 'ucfb') throw Error('not a movie package');
+  const n = h.getUint32(28, true), d = await view(file, 32, 32 + n), want = new Map(MOVIES.map(m => [hash(m), m])), out = [];
+  let off = (32 + n + 2047) & ~2047, name = 0, len = 0;
+  for (let o = 0; o + 8 <= d.byteLength; o += 8) {
+    const k = d.getUint32(o, true), v = d.getUint32(o + 4, true);
+    if (k === 0x8d39bde6) name = v;
+    else if (k === 0x83d03615) len = v;
+    else if (k === 0x809608b6) {
+      if (want.has(name)) {
+        const t = tag(await view(file, off, off + 4), 0);
+        if (!/^(BIK|KB2)/.test(t)) throw Error(want.get(name) + ' is not a Bink movie');
+        out.push({ name: want.get(name) + (t.startsWith('KB2') ? '.bk2' : '.bik'), blob: file.slice(off, off + len) });
+      }
+      off += len + v;
+    }
+  }
+  if (!out.length) throw Error('no console menu movies in this file. Is it the one from the Classic Collection?');
+  return out;
+}
+
+function* chunks(d, o, e) {
+  while (o + 8 <= e) {
+    const n = d.getUint32(o + 4, true);
+    if (o + 8 + n > e) return;
+    yield { t: tag(d, o), o: o + 8, n };
+    o = (o + 8 + n + 3) & ~3;
+  }
+}
+function* textures(d, o, e) {
+  for (const c of chunks(d, o, e)) {
+    if (c.t === 'lvl_') yield* textures(d, c.o + 8, c.o + c.n);
+    else if (c.t === 'tex_') yield c;
+  }
+}
+const child = (d, c, t) => { for (const k of chunks(d, c.o, c.o + c.n)) if (k.t === t) return k; throw Error('unexpected texture layout'); };
+
+async function picture(file) {
+  const d = await view(file, 0, file.size), want = 'iface_instant_action_wide';
+  if (tag(d, 0) !== 'ucfb') throw Error('not a game data file');
+  for (const c of textures(d, 8, d.byteLength)) {
+    const nm = child(d, c, 'NAME');
+    let s = ''; for (let i = 0; i < nm.n && d.getUint8(nm.o + i); ++i) s += String.fromCharCode(d.getUint8(nm.o + i));
+    if (s !== want) continue;
+    const f = [...chunks(d, c.o, c.o + c.n)].find(k => k.t === 'FMT_' && d.getUint32(child(d, k, 'INFO').o, true) === 23);
+    if (!f) throw Error('unexpected picture format');
+    const fi = child(d, f, 'INFO'), l = child(d, child(d, f, 'FACE'), 'LVL_'), body = child(d, l, 'BODY');
+    const w = d.getUint16(fi.o + 4, true), h = d.getUint16(fi.o + 6, true);
+    if (body.n < w * h * 2) throw Error('unexpected picture format');
+    const fx = Math.ceil(w / 1024), fy = Math.ceil(h / 512), ow = w / fx | 0, oh = h / fy | 0, k = fx * fy, t = new Uint8Array(18 + ow * oh * 3);
+    t.set([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, ow & 255, ow >> 8, oh & 255, oh >> 8, 24, 0x20]);
+    for (let y = 0, q = 18; y < oh; ++y) for (let x = 0; x < ow; ++x) {
+      let r = 0, g = 0, b = 0;
+      for (let j = 0; j < fy; ++j) for (let i = 0; i < fx; ++i) {
+        const p = d.getUint16(body.o + ((y * fy + j) * w + x * fx + i) * 2, true);
+        r += (p >> 11) * 255 / 31; g += (p >> 5 & 63) * 255 / 63; b += (p & 31) * 255 / 31;
+      }
+      t[q++] = b / k + .5; t[q++] = g / k + .5; t[q++] = r / k + .5;
+    }
+    return [{ name: want + '.tga', blob: new Blob([t]) }];
+  }
+  throw Error('no Instant Action picture in this file. Is it the one from the Classic Collection?');
+}
+const extract = file => /\.mvs$/i.test(file.name) ? movies(file) : picture(file);
+
+const $ = id => document.getElementById(id);
+$('pick').onchange = async () => {
+  $('out').textContent = ''; $('all').hidden = true; $('log').textContent = 'Reading...';
+  const notes = [];
+  for (const file of $('pick').files) {
+    try {
+      const got = await extract(file);
+      for (const g of got) {
+        const a = document.createElement('a'), li = document.createElement('li');
+        a.href = URL.createObjectURL(g.blob); a.download = g.name; a.textContent = g.name;
+        li.append(a, ' (' + (g.blob.size / 1048576).toFixed(1) + ' MB)'); $('out').append(li);
+      }
+      notes.push(file.name + ': ' + got.length + (got.length > 1 ? ' files found' : ' file found'));
+      $('all').hidden = false;
+    } catch (e) { notes.push(file.name + ': ' + e.message); }
+  }
+  $('log').textContent = notes.join('\n');
+};
+$('all').onclick = async () => {
+  for (const a of $('out').querySelectorAll('a')) { a.click(); await new Promise(r => setTimeout(r, 700)); }
+};
+</script></body></html>
