@@ -140,7 +140,7 @@ static const R0PadBind kVitaCtlJedi[] = {
 
 static void* g_bindTables[8];
 static unsigned g_bindTableN = 0;
-static void ApplyLayout(void* table, unsigned modes, unsigned actions);
+static void ApplyLayout(void* table, unsigned modes, unsigned actions, int only = -1);
 extern "C" void R0PadApplyBindings(void* table, unsigned modes, unsigned actions)
 {
     if (g_bindTableN < 8) g_bindTables[g_bindTableN++] = table;
@@ -153,13 +153,15 @@ static void ApplyAllLayouts()
     for (unsigned i = 0; i < g_bindTableN; ++i) ApplyLayout(g_bindTables[i], 5, 43);
 }
 
-// Returns 1 when the table had no pad button at all: a profile copied from the PC.
+// Returns the modes that had no pad button at all, one bit each: they came from a PC profile.
+// Usually all of them, or the rest when the player reset only one ("reset to default" does one mode).
 extern "C" int R0PadMigrateBindings(void* table, unsigned modes, unsigned actions)
 {
     if (!g_vitaCtl || !g_padOn) return 0;
     struct Key { unsigned short mKey[3]; };
     const Key* k = (const Key*)table;
     unsigned old = 0, none = 0;
+    int pcModes = 0;
     for (unsigned m = 0; m < modes; ++m)
     {
         unsigned same = 0, pad = 0;
@@ -170,11 +172,13 @@ extern "C" int R0PadMigrateBindings(void* table, unsigned modes, unsigned action
         auto isPad = [](unsigned short key) { return key > 0xff && key < (unsigned short)((64 + 1) << 8); };
         for (unsigned a = 0; a < 30; ++a) if (isPad(k[m * actions + a].mKey[0]) || isPad(k[m * actions + a].mKey[1])) ++pad;
         if (same == n) ++old;
-        if (!pad) ++none;
+        if (!pad) { ++none; pcModes |= 1 << m; }
     }
     if (old || none == modes) ApplyLayout(table, modes, actions);
     else
     {
+        for (unsigned m = 0; m < modes; ++m)
+            if (pcModes & (1 << m)) ApplyLayout(table, modes, actions, (int)m);
 
         Key* w = (Key*)table;
         const unsigned short circle = (unsigned short)((1 + 1) << 8);
@@ -197,18 +201,19 @@ extern "C" int R0PadMigrateBindings(void* table, unsigned modes, unsigned action
     }
     k = (const Key*)table;
     Stage4Log("R0PROFBIND old=%u none=%u %s | mode0 sec=%04x zoom=%04x lock=%04x map=%04x crouch=%04x roll=%04x", old, none,
-              (old || none == modes) ? "-> Vita layout" : "kept", k[1].mKey[0], k[5].mKey[0], k[12].mKey[0], k[28].mKey[0],
+              (old || none == modes) ? "-> Vita layout" : none ? "-> Vita layout in the modes without pad buttons" : "kept", k[1].mKey[0], k[5].mKey[0], k[12].mKey[0], k[28].mKey[0],
               k[4].mKey[0], k[29].mKey[0]);
     Stage4Log("R0PROFBIND mode2 strafe=%04x move=%04x turn=%04x pitch=%04x trick=%04x", k[2 * actions + 30].mKey[0],
               k[2 * actions + 31].mKey[0], k[2 * actions + 32].mKey[0], k[2 * actions + 33].mKey[0], k[2 * actions + 4].mKey[0]);
-    return none == modes;
+    return pcModes;
 }
-static void ApplyLayout(void* table, unsigned modes, unsigned actions)
+static void ApplyLayout(void* table, unsigned modes, unsigned actions, int only)
 {
     struct Key { unsigned short mKey[3]; };
     Key* k = (Key*)table;
     for (unsigned m = 0; m < modes; ++m)
     {
+        if (only >= 0 && (int)m != only) continue;
 
         for (unsigned a = 0; a < actions; ++a)
             for (int j = 0; j < 2; ++j)

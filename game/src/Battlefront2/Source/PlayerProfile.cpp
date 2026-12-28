@@ -261,12 +261,14 @@ void PlayerProfile::tGameOpt::ApplySettings(int iPort, int  )
 
     for (int iMode = 0; iMode < 5; ++iMode)
     {
-        if (!iMode && R0PadMigrateBindings(mKeyboardBindings, 5, 43))
+        const int iPcModes = iMode ? 0 : R0PadMigrateBindings(mKeyboardBindings, 5, 43);
+        if (iPcModes)
         {
             // The look settings next to them were made for a mouse: the values of ResetBindings.
-            s_r0PcBindings = true;
+            s_r0PcBindings = iPcModes == 0x1f;
             for (int i = 0; i < 5; ++i)
             {
+                if (!(iPcModes & (1 << i))) continue;
                 mFlip[i] = (i == 2);
                 mControllerScale[0][i] = 4;
                 mControllerScale[1][i] = 4;
@@ -925,6 +927,7 @@ const unsigned short* PlayerProfile::tProfile::GetName()
 
 void PlayerProfile::tProfile::ApplySettings()
 {
+    bool bAdapted = false;
     if (this == &mProfiles[0])
     {
         int iPort = -1;
@@ -958,7 +961,7 @@ void PlayerProfile::tProfile::ApplySettings()
             mSoundOptions.mMixerMode = sound.mMixerMode;
             mSoundOptions.mEffectsEnabled = sound.mEffectsEnabled;
             mSoundOptions.mBassManagement = sound.mBassManagement;
-            UpdateProfCRC();
+            bAdapted = true;
 
             const RenderOptionsT& r = mPCOptions.renderOptions;
             Stage2Log("R0PCPROF PC profile adapted: controls=%d screen=%dx%d -> %dx%d | hdr=%d shadow=%d water=%d "
@@ -972,6 +975,7 @@ void PlayerProfile::tProfile::ApplySettings()
     mSoundOptions.ApplySettings();
     mOnlineOptions.ApplySettings();
     mPCOptions.ApplySettings();
+    if (bAdapted) UpdateProfCRC();
 }
 
 PlayerProfile::tProfile* PlayerProfile::GetProfile(unsigned int uiIndex)
