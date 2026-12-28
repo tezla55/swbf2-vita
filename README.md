@@ -8,7 +8,7 @@ This is the **1.0** public release of a native port of **Star Wars: Battlefront 
 on the PS Vita using the data files from **your own copy of the PC game**. The VPK contains no game
 content.
 
-This port is built off of [GameToast's SWBF2 decompilation.](https://github.com/Gametoast/swbf2decomp)
+This port is built off [GameToast's SWBF2 decompilation.](https://github.com/Gametoast/swbf2decomp)
 
 ## What you need
 
