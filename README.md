@@ -76,9 +76,6 @@ The movies must be Bink 1. The ones in the Classic Collection are Bink 2, so the
 ## AI Disclaimer
 This mod was made with the assistance of Claude. That being said, every build was tested on real Vita hardware by humans. Build features were implemented with humans in the loop reviewing, testing, and pushing back. 
 
-## Enjoying the port?
-Feel free to [buy me a coffee :)](https://buymeacoffee.com/drtezla)
-
 ## Source and license
 
 This build is **GPL-3.0**. The corresponding source is at
