@@ -73,12 +73,6 @@ The movies must be Bink 1. The ones in the Classic Collection are Bink 2, so the
 3. Set File format to Bink 1, add a Scale filter of 800 x 408 and turn off Compress audio. Keep the name, with the number, and `.bik` at the end. Press Bink.
 4. Copy the ten `.bik` files and the picture to `ux0:data/swbf2/console_files/`.
 
-## Reporting a bug
-
-Press **L + R + SELECT** in a match to save a snapshot of every unit's state
-(`ux0:data/swbf2/blackbox/bb_NNN.txt`), then send it with `ux0:data/swbf2/swbf2render.log`, a short
-description and, if you can, a screenshot.
-
 ## AI Disclaimer
 This mod was made with the assistance of Claude. That being said, every build was tested on real Vita hardware by humans. Build features were implemented with humans in the loop reviewing, testing, and pushing back. 
 
