@@ -165,7 +165,9 @@ extern "C" void R0PadMigrateBindings(void* table, unsigned modes, unsigned actio
         const unsigned n = sizeof(kVitaLayout) / sizeof(kVitaLayout[0]);
         for (unsigned i = 0; i < n; ++i)
             if (k[m * actions + kVitaLayout[i].action].mKey[0] == (unsigned short)((kVitaLayout[i].raw0 + 1) << 8)) ++same;
-        for (unsigned a = 0; a < 30; ++a) if (k[m * actions + a].mKey[0] > 0xff || k[m * actions + a].mKey[1] > 0xff) ++pad;
+        // Raw inputs 64-75 are the mouse: a profile copied from the PC has them, and they are not pad buttons.
+        auto isPad = [](unsigned short key) { return key > 0xff && key < (unsigned short)((64 + 1) << 8); };
+        for (unsigned a = 0; a < 30; ++a) if (isPad(k[m * actions + a].mKey[0]) || isPad(k[m * actions + a].mKey[1])) ++pad;
         if (same == n) ++old;
         if (!pad) ++none;
     }
