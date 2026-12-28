@@ -153,9 +153,10 @@ static void ApplyAllLayouts()
     for (unsigned i = 0; i < g_bindTableN; ++i) ApplyLayout(g_bindTables[i], 5, 43);
 }
 
-extern "C" void R0PadMigrateBindings(void* table, unsigned modes, unsigned actions)
+// Returns 1 when the table had no pad button at all: a profile copied from the PC.
+extern "C" int R0PadMigrateBindings(void* table, unsigned modes, unsigned actions)
 {
-    if (!g_vitaCtl || !g_padOn) return;
+    if (!g_vitaCtl || !g_padOn) return 0;
     struct Key { unsigned short mKey[3]; };
     const Key* k = (const Key*)table;
     unsigned old = 0, none = 0;
@@ -200,6 +201,7 @@ extern "C" void R0PadMigrateBindings(void* table, unsigned modes, unsigned actio
               k[4].mKey[0], k[29].mKey[0]);
     Stage4Log("R0PROFBIND mode2 strafe=%04x move=%04x turn=%04x pitch=%04x trick=%04x", k[2 * actions + 30].mKey[0],
               k[2 * actions + 31].mKey[0], k[2 * actions + 32].mKey[0], k[2 * actions + 33].mKey[0], k[2 * actions + 4].mKey[0]);
+    return none == modes;
 }
 static void ApplyLayout(void* table, unsigned modes, unsigned actions)
 {

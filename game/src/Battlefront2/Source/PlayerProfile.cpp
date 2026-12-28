@@ -247,7 +247,8 @@ bool PlayerProfile::tGameOpt::NoteBindingChange()
     return flag;
 }
 
-extern "C" void R0PadMigrateBindings(void* table, unsigned modes, unsigned actions);
+extern "C" int R0PadMigrateBindings(void* table, unsigned modes, unsigned actions);
+static bool s_r0PcBindings = false;
 void PlayerProfile::tGameOpt::ApplySettings(int iPort, int  )
 {
     if (!NetGame::IsEnabled())
@@ -260,7 +261,22 @@ void PlayerProfile::tGameOpt::ApplySettings(int iPort, int  )
 
     for (int iMode = 0; iMode < 5; ++iMode)
     {
-        if (!iMode) R0PadMigrateBindings(mKeyboardBindings, 5, 43);
+        if (!iMode && R0PadMigrateBindings(mKeyboardBindings, 5, 43))
+        {
+            // The look settings next to them were made for a mouse: the values of ResetBindings.
+            s_r0PcBindings = true;
+            for (int i = 0; i < 5; ++i)
+            {
+                mFlip[i] = (i == 2);
+                mControllerScale[0][i] = 4;
+                mControllerScale[1][i] = 4;
+                mMouseSensitivity[i] = 50.0f;
+                mJoystickSensitivityX[i] = 4;
+                mJoystickSensitivityY[i] = 4;
+                mMouseAssist[i] = true;
+            }
+            mDeadZone = 5;
+        }
         memcpy(pJoystick->mCurKeyboardBindings[iMode], mKeyboardBindings[iMode],
                sizeof(mKeyboardBindings[0]));
     }
@@ -920,7 +936,37 @@ void PlayerProfile::tProfile::ApplySettings()
                 iPort = i;
             }
         }
+        s_r0PcBindings = false;
         mGameOptions.ApplySettings(iPort, 0);
+
+        // A profile copied from the PC also has the PC's picture and speaker settings. Its resolution
+        // tells it apart when only the controls were reset. Done once: the reset changes the resolution.
+        const RenderOptionsT vita = RedAutoSettings::GetRenderOptions();
+        const int iResX = mPCOptions.mResolutionX, iResY = mPCOptions.mResolutionY;
+        const bool bPcScreen = iResX > 0 && iResY > 0 && !(iResX == 800 && iResY == 600) &&
+                               !(iResX == (int)vita.defaultWidth && iResY == (int)vita.defaultHeight);
+        if (s_r0PcBindings || bPcScreen)
+        {
+            char acJoinIp[sizeof(mPCOptions.mJoinIp)];
+            memcpy(acJoinIp, mPCOptions.mJoinIp, sizeof(acJoinIp));
+            mPCOptions.ResetToDefault();
+            memcpy(mPCOptions.mJoinIp, acJoinIp, sizeof(acJoinIp));
+
+            tSoundOpt sound;
+            sound.ResetToDefault();
+            mSoundOptions.mPlaybackMode = sound.mPlaybackMode;
+            mSoundOptions.mMixerMode = sound.mMixerMode;
+            mSoundOptions.mEffectsEnabled = sound.mEffectsEnabled;
+            mSoundOptions.mBassManagement = sound.mBassManagement;
+            UpdateProfCRC();
+
+            const RenderOptionsT& r = mPCOptions.renderOptions;
+            Stage2Log("R0PCPROF PC profile adapted: controls=%d screen=%dx%d -> %dx%d | hdr=%d shadow=%d water=%d "
+                      "particle=%d specular=%d bump=%d texdetail=%d speakers=%d",
+                      (int)s_r0PcBindings, iResX, iResY, (int)mPCOptions.mResolutionX, (int)mPCOptions.mResolutionY,
+                      (int)r.mEnableHDR, (int)r.shadowQuality, (int)r.waterQuality, (int)r.particleQuality,
+                      (int)r.specularQuality, (int)r.bumpMapping, (int)r.textureDetail, (int)mSoundOptions.mPlaybackMode);
+        }
     }
 
     mSoundOptions.ApplySettings();
