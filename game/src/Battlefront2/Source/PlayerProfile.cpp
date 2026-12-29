@@ -925,6 +925,19 @@ const unsigned short* PlayerProfile::tProfile::GetName()
     return mName;
 }
 
+// The Vita has no picture menu, so a profile must not keep picture settings other than the Vita's.
+static bool R0SamePicture(const RenderOptionsT& a, const RenderOptionsT& b)
+{
+    // Terrain, distortion, motion blur and the two scene distances are left out: ApplyPostLoadSettings
+    // always sets them (R0Opt), so a saved profile never has the default ones.
+    return a.textureQuality == b.textureQuality && a.textureDetail == b.textureDetail &&
+           a.waterQuality == b.waterQuality && a.particleQuality == b.particleQuality &&
+           a.shadowQuality == b.shadowQuality && a.mGammaBrightness == b.mGammaBrightness &&
+           a.mGammaContrast == b.mGammaContrast && a.mEnableHDR == b.mEnableHDR &&
+           a.masterQuality == b.masterQuality && a.mGraphicsTier == b.mGraphicsTier &&
+           a.bumpMapping == b.bumpMapping && a.specularQuality == b.specularQuality;
+}
+
 void PlayerProfile::tProfile::ApplySettings()
 {
     bool bAdapted = false;
@@ -943,32 +956,42 @@ void PlayerProfile::tProfile::ApplySettings()
         mGameOptions.ApplySettings(iPort, 0);
 
         // A profile copied from the PC also has the PC's picture and speaker settings. Its resolution
-        // tells it apart when only the controls were reset. Done once: the reset changes the resolution.
+        // tells it apart when only the controls were reset. Any other picture settings than the Vita's are
+        // reset too, whatever the resolution. Done once: afterwards they are the same.
         const RenderOptionsT vita = RedAutoSettings::GetRenderOptions();
         const int iResX = mPCOptions.mResolutionX, iResY = mPCOptions.mResolutionY;
         const bool bPcScreen = iResX > 0 && iResY > 0 && !(iResX == 800 && iResY == 600) &&
                                !(iResX == (int)vita.defaultWidth && iResY == (int)vita.defaultHeight);
-        if (s_r0PcBindings || bPcScreen)
+        const bool bPcProfile = s_r0PcBindings || bPcScreen;
+        if (bPcProfile || !R0SamePicture(mPCOptions.renderOptions, vita))
         {
+            const RenderOptionsT was = mPCOptions.renderOptions;
             char acJoinIp[sizeof(mPCOptions.mJoinIp)];
             memcpy(acJoinIp, mPCOptions.mJoinIp, sizeof(acJoinIp));
             mPCOptions.ResetToDefault();
             memcpy(mPCOptions.mJoinIp, acJoinIp, sizeof(acJoinIp));
 
-            tSoundOpt sound;
-            sound.ResetToDefault();
-            mSoundOptions.mPlaybackMode = sound.mPlaybackMode;
-            mSoundOptions.mMixerMode = sound.mMixerMode;
-            mSoundOptions.mEffectsEnabled = sound.mEffectsEnabled;
-            mSoundOptions.mBassManagement = sound.mBassManagement;
+            if (bPcProfile)
+            {
+                tSoundOpt sound;
+                sound.ResetToDefault();
+                mSoundOptions.mPlaybackMode = sound.mPlaybackMode;
+                mSoundOptions.mMixerMode = sound.mMixerMode;
+                mSoundOptions.mEffectsEnabled = sound.mEffectsEnabled;
+                mSoundOptions.mBassManagement = sound.mBassManagement;
+            }
             bAdapted = true;
 
             const RenderOptionsT& r = mPCOptions.renderOptions;
-            Stage2Log("R0PCPROF PC profile adapted: controls=%d screen=%dx%d -> %dx%d | hdr=%d shadow=%d water=%d "
-                      "particle=%d specular=%d bump=%d texdetail=%d speakers=%d",
-                      (int)s_r0PcBindings, iResX, iResY, (int)mPCOptions.mResolutionX, (int)mPCOptions.mResolutionY,
-                      (int)r.mEnableHDR, (int)r.shadowQuality, (int)r.waterQuality, (int)r.particleQuality,
-                      (int)r.specularQuality, (int)r.bumpMapping, (int)r.textureDetail, (int)mSoundOptions.mPlaybackMode);
+            Stage2Log("R0PCPROF %s adapted: controls=%d screen=%dx%d -> %dx%d | hdr=%d>%d shadow=%d>%d water=%d>%d "
+                      "particle=%d>%d specular=%d>%d bump=%d>%d texdetail=%d>%d terrain=%d>%d same=%d speakers=%d",
+                      bPcProfile ? "PC profile" : "picture", (int)s_r0PcBindings, iResX, iResY,
+                      (int)mPCOptions.mResolutionX, (int)mPCOptions.mResolutionY, (int)was.mEnableHDR,
+                      (int)r.mEnableHDR, (int)was.shadowQuality, (int)r.shadowQuality, (int)was.waterQuality,
+                      (int)r.waterQuality, (int)was.particleQuality, (int)r.particleQuality,
+                      (int)was.specularQuality, (int)r.specularQuality, (int)was.bumpMapping, (int)r.bumpMapping,
+                      (int)was.textureDetail, (int)r.textureDetail, (int)was.terrainQuality, (int)r.terrainQuality,
+                      (int)R0SamePicture(r, vita), (int)mSoundOptions.mPlaybackMode);
         }
     }
 
