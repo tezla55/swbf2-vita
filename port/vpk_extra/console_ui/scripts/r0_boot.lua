@@ -1,6 +1,7 @@
 
 if not r0cs then
 r0cs = { private = nil }
+r0cs.version = "1.1.0"
 
 r0cs.bg = "iface_bg_1"
 

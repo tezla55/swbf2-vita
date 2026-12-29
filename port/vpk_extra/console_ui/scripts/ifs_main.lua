@@ -573,6 +573,12 @@ function ifs_main_fnBuildScreen(this)
 		valign = "vcenter",
 	}
 
+	this.r0version = NewIFText {
+		string = "", font = "gamefont_small", textw = 300, texth = 24, flashy = 0,
+		ScreenRelativeX = 0.5, ScreenRelativeY = 1.0, y = -14, valign = "vcenter", nocreatebackground = 1,
+	}
+	IFText_fnSetUString(this.r0version, ScriptCB_tounicode("Ver. " .. r0cs.version))
+
 	if((gDemoBuild) and (not gDemoHasMP)) then
 		IFObj_fnSetVis(this.LoginInfoWindow, nil)
 	end

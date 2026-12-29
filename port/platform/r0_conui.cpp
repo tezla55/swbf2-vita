@@ -772,6 +772,11 @@ static int R0LuaSetJoinIP(lua_State* L)
     return 1;
 }
 
+extern "C" void R0OnlineSetMode(int mode);
+extern "C" int R0OnlineState(void);
+static int R0LuaSetOnline(lua_State* L) { R0OnlineSetMode((int)lua_tonumber(L, 1)); return 0; }
+static int R0LuaOnlineState(lua_State* L) { lua_pushnumber(L, (float)R0OnlineState()); return 1; }
+
 extern "C" int R0GyroMode(void);
 extern "C" int R0GyroScale(void);
 extern "C" void R0GyroSet(int mode, int scale);
@@ -845,6 +850,8 @@ static int R0CsBoot(lua_State* L)
     lua_register(L, "R0_Log", R0LuaLog);
     lua_register(L, "R0_GetJoinIP", R0LuaGetJoinIP);
     lua_register(L, "R0_SetJoinIP", R0LuaSetJoinIP);
+    lua_register(L, "R0_SetOnline", R0LuaSetOnline);
+    lua_register(L, "R0_OnlineState", R0LuaOnlineState);
     lua_register(L, "R0_HasNetwork", R0LuaHasNetwork);
     lua_register(L, "R0_GetGyro", R0LuaGetGyro);
     lua_register(L, "R0_SetGyro", R0LuaSetGyro);

@@ -207,6 +207,18 @@ static void JoinIpOnRecv(int fd, const char* buf, int len, const SceNetSockaddrI
     g_remote[slot].ip = ip; g_remote[slot].port = from->sin_port; g_remote[slot].t = now;
 }
 
+extern "C" int R0OnlineMode(void);
+extern "C" int R0OnlineIsVip(unsigned ipNet);
+extern "C" void R0OnlineFind(const char* b, int n);
+extern "C" void R0OnlineFound(const char* b, int n);
+extern "C" int R0OnlineSend(unsigned ipNet, unsigned short sport, unsigned short dport, const char* b, int n);
+extern "C" int R0OnlineRecv(unsigned short port, char* b, int cap, unsigned* ipNet, unsigned short* sport);
+static unsigned short BoundPort(int fd)
+{
+    for (int i = 0; i < 8; ++i) if (g_bound[i].port && g_bound[i].fd == fd) return __builtin_bswap16(g_bound[i].port);
+    return 0;
+}
+
 extern "C" {
 
 int WINAPI WSAStartup(WORD, LPWSADATA d)
@@ -298,6 +310,11 @@ int WINAPI closesocket(SOCKET s)
 int WINAPI send(SOCKET s, const char* buf, int len, int flags)
 {
     if (!g_lanOn) return -1;
+    if (R0OnlineMode() && (int)s == g_bcSendFd && len > 0)
+    {
+        if (R0OnlineMode() == 1) { if (buf[0] == 0x00) R0OnlineFind(buf, len); return len; }
+        if (buf[0] == 0x01) R0OnlineFound(buf, len);
+    }
 
     if (g_joinIpTest && (int)s == g_bcSendFd) { JoinIpOnSend((int)s, buf, len); return len; }
     int rc = sceNetSend((int)s, buf, (unsigned)len, flags);
@@ -327,6 +344,7 @@ int WINAPI sendto(SOCKET s, const char* buf, int len, int flags, const struct so
     SceNetSockaddrIn in;
     unsigned inLen = 0;
     if (!ToSce(to, tolen, &in, &inLen)) { SetWsa(WSAEINVAL); return -1; }
+    if (R0OnlineIsVip(in.sin_addr.s_addr)) return R0OnlineSend(in.sin_addr.s_addr, BoundPort((int)s), __builtin_bswap16(in.sin_port), buf, len);
     int rc = sceNetSendto((int)s, buf, (unsigned)len, flags, (SceNetSockaddr*)&in, inLen);
     NetStat();
     if (rc >= 0) { ++g_nsTx; g_nsTxB += rc; if ((unsigned)rc > g_nsTxMax) g_nsTxMax = rc; }
@@ -356,6 +374,17 @@ int WINAPI recvfrom(SOCKET s, char* buf, int len, int flags, struct sockaddr* fr
     SceNetSockaddrIn in;
     unsigned inLen = sizeof(in);
     memset(&in, 0, sizeof(in));
+    if (R0OnlineMode())
+    {
+        unsigned ip; unsigned short sport;
+        const int n = R0OnlineRecv(BoundPort((int)s), buf, len, &ip, &sport);
+        if (n >= 0)
+        {
+            in.sin_len = sizeof(in); in.sin_family = SCE_NET_AF_INET; in.sin_port = __builtin_bswap16(sport); in.sin_addr.s_addr = ip;
+            FromSce(&in, from, fromlen); ++g_nsRx; g_nsRxB += n; return n;
+        }
+        if (R0OnlineMode() == 1 && (int)s == g_bcRecvFd) { SetWsa(WSAEWOULDBLOCK); return -1; }
+    }
     int rc = sceNetRecvfrom((int)s, buf, (unsigned)len, flags, (SceNetSockaddr*)&in, &inLen);
     NetStat();
     if (rc < 0)

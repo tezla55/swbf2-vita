@@ -8,3 +8,4 @@ port/param.sfo
 vitagl/libvitaGL.a
 vitagl/source/**/*.o
 *.o
+swbf2-vita.vpk

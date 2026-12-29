@@ -8,8 +8,20 @@ end
 
 local hub_layout = {
   ySpacing = 5, width = 360, font = gMenuButtonFont, title = "ifs.main.mp",
-  buttonlist = { { tag = "join", string = "common.join" }, { tag = "create", string = "ifs.profile.create" } },
+  buttonlist = { { tag = "join", string = "common.join" }, { tag = "create", string = "ifs.profile.create" },
+    { tag = "net", string = "common.join" } },
 }
+
+local bOnline
+local function netrow(this)
+  IFText_fnSetUString(this.buttons.net.label, U(r0cs.T(bOnline and "Network: Online" or "Network: Local")))
+end
+local function netnote(this)
+  if not this.bNet then return "No WiFi connection" end
+  if not bOnline then return "Local network games" end
+  local s = R0_OnlineState()
+  return s == 2 and "Online games" or s == 3 and "Online play has no server yet" or "Connecting..."
+end
 
 local function showlaunch(this, on)
   IFObj_fnSetVis(this.buttons, not on)
@@ -29,6 +41,7 @@ local function stop_lobby(this)
   ScriptCB_CancelLobby()
   ScriptCB_SetAmHost(nil)
   ScriptCB_SetInNetGame(nil)
+  R0_SetOnline(bOnline and 1 or 0)
   showlaunch(this, nil)
   SetCurButton(this.CurButton)
 end
@@ -55,15 +68,19 @@ ifs_r0mp = r0cs.ps2.NewIFShellScreen {
       ScriptCB_SetDedicated(nil)
       ScriptCB_SetInNetGame(nil)
       lan()
+      R0_SetOnline(bOnline and 1 or 0)
     end
     this.fNet = 0
     this.CurButton = ShowHideVerticalButtons(this.buttons, hub_layout) or "join"
     if r0con_titlecase then r0con_titlecase(this.buttons, hub_layout) end
+    netrow(this)
     SetCurButton(this.CurButton)
     showlaunch(this, this.bAutoLaunch)
   end,
   Exit = function(this, bFwd)
     if not bFwd then
+      bOnline = nil
+      R0_SetOnline(0)
       ScriptCB_SetInNetGame(nil)
       ifs_missionselect.bForMP = nil
       ScriptCB_SetGameRules("instantaction")
@@ -80,12 +97,21 @@ ifs_r0mp = r0cs.ps2.NewIFShellScreen {
     if this.fNet < 0 then
       this.fNet = 1
       this.bNet = R0_HasNetwork()
-      IFText_fnSetUString(this.note, U(r0cs.T(this.bNet and "Local network games" or "No WiFi connection")))
+      IFText_fnSetUString(this.note, U(r0cs.T(netnote(this))))
     end
   end,
   Input_Accept = function(this)
     if this.bAutoLaunch then return end
     if not R0_HasNetwork() then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
+    if this.CurButton == "net" then
+      ifelm_shellscreen_fnPlaySound(this.acceptSound)
+      bOnline = not bOnline
+      R0_SetOnline(bOnline and 1 or 0)
+      netrow(this)
+      this.fNet = 0
+      return
+    end
+    if bOnline and R0_OnlineState() ~= 2 then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
     ifelm_shellscreen_fnPlaySound(this.acceptSound)
     lan()
     if this.CurButton == "join" then
@@ -93,6 +119,7 @@ ifs_r0mp = r0cs.ps2.NewIFShellScreen {
       ifs_movietrans_PushScreen(ifs_r0join)
     elseif this.CurButton == "create" then
       ScriptCB_SetAmHost(1)
+      if bOnline then R0_SetOnline(2) end
       ScriptCB_SetGameName(ScriptCB_ununicode(ScriptCB_GetCurrentProfileNetName()))
       ifs_missionselect.fnDone = maps_done
       ifs_missionselect.fnCancel = nil
@@ -153,7 +180,16 @@ local function paint(this)
   ListManager_fnSetFocus(this.listbox)
   IFObj_fnSetVis(this.empty, n == 0)
 end
+local function emptytext(this)
+  local ip = R0_GetJoinIP()
+  if bOnline then return r0cs.T("Searching for online games") .. "..." end
+  local s = r0cs.T("Searching for games on your network") .. (ip ~= "" and (r0cs.T(" and at ") .. ip) or "") .. "..."
+  if this.fWait > 6 then s = s .. "\n\n" .. r0cs.T("PC hosts: set the game to LAN, not Internet") end
+  return s
+end
 local function search(this)
+  this.fWait = 0
+  IFText_fnSetUString(this.empty, U(emptytext(this)))
   ScriptCB_CancelSessionList()
   ScriptCB_SetInNetGame(nil)
   lan()
@@ -202,8 +238,7 @@ ifs_r0join = r0cs.ps2.NewIFShellScreen {
     R0_SetJoinIP(ip)
     IFText_fnSetUString(this.Helptext_IP.helpstr, U(r0cs.T("Join by IP") .. (ip ~= "" and (": " .. ip) or "")))
     gHelptext_fnMoveIcon(this.Helptext_IP)
-    IFText_fnSetUString(this.empty, U(r0cs.T("Searching for games on your network")
-      .. (ip ~= "" and (r0cs.T(" and at ") .. ip) or "") .. "..."))
+    IFObj_fnSetVis(this.Helptext_IP, not bOnline)
     if not bFwd then
       local lev = ScriptCB_GetError()
       if lev and lev >= 6 then ScriptCB_ClearError() end
@@ -221,6 +256,9 @@ ifs_r0join = r0cs.ps2.NewIFShellScreen {
   Update = function(this, fDt)
     gIFShellScreenTemplate_fnUpdate(this, fDt)
     ScriptCB_UpdateSessionList()
+    local was = this.fWait or 0
+    this.fWait = was + fDt
+    if was <= 6 and this.fWait > 6 then IFText_fnSetUString(this.empty, U(emptytext(this))) end
   end,
   Input_GeneralUp = function(this) if table.getn(rows()) > 0 then ListManager_fnNavUp(this.listbox, rows(), L); paint(this) end end,
   Input_GeneralDown = function(this) if table.getn(rows()) > 0 then ListManager_fnNavDown(this.listbox, rows(), L); paint(this) end end,
@@ -230,6 +268,7 @@ ifs_r0join = r0cs.ps2.NewIFShellScreen {
   Input_GeneralRight = function(this) end,
   Input_Misc = function(this) ifelm_shellscreen_fnPlaySound(this.acceptSound); search(this) end,
   Input_Misc2 = function(this)
+    if bOnline then return end
     ifelm_shellscreen_fnPlaySound(this.acceptSound)
     ifs_vkeyboard.CurString = U(R0_GetJoinIP())
     ifs_vkeyboard.bCursorOnLetters = 1

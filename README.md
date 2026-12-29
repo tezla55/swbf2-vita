@@ -18,7 +18,7 @@ This port is built off [GameToast's SWBF2 decompilation.](https://github.com/Gam
 
 ## Install
 
-1. Download `swbf2-vita-1.0.0.vpk` from this repository's **Releases** page and install it with VitaShell.
+1. Download `swbf2-vita.vpk` from this repository's **Releases** page and install it with VitaShell.
 2. Copy the PC game's `GameData` folder to `ux0:data/swbf2/GameData/`, keeping its layout. The app
    reads `ux0:data/swbf2/GameData/data/_lvl_pc/`.
 2a. The PC game files are about 9GB in size, but if you want to save space, leave out the "movies" folder within GameDate/_LVL_/

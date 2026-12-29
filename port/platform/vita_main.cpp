@@ -234,6 +234,7 @@ extern "C" void R0SetSkipPs(unsigned h);
 extern "C" void R0SetIfaceNoDraw(int v);
 extern "C" void R0SetFx(int v);
 extern "C" void R0SetJoinIpTest(int v);
+extern "C" void R0OnlineNoDirect(int v);
 extern "C" void R0SetCullOff(int v);
 extern "C" void R0SetForcePrelit(int v);
 extern "C" void R0SetAlpha(int v);
@@ -1430,6 +1431,7 @@ int main(int argc, char** argv)
     if (strstr(s_cmdLine, "/r0xcache") != NULL) { R0SetXCache(1); StripToken(s_cmdLine, "/r0xcache"); }
     if (strstr(s_cmdLine, "/r0pdiag") != NULL) { g_r0Diag = 1; StripToken(s_cmdLine, "/r0pdiag"); }
     if (strstr(s_cmdLine, "/r0ifaceuntilspawn") != NULL) { g_r0IfaceUntilSpawn = 1; StripToken(s_cmdLine, "/r0ifaceuntilspawn"); }
+    if (strstr(s_cmdLine, "/r0onlinerelay") != NULL) { R0OnlineNoDirect(1); StripToken(s_cmdLine, "/r0onlinerelay"); }
     if (strstr(s_cmdLine, "/r0joiniptest") != NULL) { R0SetJoinIpTest(1); StripToken(s_cmdLine, "/r0joiniptest"); }
     if (strstr(s_cmdLine, "/r0nofx") != NULL) { R0SetFx(0); StripToken(s_cmdLine, "/r0nofx"); }
     if (strstr(s_cmdLine, "/r0fx") != NULL) { R0SetFx(3); StripToken(s_cmdLine, "/r0fx"); }

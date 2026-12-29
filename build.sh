@@ -11,4 +11,5 @@ if [ "${1:-all}" = all ]; then
   run "cat /w/src_list.txt | xargs -P$JOBS -n1 /w/compile_one.sh"
 fi
 run "/w/compile_platform.sh && bash /w/link_vpk.sh"
-ls -l "$R/port/decomp.vpk"
+cp "$R/port/decomp.vpk" "$R/swbf2-vita.vpk"
+ls -l "$R/swbf2-vita.vpk"
