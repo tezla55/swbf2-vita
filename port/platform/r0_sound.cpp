@@ -1407,9 +1407,11 @@ static void StartMixer(void)
 static int s_dsFail = 0;
 
 extern "C" int R0DSFail(void) { return s_dsFail; }
+extern "C" void R0NetKeepState(int match);
 extern "C" void R0MixStateEvent(const char* label)
 {
     if (!label || !label[0]) return;
+    R0NetKeepState(strncmp(label, "match", 5) == 0);
     const int slot = g_evSeq & 1;
     snprintf(g_evLabel[slot], sizeof(g_evLabel[slot]), "%s", label);
     g_evKind[slot] = (strncmp(label, "match", 5) == 0) ? 1 : 0;

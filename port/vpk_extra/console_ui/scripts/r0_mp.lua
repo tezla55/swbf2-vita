@@ -8,19 +8,15 @@ end
 
 local hub_layout = {
   ySpacing = 5, width = 360, font = gMenuButtonFont, title = "ifs.main.mp",
-  buttonlist = { { tag = "join", string = "common.join" }, { tag = "create", string = "ifs.profile.create" },
-    { tag = "net", string = "common.join" } },
+  buttonlist = { { tag = "join", string = "common.join" }, { tag = "create", string = "ifs.profile.create" } },
 }
 
 local bOnline
-local function netrow(this)
-  IFText_fnSetUString(this.buttons.net.label, U(r0cs.T(bOnline and "Network: Online" or "Network: Local")))
-end
 local function netnote(this)
   if not this.bNet then return "No WiFi connection" end
   if not bOnline then return "Local network games" end
   local s = R0_OnlineState()
-  return s == 2 and "Online games" or s == 3 and "Online play has no server yet" or "Connecting..."
+  return s == 2 and "Internet games" or s == 3 and "Internet play has no server yet" or "Connecting..."
 end
 
 local function showlaunch(this, on)
@@ -31,9 +27,9 @@ end
 
 local function maps_done()
   if not ifs_missionselect.SelectedMap then return end
-  ifs_r0mp.bAutoLaunch = 1
+  ifs_r0net.bAutoLaunch = 1
   ScriptCB_BeginLobby()
-  ScriptCB_PopScreen("ifs_r0mp")
+  ScriptCB_PopScreen("ifs_r0net")
 end
 
 local function stop_lobby(this)
@@ -46,7 +42,7 @@ local function stop_lobby(this)
   SetCurButton(this.CurButton)
 end
 
-ifs_r0mp = r0cs.ps2.NewIFShellScreen {
+ifs_r0net = r0cs.ps2.NewIFShellScreen {
   nologo = 1, bAcceptIsSelect = 1,
   buttons = NewIFContainer { ScreenRelativeX = 0.5, ScreenRelativeY = gDefaultButtonScreenRelativeY },
   launching = NewIFText { string = "common.launching", font = "gamefont_large", textw = 460, flashy = 0,
@@ -73,13 +69,12 @@ ifs_r0mp = r0cs.ps2.NewIFShellScreen {
     this.fNet = 0
     this.CurButton = ShowHideVerticalButtons(this.buttons, hub_layout) or "join"
     if r0con_titlecase then r0con_titlecase(this.buttons, hub_layout) end
-    netrow(this)
+    IFText_fnSetUString(this.buttons._titlebar_, U(bOnline and "Internet" or "LAN"))
     SetCurButton(this.CurButton)
     showlaunch(this, this.bAutoLaunch)
   end,
   Exit = function(this, bFwd)
     if not bFwd then
-      bOnline = nil
       R0_SetOnline(0)
       ScriptCB_SetInNetGame(nil)
       ifs_missionselect.bForMP = nil
@@ -103,14 +98,6 @@ ifs_r0mp = r0cs.ps2.NewIFShellScreen {
   Input_Accept = function(this)
     if this.bAutoLaunch then return end
     if not R0_HasNetwork() then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
-    if this.CurButton == "net" then
-      ifelm_shellscreen_fnPlaySound(this.acceptSound)
-      bOnline = not bOnline
-      R0_SetOnline(bOnline and 1 or 0)
-      netrow(this)
-      this.fNet = 0
-      return
-    end
     if bOnline and R0_OnlineState() ~= 2 then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
     ifelm_shellscreen_fnPlaySound(this.acceptSound)
     lan()
@@ -136,7 +123,65 @@ ifs_r0mp = r0cs.ps2.NewIFShellScreen {
     if this.bAutoLaunch then stop_lobby(this) end
   end,
 }
-ifs_r0mp.CurButton = AddVerticalButtons(ifs_r0mp.buttons, hub_layout)
+ifs_r0net.CurButton = AddVerticalButtons(ifs_r0net.buttons, hub_layout)
+AddIFScreen(ifs_r0net, "ifs_r0net")
+
+local mp_layout = {
+  ySpacing = 5, width = 360, font = gMenuButtonFont, title = "ifs.main.mp",
+  buttonlist = { { tag = "lan", string = "common.join" }, { tag = "inet", string = "common.join" } },
+}
+ifs_r0mp = r0cs.ps2.NewIFShellScreen {
+  nologo = 1, bAcceptIsSelect = 1,
+  buttons = NewIFContainer { ScreenRelativeX = 0.5, ScreenRelativeY = gDefaultButtonScreenRelativeY },
+  note = NewIFText { string = "", font = "gamefont_small", textw = 600, texth = 60, flashy = 0,
+    ScreenRelativeX = 0.5, ScreenRelativeY = 0.75, nocreatebackground = 1 },
+  Enter = function(this, bFwd)
+    gIFShellScreenTemplate_fnEnter(this, bFwd)
+    if not bFwd then
+      local lev = ScriptCB_GetError()
+      if lev and lev >= 6 then ScriptCB_ClearError() end
+    end
+    bOnline = nil
+    R0_SetOnline(0)
+
+    ScriptCB_CancelSessionList()
+    ScriptCB_SetAmHost(nil)
+    ScriptCB_SetDedicated(nil)
+    ScriptCB_SetInNetGame(nil)
+    lan()
+    this.fNet = 0
+    this.CurButton = ShowHideVerticalButtons(this.buttons, mp_layout) or "lan"
+    if r0con_titlecase then r0con_titlecase(this.buttons, mp_layout) end
+    IFText_fnSetUString(this.buttons.lan.label, U("LAN"))
+    IFText_fnSetUString(this.buttons.inet.label, U("Internet"))
+    SetCurButton(this.CurButton)
+  end,
+  Exit = function(this, bFwd)
+    if not bFwd then
+      R0_SetOnline(0)
+      ScriptCB_SetInNetGame(nil)
+      ifs_missionselect.bForMP = nil
+      ScriptCB_SetGameRules("instantaction")
+    end
+  end,
+  Update = function(this, fDt)
+    gIFShellScreenTemplate_fnUpdate(this, fDt)
+    this.fNet = this.fNet - fDt
+    if this.fNet < 0 then
+      this.fNet = 1
+      IFText_fnSetUString(this.note, U(R0_HasNetwork() and "" or r0cs.T("No WiFi connection")))
+    end
+  end,
+  Input_Accept = function(this)
+    if not R0_HasNetwork() then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
+    ifelm_shellscreen_fnPlaySound(this.acceptSound)
+    bOnline = this.CurButton == "inet"
+    ifs_movietrans_PushScreen(ifs_r0net)
+  end,
+  Input_Back = function(this) ScriptCB_PopScreen() end,
+  fnPostError = function(this) ScriptCB_ClearError() end,
+}
+ifs_r0mp.CurButton = AddVerticalButtons(ifs_r0mp.buttons, mp_layout)
 AddIFScreen(ifs_r0mp, "ifs_r0mp")
 
 local font = "gamefont_medium"
@@ -182,7 +227,7 @@ local function paint(this)
 end
 local function emptytext(this)
   local ip = R0_GetJoinIP()
-  if bOnline then return r0cs.T("Searching for online games") .. "..." end
+  if bOnline then return r0cs.T("Searching for internet games") .. "..." end
   local s = r0cs.T("Searching for games on your network") .. (ip ~= "" and (r0cs.T(" and at ") .. ip) or "") .. "..."
   if this.fWait > 6 then s = s .. "\n\n" .. r0cs.T("PC hosts: set the game to LAN, not Internet") end
   return s

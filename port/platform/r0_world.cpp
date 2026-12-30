@@ -9742,13 +9742,14 @@ extern "C" void R0SetNoSleep(int v) { g_noSleep = v; }
 
 static int g_gpuFin = 0; static double g_gpuFinSum = 0.0, g_gpuFinMax = 0.0; static unsigned g_gpuFinN = 0;
 extern "C" void R0SetGpuFin(int v) { g_gpuFin = v; }
+extern "C" int R0NetKeepTick(void);
 static void R0NoSleepTick(void)
 {
     static unsigned long long s_last = 0;
-    if (!g_noSleep) return;
     const unsigned long long now = R0NowUs();
     if (now - s_last < 1000000ull) return;
     s_last = now;
+    if (!R0NetKeepTick() && !g_noSleep) return;
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 }
 

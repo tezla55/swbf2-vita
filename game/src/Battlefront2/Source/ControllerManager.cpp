@@ -1,4 +1,6 @@
 #include <stdlib.h>
+#include <string.h>
+#include "AmmoCounter.h"
 
 #include "ControllerManager.h"
 #include "GameLoop.h"
@@ -383,6 +385,75 @@ void ControllerManager::DoPeriodicUpdate(float fDeltaTime)
     AIDifficulty::UpdateAutoBalance();
 }
 
+extern "C" void Stage4Log(const char* fmt, ...);
+extern "C" void R0AiTraceUnit(void* pUnit, const void* pHuman, float dist, float now);
+extern "C" void R0AiTraceReset(void);
+static void R0AiTrace(float fTime)
+{
+    static float s_next = 0.0f;
+    if (fTime + 1.0f < s_next) { s_next = 0.0f; R0AiTraceReset(); }
+    if (fTime < s_next) return;
+    s_next = fTime + 0.5f;
+    for (PblList<PlayerController>::Itor p(*ControllerManager::sPlayerCtrls); (PlayerController*)p; ++p)
+    {
+        Controllable* pHim = p->mOwner;
+        if (!pHim || !pHim->GetGameObject() || !pHim->GetGameObject()->IsAlive()) continue;
+        for (PblOrderedList<UnitController, float>::Itor it(*ControllerManager::sAICtrls); UnitController* pCtrl = it; ++it)
+        {
+            Controllable* pMe = pCtrl->mOwner;
+            if (!pMe || !pMe->GetGameObject() || pMe->GetWeaponCount() < 1) continue;
+            const float d2 = SquaredLength(pHim->GetMatrix().GetTranslation() - pMe->GetMatrix().GetTranslation());
+            if (d2 > 400.0f || !pMe->GetGameObject()->IsMyEnemy(pHim->GetGameObject())) continue;
+            R0AiTraceUnit(pCtrl, pHim->GetGameObject(), PblMath::Sqrt(d2), fTime);
+        }
+    }
+}
+static void R0AiCount(float fTime)
+{
+    R0AiTrace(fTime);
+    static float s_last = 0.0f;
+    if (fTime < s_last) s_last = 0.0f;
+    if (fTime - s_last < 10.0f) return;
+    s_last = fTime;
+    int c[8][9];
+    memset(c, 0, sizeof(c));
+    for (PblOrderedList<UnitController, float>::Itor it(*ControllerManager::sAICtrls); UnitController* pCtrl = it; ++it)
+    {
+        Controllable* pMe = pCtrl->mOwner;
+        if (!pMe || !pMe->GetGameObject()) continue;
+        const int iTeam = pMe->GetGameObject()->GetTeam();
+        if (iTeam < 0 || iTeam > 7) continue;
+        int* n = c[iTeam];
+        ++n[0];
+        const GameObject* pSee = pCtrl->mThreatManager.GetVisibleObject();
+        const bool bPlr = pSee && pSee->GetControllable() && pSee->GetControllable()->GetPlayerId() >= 0;
+        bool bAny = false;
+        for (int i = 0; i < pMe->GetWeaponCount(); ++i)
+            if (pMe->GetWeaponPtr(i) && pMe->GetWeaponPtr(i)->m_pAmmoCounter->GetNumRounds() > 0) bAny = true;
+        const bool bDry = pMe->GetWeaponCount() > 0 && !bAny;
+        const bool bFire = pMe->mControlFire[0].IsDown() || pMe->mControlFire[1].IsDown();
+        if (pSee) ++n[1];
+        if (bPlr) ++n[2];
+        if (bDry) ++n[3];
+        if (bDry && pSee) ++n[4];
+        if (bFire) ++n[5];
+        for (PblList<PlayerController>::Itor p(*ControllerManager::sPlayerCtrls); (PlayerController*)p; ++p)
+        {
+            Controllable* pHim = p->mOwner;
+            if (!pHim || !pHim->GetGameObject() || !pMe->GetGameObject()->IsMyEnemy(pHim->GetGameObject())) continue;
+            if (SquaredLength(pHim->GetMatrix().GetTranslation() - pMe->GetMatrix().GetTranslation()) > 1600.0f) continue;
+            ++n[6];
+            if (bDry) ++n[7];
+            if (bFire) ++n[8];
+            break;
+        }
+    }
+    for (int t = 0; t < 8; ++t)
+        if (c[t][0])
+            Stage4Log("R0AI t=%.0f team=%d units=%d seen=%d plr=%d dry=%d dryT=%d fire=%d near=%d nearDry=%d nearFire=%d", fTime, t,
+                      c[t][0], c[t][1], c[t][2], c[t][3], c[t][4], c[t][5], c[t][6], c[t][7], c[t][8]);
+}
+
 void ControllerManager::Update(float fDeltaTime)
 {
     for (PblList<PlayerController>::Itor it(*sPlayerCtrls); PlayerController* pCtrl = it; )
@@ -446,6 +517,7 @@ void ControllerManager::Update(float fDeltaTime)
     {
         PathManager::Update(1.0f);
     }
+    R0AiCount(fTime);
 }
 
 void ControllerManager::LogVODeath(int iVictimTeam, int iKillerTeam, const PblVector3& vPos)

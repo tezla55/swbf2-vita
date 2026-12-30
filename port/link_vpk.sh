@@ -17,7 +17,7 @@ arm-vita-eabi-g++ -o decomp.elf $ORDER ${OBJ_DIR:-obj}/*.o $EXTRA_OBJ $VGLDIR \
   /w/third_party/ffmpeg-bink/lib/libavformat.a /w/third_party/ffmpeg-bink/lib/libavcodec.a /w/third_party/ffmpeg-bink/lib/libavutil.a \
   -lm -Wl,--whole-archive -lpthread -Wl,--no-whole-archive \
   -lSceKernelThreadMgr_stub -lSceIofilemgr_stub -lSceAppMgr_stub \
-  -lSceProcessmgr_stub -lSceLibKernel_stub \
+  -lSceProcessmgr_stub -lSceLibKernel_stub -lSceShellSvc_stub \
   -lSceNotificationUtil_stub -lSceAppUtil_stub -lSceSysmodule_stub -lSceRtc_stub \
   -lSceNet_stub -lSceNetCtl_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub -lScePower_stub \
   -lSceMotion_stub \
