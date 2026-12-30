@@ -25,6 +25,8 @@ This port is built off [GameToast's SWBF2 decompilation.](https://github.com/Gam
 3. Optional: For console menu movies, copy console videos to ux0:data/swbf2/console_files/. (Instructions below)
 4. Launch **Star Wars Battlefront II** from the LiveArea.
 
+![Geonosis](images/1.jpg)
+
 ## 1.0 Features
 
 - **Fully Native Vita Port**: 1.0 uses GameToast's decompilation effort to port every function from the PC game to the Vita, meaning gameplay and behavior match 1:1 to retail.
@@ -59,6 +61,8 @@ This port is built off [GameToast's SWBF2 decompilation.](https://github.com/Gam
 | Start | Pause |
 | Select | Map / Objectives |
 
+![Space Mygeeto](images/4.jpg)
+
 ### Optional console files
 Options > Game Options > Menu background has options for a static menu background, PC videos menu background, Console menu video background. The Console option can be used when at least one of these files is in `ux0:data/swbf2/console_files/`. The game does not create that folder and does not need it: make it yourself and use files from your own copy of the console version or the Classic Collection.
 
@@ -72,6 +76,8 @@ The movies must be Bink 1. The ones in the Classic Collection are Bink 2, so the
 2. Install the free RAD Video Tools from radgametools.com, choose a movie and press "Bink it!". If it asks to treat the files as a sequence, answer No.
 3. Set File format to Bink 1, add a Scale filter of 800 x 408 and turn off Compress audio. Keep the name, with the number, and `.bik` at the end. Press Bink.
 4. Copy the ten `.bik` files and the picture to `ux0:data/swbf2/console_files/`.
+
+![Coruscant](images/2.jpg)
 
 ## AI Disclaimer
 This mod was made with the assistance of Claude. That being said, every build was tested on real Vita hardware by humans. Build features were implemented with humans in the loop reviewing, testing, and pushing back. 
