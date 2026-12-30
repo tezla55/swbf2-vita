@@ -4,6 +4,12 @@
 #include "MapCamera.h"
 #include "PebbleFL/Common/PblMath.h"
 #include "RedEngineFL/Graphics/RedCamera.h"
+#include "RedEngineFL/Graphics/PC/pcRedRenderer.h"
+#include "CameraManager.h"
+
+extern "C" void Stage2Log(const char* fmt, ...);
+float GetDefaultFOV();
+float GetWidescreenFOVAdjustment(float fFOV);
 
 class PblMatrix;
 extern PblMatrix gMatrixIdentity;
@@ -152,4 +158,18 @@ void MapCamera::SetupCamera(RedCamera* pCamera, float fDeltaTime)
 {
     pCamera->SetMatrix(mMatrix);
     pCamera->SetZoom(1.0f);
+    // Same widescreen correction as the in-game camera (ChaseCamera): keep the 4:3 view from top to bottom and
+    // add view at the sides. Without it the galaxy map loses view at the top and bottom on the Vita's 16:9 screen.
+    if (CameraManager::Instance() && CameraManager::Instance()->GetNumCameras() == 1)
+    {
+        const float fAspect = RedRenderer::GetScreenAspectRatio();
+        const float fFOV = GetWidescreenFOVAdjustment(GetDefaultFOV());
+        pCamera->SetFOV(fFOV, fAspect);
+        static bool s_logged = false;
+        if (!s_logged)
+        {
+            s_logged = true;
+            Stage2Log("R0MAPFOV galaxy map camera: widescreen view, %.1f degrees wide, screen shape %.3f", fFOV * 57.29578f, fAspect);
+        }
+    }
 }
