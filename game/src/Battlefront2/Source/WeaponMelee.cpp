@@ -967,6 +967,15 @@ bool WeaponMelee::_TestInputQueueForButtonEvent(const WeaponMelee::InputQueue& q
     return false;
 }
 
+// A transition with a break time is only open from its break to its end. Some are shorter than a 30 fps frame
+// (12 to 13 anim frames), so a whole frame can step over them: a button press still counts then.
+static float s_fR0ComboStep = 0.0f; // length of the frame being tested, 0 outside Update
+static bool R0SteppedOver(const Combo::Condition* pCondition, float fEnd, float fCurrentTime)
+{
+    const float fBreak = pCondition->m_uiBreakTime * Combo::Condition::TIME_SCALE;
+    return pCondition->m_uiButton && pCondition->IsBreak() && fBreak <= fEnd && fCurrentTime - s_fR0ComboStep < fBreak;
+}
+
 bool WeaponMelee::TestConditionExceptInputQueue(const void* pConditionPtr, float fPreviousTime,
                 float fCurrentTime) const
 {
@@ -983,7 +992,7 @@ bool WeaponMelee::TestConditionExceptInputQueue(const void* pConditionPtr, float
         {
             fEnd += fPreviousTime;
         }
-        if (!(fCurrentTime > fEnd))
+        if (!(fCurrentTime > fEnd) || R0SteppedOver(pCondition, fEnd, fCurrentTime))
         {
             if (pCondition->TestSoldierState(m_iSoldierState, m_fSoldierStateTimer))
             {
@@ -2673,6 +2682,7 @@ bool WeaponMelee::Update(float fDeltaTime)
     bool bDone = false;
     while (!bDone)
     {
+        s_fR0ComboStep = fDt;
         ComboState eNextState = m_eComboState;
         const Combo::Transition* pTransition = 0;
         const Combo::Condition* pCondition = 0;
@@ -2902,6 +2912,7 @@ bool WeaponMelee::Update(float fDeltaTime)
             bDone = UpdateState(fDt);
         }
     }
+    s_fR0ComboStep = 0.0f;
     m_fInputTimer += fDt;
     return true;
 }
