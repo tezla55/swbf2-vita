@@ -8,12 +8,12 @@ input,button{font:inherit;color:inherit}button{background:#2b5d8c;border:0;borde
 li{margin:.35rem 0}#log{white-space:pre-line;margin:1rem 0;font-weight:600}a{color:#8cc4ff}
 </style></head><body>
 <h1>SWBF2 Vita: console files extractor</h1>
-<p>Takes the menu movies and the Instant Action picture out of your own copy of the Battlefront Classic Collection. Everything stays on this computer.</p>
+<p>Takes the menu movies and the menu pictures (Instant Action and online screens) out of your own copy of the Battlefront Classic Collection. Everything stays on this computer.</p>
 <p>In the Classic Collection folder, open <code>Battle/data2/_lvl_common</code> and choose:</p>
-<ul><li><code>movies/shell.mvs</code> for the 10 menu movies</li><li><code>shell.lvl</code> for the Instant Action picture</li></ul>
+<ul><li><code>movies/shell.mvs</code> for the 10 menu movies</li><li><code>shell.lvl</code> for the two menu pictures</li></ul>
 <input type="file" id="pick" multiple accept=".mvs,.lvl">
 <div id="log" role="status"></div><button id="all" hidden>Save all</button><ul id="out"></ul>
-<p>The movies come out as Bink 2 (<code>.bk2</code>). Convert them to Bink 1 (<code>.bik</code>), 800 pixels wide, before copying them to <code>ux0:data/swbf2/console_files/</code>. The <code>.tga</code> picture is ready to use.</p>
+<p>The movies come out as Bink 2 (<code>.bk2</code>). Convert them to Bink 1 (<code>.bik</code>), 800 pixels wide, before copying them to <code>ux0:data/swbf2/console_files/</code>. The <code>.tga</code> pictures are ready to use.</p>
 <script>
 const hash = s => { let x = 0x811c9dc5; for (const c of s) x = Math.imul(x ^ (c.charCodeAt(0) | 0x20), 0x01000193) >>> 0; return x; };
 const MOVIES = ['shell_main1', 'shell_main2'].concat(...['all', 'imp', 'rep', 'cis'].map(t => [1, 2].map(i => 'shell_sub' + t + i)));
@@ -58,13 +58,14 @@ function* textures(d, o, e) {
 }
 const child = (d, c, t) => { for (const k of chunks(d, c.o, c.o + c.n)) if (k.t === t) return k; throw Error('unexpected texture layout'); };
 
+const PICTURES = ['iface_instant_action_wide', 'iface_bgmeta_space'];
 async function picture(file) {
-  const d = await view(file, 0, file.size), want = 'iface_instant_action_wide';
+  const d = await view(file, 0, file.size), out = [];
   if (tag(d, 0) !== 'ucfb') throw Error('not a game data file');
   for (const c of textures(d, 8, d.byteLength)) {
     const nm = child(d, c, 'NAME');
     let s = ''; for (let i = 0; i < nm.n && d.getUint8(nm.o + i); ++i) s += String.fromCharCode(d.getUint8(nm.o + i));
-    if (s !== want) continue;
+    if (!PICTURES.includes(s) || out.some(o => o.name === s + '.tga')) continue;
     const f = [...chunks(d, c.o, c.o + c.n)].find(k => k.t === 'FMT_' && d.getUint32(child(d, k, 'INFO').o, true) === 23);
     if (!f) throw Error('unexpected picture format');
     const fi = child(d, f, 'INFO'), l = child(d, child(d, f, 'FACE'), 'LVL_'), body = child(d, l, 'BODY');
@@ -80,9 +81,10 @@ async function picture(file) {
       }
       t[q++] = b / k + .5; t[q++] = g / k + .5; t[q++] = r / k + .5;
     }
-    return [{ name: want + '.tga', blob: new Blob([t]) }];
+    out.push({ name: s + '.tga', blob: new Blob([t]) });
   }
-  throw Error('no Instant Action picture in this file. Is it the one from the Classic Collection?');
+  if (!out.length) throw Error('no menu pictures in this file. Is it the one from the Classic Collection?');
+  return out;
 }
 const extract = file => /\.mvs$/i.test(file.name) ? movies(file) : picture(file);
 

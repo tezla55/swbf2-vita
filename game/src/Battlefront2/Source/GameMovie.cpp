@@ -306,10 +306,10 @@ static void R0BgStop(const char* why)
     if (s_r0Ig) R0MovieClose();
     s_r0Ig = false;
 }
-static void R0ConsoleInstantPrepare();
+static void R0ConsolePicturesPrepare();
 static void R0BgStart()
 {
-    if (s_r0ShellOpen) R0ConsoleInstantPrepare();
+    if (s_r0ShellOpen) R0ConsolePicturesPrepare();
     if (s_r0Bg || s_r0Crawl || s_r0Ig || g_InGameMoviePlayerUpdateEnable || g_InGameMoviePlayerState != 0) return;
     if (GameMovie::sUseMovies || !R0IgMovieOn() || !s_r0ShellOpen || !s_r0BgWant[0] || R0MenuBgGet() == R0_BG_STILL) return;
     R0CallTraceStop();
@@ -430,67 +430,96 @@ static void R0InstantFit(unsigned char* px, int w, int h)
     }
     free(old);
 }
-static bool s_r0InstantTex = false, s_r0InstantBad = false;
+// Pictures of the console menus, from console_files. A background job loads them when the menu opens; the first
+// screen that needs one waits for the job and makes the texture. They go when the menu closes.
+struct R0ConsolePicture
+{
+    const char* pszTexture;
+    const char* pszFile;
+    unsigned char* pPixels;
+    int iWidth, iHeight;
+    float fMs;
+    bool bAhead;  // given to the background job, pixels not used yet
+    bool bTried;  // no second try until the menu opens again
+    bool bReady;
+};
+static R0ConsolePicture s_r0Instant = { "iface_instant_action" };
+// The PC shell.lvl has another picture with this file's name, so the texture gets its own.
+static R0ConsolePicture s_r0Online = { "r0_online_bg", R0_CONSOLE_DIR "iface_bgmeta_space.tga" };
 
-static const char* s_r0InstantFile = 0;
-static unsigned char* s_r0InstantPx = 0;
-static int s_r0InstantW = 0, s_r0InstantH = 0;
-static float s_r0InstantMs = 0.0f;
-static bool s_r0InstantJob = false;
-static void R0ConsoleInstantWork()
+static void R0PictureLoad(R0ConsolePicture& pic)
 {
     const double fStart = Stage2NowMs();
-    s_r0InstantPx = R0TgaLoadSmall(s_r0InstantFile, 1024, 512, &s_r0InstantW, &s_r0InstantH);
-    if (s_r0InstantPx && strstr(s_r0InstantFile, "_wide")) R0InstantFit(s_r0InstantPx, s_r0InstantW, s_r0InstantH);
-    s_r0InstantMs = (float)(Stage2NowMs() - fStart);
+    pic.pPixels = R0TgaLoadSmall(pic.pszFile, 1024, 512, &pic.iWidth, &pic.iHeight);
+    if (pic.pPixels && strstr(pic.pszFile, "_wide")) R0InstantFit(pic.pPixels, pic.iWidth, pic.iHeight);
+    pic.fMs = (float)(Stage2NowMs() - fStart);
 }
-static void R0ConsoleInstantPrepare()
+static void R0PicturesJob()
 {
-    if (s_r0InstantJob || s_r0InstantTex || s_r0InstantBad || R0MenuBgGet() != R0_BG_CONSOLE) return;
-    s_r0InstantFile = R0ConsoleInstantFile();
-    s_r0InstantJob = s_r0InstantFile && R0BgJobStart(R0ConsoleInstantWork);
+    if (s_r0Instant.bAhead) R0PictureLoad(s_r0Instant);
+    if (s_r0Online.bAhead) R0PictureLoad(s_r0Online);
 }
-bool R0ConsoleInstantReady()
+static void R0ConsolePicturesPrepare()
 {
-    if (s_r0InstantBad || R0MenuBgGet() != R0_BG_CONSOLE) return false;
-    if (s_r0InstantTex) return true;
-    s_r0InstantBad = true;
-    const double fStart = Stage2NowMs();
-    const bool bAhead = s_r0InstantJob;
-    if (bAhead) R0BgJobWait();
-    else if ((s_r0InstantFile = R0ConsoleInstantFile()) != 0) R0ConsoleInstantWork();
-    s_r0InstantJob = false;
-    unsigned char* px = s_r0InstantPx;
-    s_r0InstantPx = 0;
-    if (!px) return false;
-    const int w = s_r0InstantW, h = s_r0InstantH;
-    const bool bWide = strstr(s_r0InstantFile, "_wide") != 0;
+    if (R0MenuBgGet() != R0_BG_CONSOLE || s_r0Instant.bAhead || s_r0Online.bAhead) return;
+    s_r0Instant.pszFile = R0ConsoleInstantFile();
+    s_r0Instant.bAhead = !s_r0Instant.bTried && s_r0Instant.pszFile;
+    s_r0Online.bAhead = !s_r0Online.bTried;
+    if ((s_r0Instant.bAhead || s_r0Online.bAhead) && !R0BgJobStart(R0PicturesJob)) s_r0Instant.bAhead = s_r0Online.bAhead = false;
+}
+static bool R0PictureTexture(const R0ConsolePicture& pic)
+{
     const int iOldHeap = RedSetCurrentHeap(GameMemory::RunTimeHeap);
-    RedTexture* pTex = new RedTexture(w, h, D3DFMT_A8R8G8B8, 1, 0, D3DPOOL_MANAGED, PblHash("iface_instant_action"));
+    RedTexture* pTex = new RedTexture(pic.iWidth, pic.iHeight, D3DFMT_A8R8G8B8, 1, 0, D3DPOOL_MANAGED, PblHash(pic.pszTexture));
     RedSetCurrentHeap(iOldHeap);
     IDirect3DTexture9* pD3d = pTex ? (IDirect3DTexture9*)pTex->m_pTexture : 0;
     D3DLOCKED_RECT lr;
-    if (pD3d && pD3d->LockRect(0, &lr, 0, 0) == D3D_OK)
+    if (!pD3d || pD3d->LockRect(0, &lr, 0, 0) != D3D_OK)
     {
-        for (int y = 0; y < h; ++y) memcpy((unsigned char*)lr.pBits + y * lr.Pitch, px + y * w * 4, w * 4);
-        pD3d->UnlockRect(0);
-        s_r0InstantTex = true;
-        s_r0InstantBad = false;
+        delete pTex;
+        return false;
     }
-    else if (pTex) delete pTex;
-    free(px);
-    Stage2Log("R0MENUBG Instant Action picture %s %dx%d%s: made %s in %.0f ms, the menu waited %.0f ms", s_r0InstantTex ? "ready" : "FAILED", w, h,
-              bWide ? ", fitted to the boxes" : "", bAhead ? "ahead" : "now", s_r0InstantMs, Stage2NowMs() - fStart);
-    return s_r0InstantTex;
+    const int iRow = pic.iWidth * 4;
+    for (int y = 0; y < pic.iHeight; ++y) memcpy((unsigned char*)lr.pBits + y * lr.Pitch, pic.pPixels + y * iRow, iRow);
+    pD3d->UnlockRect(0);
+    return true;
 }
-static void R0ConsoleInstantFree()
+static bool R0PictureReady(R0ConsolePicture& pic)
 {
-    if (s_r0InstantJob) R0BgJobWait();
-    s_r0InstantJob = false;
-    free(s_r0InstantPx);
-    s_r0InstantPx = 0;
-    if (s_r0InstantTex) RedTexture::Remove(PblHash("iface_instant_action"));
-    s_r0InstantTex = false;
+    if (R0MenuBgGet() != R0_BG_CONSOLE) return false;
+    if (pic.bTried) return pic.bReady;
+    pic.bTried = true;
+    const double fStart = Stage2NowMs();
+    const bool bAhead = pic.bAhead;
+    R0BgJobWait();
+    pic.bAhead = false;
+    if (!bAhead && pic.pszFile) R0PictureLoad(pic);
+    if (!pic.pPixels) return false;
+    pic.bReady = R0PictureTexture(pic);
+    free(pic.pPixels);
+    pic.pPixels = 0;
+    Stage2Log("R0MENUBG picture %s %s %dx%d: made %s in %.0f ms, the menu waited %.0f ms", pic.pszTexture, pic.bReady ? "ready" : "FAILED",
+              pic.iWidth, pic.iHeight, bAhead ? "ahead" : "now", pic.fMs, Stage2NowMs() - fStart);
+    return pic.bReady;
+}
+bool R0ConsoleInstantReady()
+{
+    if (!s_r0Instant.pszFile) s_r0Instant.pszFile = R0ConsoleInstantFile();
+    return R0PictureReady(s_r0Instant);
+}
+bool R0ConsoleOnlineReady() { return R0PictureReady(s_r0Online); }
+static void R0PictureFree(R0ConsolePicture& pic)
+{
+    free(pic.pPixels);
+    pic.pPixels = 0;
+    if (pic.bReady) RedTexture::Remove(PblHash(pic.pszTexture));
+    pic.bAhead = pic.bTried = pic.bReady = false;
+}
+static void R0ConsolePicturesFree()
+{
+    R0BgJobWait();
+    R0PictureFree(s_r0Instant);
+    R0PictureFree(s_r0Online);
 }
 
 bool R0MenuBgActive() { return s_r0Bg || s_r0BgHold; }
@@ -706,7 +735,7 @@ void GameMovie::Create(const int defaultHeap)
 void GameMovie::Destroy(bool bDestroyAll)
 {
     R0BgStop("movie system destroyed");
-    R0ConsoleInstantFree();
+    R0ConsolePicturesFree();
     s_r0BgHold = false;
     if (bDestroyAll)
     {
@@ -848,7 +877,7 @@ void GameMovie::Close()
 {
     R0SubEnd();
     R0BgStop("closed by the shell");
-    R0ConsoleInstantFree();
+    R0ConsolePicturesFree();
     s_r0BgHold = s_r0ShellOpen = false;
     s_r0BgWant[0] = 0;
     if (s_r0Crawl)

@@ -13,11 +13,14 @@
 
 bool R0MenuBgVisible();
 bool R0ConsoleInstantReady();
+bool R0ConsoleOnlineReady();
 static bool R0HideForMenuBg(unsigned int uiTexture)
 {
     static const unsigned int s_bg = PblHash("iface_bg_1");
     static const unsigned int s_instant = PblHash("iface_instant_action");
-    return (uiTexture == s_bg && R0MenuBgVisible()) || (uiTexture == s_instant && !R0ConsoleInstantReady());
+    static const unsigned int s_online = PblHash("r0_online_bg");
+    return (uiTexture == s_bg && R0MenuBgVisible()) || (uiTexture == s_instant && !R0ConsoleInstantReady())
+        || (uiTexture == s_online && !R0ConsoleOnlineReady());
 }
 
 RedBitmapElement::RedBitmapElement()
