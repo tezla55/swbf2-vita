@@ -12,3 +12,4 @@ swbf2-vita.vpk
 port/gog/out_*
 *.exe
 port/online/pc/gog_client_id.h
+!port/online/pc/swbf2-link.exe

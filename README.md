@@ -63,7 +63,7 @@ This port is built off [GameToast's SWBF2 decompilation.](https://github.com/Gam
 Multiplayer > Internet lists the online games of the PC version (Steam/GOG) and joins them. Hosting works over LAN only for now. The Vita needs to be linked once, with a PC that has the Steam version of the game:
 
 1. On the Vita, open Multiplayer > Internet and stay on that page. The Vita and the PC must be on the same home network.
-2. On the PC, open Steam and run `swbf2-link.exe` from the **Releases** page. It can be in any folder.
+2. On the PC, open Steam and run [`swbf2-link.exe`](port/online/pc/swbf2-link.exe) (on that page, press the download button). It can be in any folder.
 3. When both screens show the same code, press Enter on the PC.
 
 The tool asks for no password. It gets the login through Steam and sends it to your Vita encrypted. The login is stored in `ux0:data/swbf2/gog_login.txt`: do not share that file. You cannot join a game hosted with the same account that your Vita uses. If the tool does not find the Vita, type F to save the file and copy it there yourself.
