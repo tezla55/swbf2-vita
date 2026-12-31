@@ -136,6 +136,22 @@ local function careershell(tab)
 end
 
 local nobg = { ifs_boot = 1, ifs_legal = 1, ifs_attract = 1, ifs_credits = 1, ifs_spacetraining = 1 }
+
+-- The console game puts iface_bgmeta_space behind its online screens. The PC shell.lvl has another picture
+-- with that name, so the console one comes from console_files as r0_online_bg (drawn only once it is loaded).
+-- Shown only with the "Console" menu background, over the menu movie.
+local onlinebg = { ifs_r0mp = 1, ifs_r0join = 1, ifs_r0net = 1, ifs_mp_lobby = 1, ifs_mp_lobby_quick = 1, ifs_vkeyboard = 1,
+  ifs_mp_main = 1, ifs_mp_sessionlist = 1, ifs_mp_gameopts = 1, ifs_mp_heroopts = 1 }
+local function onlineback(tab)
+  local r, b = ScriptCB_GetScreenInfo()
+  tab.R0OnlineBg = NewIFImage { ScreenRelativeX = 0, ScreenRelativeY = 0, UseSafezone = 0, ZPos = 254,
+    texture = "r0_online_bg", localpos_l = 0, localpos_t = 0, localpos_r = r, localpos_b = b }
+  local oldEnter = tab.Enter
+  tab.Enter = function(this, bFwd)
+    if oldEnter then oldEnter(this, bFwd) end
+    IFObj_fnSetVis(this.R0OnlineBg, R0_GetMenuBg() == 2)
+  end
+end
 local oldAdd = AddIFScreen
 AddIFScreen = function(tab, name)
   if name == "ifs_start" then pressstart(tab) end
@@ -147,6 +163,7 @@ AddIFScreen = function(tab, name)
      and not string.find(name, "ifs_freeform", 1, 1) and not string.find(name, "ifs_campaign", 1, 1) then
     ifelem_shellscreen_fnAddBackground(tab, r0cs.bg)
   end
+  if ScriptCB_GetShellActive() and onlinebg[name] and R0_GetMenuBg then onlineback(tab) end
   if ScriptCB_GetShellActive() and tab.Helptext_Back and tab.Helptext_Back.tag == "_back"
      and not string.find(name, "ifs_mp", 1, 1) then
     tab.Helptext_Back = NewHelptext { ScreenRelativeX = 0.0, ScreenRelativeY = 1.0, y = -15, x = 0,

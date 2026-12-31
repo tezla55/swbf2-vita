@@ -69,10 +69,11 @@ Options > Game Options > Menu background has options for a static menu backgroun
 - Main menu movies: `shell_main1.bik`, `shell_main2.bik`
 - Movies of the other menus: `shell_suball1.bik`, `shell_suball2.bik`, `shell_subimp1.bik`, `shell_subimp2.bik`, `shell_subrep1.bik`, `shell_subrep2.bik`, `shell_subcis1.bik`, `shell_subcis2.bik`
 - Instant Action picture: `iface_instant_action_wide.tga` or `iface_instant_action.tga` (24 or 32 bit)
+- Online screens picture: `iface_bgmeta_space.tga` (24 or 32 bit)
 
 The movies must be Bink 1. The ones in the Classic Collection are Bink 2, so they have to be converted once on a Windows PC:
 
-1. Open `port/tools/console_files_extractor.html` in a browser and choose `shell.mvs` and `shell.lvl` from the Classic Collection (`Battle/data2/_lvl_common`, the first one in `movies`). It gives you the ten movies (`.bk2`) and the picture (`.tga`, ready to use). Nothing leaves your computer.
+1. Open `port/tools/console_files_extractor.html` in a browser and choose `shell.mvs` and `shell.lvl` from the Classic Collection (`Battle/data2/_lvl_common`, the first one in `movies`). It gives you the ten movies (`.bk2`) and the two pictures (`.tga`, ready to use). Nothing leaves your computer.
 2. Install the free RAD Video Tools from radgametools.com, choose a movie and press "Bink it!". If it asks to treat the files as a sequence, answer No.
 3. Set File format to Bink 1, add a Scale filter of 800 x 408 and turn off Compress audio. Keep the name, with the number, and `.bik` at the end. Press Bink.
 4. Copy the ten `.bik` files and the picture to `ux0:data/swbf2/console_files/`.
