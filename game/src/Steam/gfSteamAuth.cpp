@@ -183,6 +183,10 @@ bool gf::SteamAuthProvider::Init(unsigned int uiAppId, bool& bRestarting)
 {
     m_bInitialized = false;
     bRestarting = false;
+#ifdef VITA
+    m_bInitialized = true;
+    return true;
+#endif
     if (SteamAPI_RestartAppIfNecessary(uiAppId))
     {
         bRestarting = true;
@@ -234,8 +238,14 @@ int gf::SteamAuthProvider::GetEncryptedAppTicket(char* pTicket, int iSize)
     return (int)gEncryptedAppTicket.size();
 }
 
+#ifdef VITA
+namespace Lua_Callbacks { const char* R0ProfileNetName(); }
+#endif
 const char* gf::SteamAuthProvider::GetPersonaName()
 {
+#ifdef VITA
+    return Lua_Callbacks::R0ProfileNetName();
+#endif
     if (!SteamUser_BLoggedOn())
     {
         return 0;

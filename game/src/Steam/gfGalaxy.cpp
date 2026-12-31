@@ -225,6 +225,7 @@ void gf::GalaxyLobbyDataListener::OnLobbyDataUpdated(const galaxy::api::GalaxyID
     address.mGalaxyId = lobbyID;
     FindGameData data;
     memset(&data, 0, sizeof(data));
+    data.mNumPlayers = -1;
     FindGameRules rules;
     memset(&rules, 0, sizeof(rules));
     NetSessionId session;
@@ -368,9 +369,13 @@ void gf::GalaxyLobbyDataListener::OnLobbyDataUpdated(const galaxy::api::GalaxyID
         }
     }
 
+    data.mName[sizeof(data.mName) - 1] = 0;
+    data.mMapType[sizeof(data.mMapType) - 1] = 0;
+    data.mMapName[sizeof(data.mMapName) - 1] = 0;
     pMatchmaking = GetGalaxyMatchmaking();
     const unsigned int uLobbyQuery = ((galaxy::api::IMatchmaking*)pMatchmaking)->GetNumLobbyMembers(lobbyID);
-    if (bDrop || !uLobbyQuery || data.mNumPlayers <= 0)
+
+    if (bDrop || !uLobbyQuery || data.mNumPlayers < 0 || data.mServerType <= 0 || !data.mMapName[0])
     {
         RemoveFoundGameByAddress(&address);
         return;
@@ -418,6 +423,11 @@ void NetMatch::StartLogin(int iViewport, bool bArg2, char const* pcArg3, char co
 
     netLoginPending = true;
     NetMatch::SetLocalGSID(0);
+#ifdef VITA
+    pUser = GetGalaxyUser();
+    ((galaxy::api::IUser*)pUser)->SignInWithSteam("", 0, gf::_sap()->GetPersonaName());
+    return;
+#endif
     if (gf::_sap())
     {
         const char* pcPersonaName = gf::_sap()->GetPersonaName();

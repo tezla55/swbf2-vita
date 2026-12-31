@@ -506,7 +506,7 @@ void PlayerController::Update(float dt)
     mOwner->mControlStrafe = fStrafe;
     mOwner->mControlMove = fMove;
 
-    if (!(bMouseMode && bIsSoldier) && !R0VitaAimOn())
+    if (!(bMouseMode && bIsSoldier) && (!R0VitaAimOn() || NetGame::IsEnabled()))
     {
         fLength = sqrtf(fPitch * fPitch + fTurn * fTurn);
         if (fLength > 1.0f)

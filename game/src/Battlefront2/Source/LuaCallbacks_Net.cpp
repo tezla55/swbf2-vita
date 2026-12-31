@@ -620,7 +620,8 @@ int ScriptCB_UpdateSessionList(lua_State* L)
     const int iBefore = findGame->GetGameCount();
     const bool bChanged = findGame->Update();
     const int iCount = findGame->GetGameCount();
-    if (bChanged || iBefore != iCount)
+
+    if (bChanged || iBefore != iCount || (!NetComm::IsLAN() && (iCount != lastSessionCount || findGame->GetDirty())))
     {
         lastSessionCount = findGame->GetGameCount();
         ScriptCB_GetSessionList(0);
@@ -2816,6 +2817,8 @@ int ScriptCB_GetSessionList(lua_State*)
             }
             if (sortPosition < 1000)
             {
+
+                if (serverType == 2 && numPlayers > 0) --numPlayers;
                 lua_newtable(LuaHelper::mState);
                 ++visible;
                 players += numPlayers;

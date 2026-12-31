@@ -423,6 +423,19 @@ int ScriptCB_GetCurrentProfileNetName(lua_State* L)
     return 1;
 }
 
+#ifdef VITA
+const char* R0ProfileNetName()
+{
+    static char acName[32];
+    PlayerProfile::tProfile* pProfile = PlayerProfile::GetCurProfile();
+    const unsigned short* pName = pProfile ? pProfile->mName : 0;
+    int n = 0;
+    for (; pName && pName[n] && n < 31; ++n) acName[n] = pName[n] < 0x80 ? (char)pName[n] : '?';
+    acName[n] = 0;
+    return n ? acName : "Vita";
+}
+#endif
+
 int ScriptCB_GetCurrentPCTitleVersion(lua_State* L)
 {
     char acBuffer[256];

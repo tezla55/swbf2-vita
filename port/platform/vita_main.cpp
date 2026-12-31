@@ -1,5 +1,6 @@
 extern "C" { extern int vgl_r0_prof; extern unsigned int vgl_r0_t[8]; }
 #include <math.h>
+extern "C" int g_r0OldLocks, g_r0SemCap;
 #include <psp2/power.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
@@ -1431,6 +1432,11 @@ int main(int argc, char** argv)
     if (strstr(s_cmdLine, "/r0xcache") != NULL) { R0SetXCache(1); StripToken(s_cmdLine, "/r0xcache"); }
     if (strstr(s_cmdLine, "/r0pdiag") != NULL) { g_r0Diag = 1; StripToken(s_cmdLine, "/r0pdiag"); }
     if (strstr(s_cmdLine, "/r0ifaceuntilspawn") != NULL) { g_r0IfaceUntilSpawn = 1; StripToken(s_cmdLine, "/r0ifaceuntilspawn"); }
+    if (const char* sc = strstr(s_cmdLine, "/r0relay=")) { extern int GogRelayMs; char t[32]; GogRelayMs = atoi(sc + 9); snprintf(t, sizeof t, "/r0relay=%d", GogRelayMs); StripToken(s_cmdLine, t); }
+    if (const char* sc = strstr(s_cmdLine, "/r0loadwait=")) { extern int g_r0LoadWait; char t[32]; g_r0LoadWait = atoi(sc + 12); snprintf(t, sizeof t, "/r0loadwait=%d", g_r0LoadWait); StripToken(s_cmdLine, t); }
+    if (strstr(s_cmdLine, "/r0oldlocks") != NULL) { g_r0OldLocks = 1; StripToken(s_cmdLine, "/r0oldlocks"); }
+    if (const char* sc = strstr(s_cmdLine, "/r0semcap=")) { char t[32]; g_r0SemCap = atoi(sc + 10); snprintf(t, sizeof t, "/r0semcap=%d", g_r0SemCap); StripToken(s_cmdLine, t); }
+    if (strstr(s_cmdLine, "/r0gogtest") != NULL) { extern bool GogTest; GogTest = true; StripToken(s_cmdLine, "/r0gogtest"); }
     if (strstr(s_cmdLine, "/r0onlinerelay") != NULL) { R0OnlineNoDirect(1); StripToken(s_cmdLine, "/r0onlinerelay"); }
     if (strstr(s_cmdLine, "/r0joiniptest") != NULL) { R0SetJoinIpTest(1); StripToken(s_cmdLine, "/r0joiniptest"); }
     if (strstr(s_cmdLine, "/r0nofx") != NULL) { R0SetFx(0); StripToken(s_cmdLine, "/r0nofx"); }

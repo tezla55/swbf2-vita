@@ -775,6 +775,19 @@ static int R0LuaSetJoinIP(lua_State* L)
 extern "C" void R0OnlineSetMode(int mode);
 extern "C" int R0OnlineState(void);
 static int R0LuaSetOnline(lua_State* L) { R0OnlineSetMode((int)lua_tonumber(L, 1)); return 0; }
+extern "C" int R0GogState(void); extern "C" int R0GogJoinStage(void);
+extern "C" bool R0GogOwnGame(const char* name);
+static int R0LuaGogOwnGame(lua_State* L) { const char* n = lua_tostring(L, 1); if (n && R0GogOwnGame(n)) lua_pushnumber(L, 1.0f); else lua_pushnil(L); return 1; }
+extern "C" int R0GogLists(void);
+extern "C" int R0GogError(void);
+static int R0LuaGogState(lua_State* L) { lua_pushnumber(L, (float)R0GogState()); lua_pushnumber(L, (float)R0GogJoinStage()); lua_pushnumber(L, (float)R0GogLists()); lua_pushnumber(L, (float)R0GogError()); return 4; }
+extern "C" void R0LinkOpen(int on); extern "C" int R0LinkPhase(void); extern "C" int R0LinkCode(void);
+static int R0LuaLink(lua_State* L)
+{
+    R0LinkOpen(lua_toboolean(L, 1)); lua_pushnumber(L, (float)R0LinkPhase());
+    const int c = R0LinkCode(); if (c < 0) lua_pushnil(L); else { char b[16]; snprintf(b, sizeof b, "%03d %03d", c / 1000, c % 1000); lua_pushstring(L, b); }
+    return 2;
+}
 static int R0LuaOnlineState(lua_State* L) { lua_pushnumber(L, (float)R0OnlineState()); return 1; }
 
 extern "C" int R0GyroMode(void);
@@ -852,6 +865,9 @@ static int R0CsBoot(lua_State* L)
     lua_register(L, "R0_SetJoinIP", R0LuaSetJoinIP);
     lua_register(L, "R0_SetOnline", R0LuaSetOnline);
     lua_register(L, "R0_OnlineState", R0LuaOnlineState);
+    lua_register(L, "R0_GogState", R0LuaGogState);
+    lua_register(L, "R0_Link", R0LuaLink);
+    lua_register(L, "R0_GogOwnGame", R0LuaGogOwnGame);
     lua_register(L, "R0_HasNetwork", R0LuaHasNetwork);
     lua_register(L, "R0_GetGyro", R0LuaGetGyro);
     lua_register(L, "R0_SetGyro", R0LuaSetGyro);

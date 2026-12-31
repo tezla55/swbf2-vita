@@ -53,14 +53,6 @@ void __cdecl SteamAPI_RunCallbacks() {}
 
 }
 
-#include "Steam/galaxy_api.h"
-namespace galaxy { namespace api {
-IGalaxy* GalaxyFactory::GetInstance() { return 0; }
-IErrorManager* GalaxyFactory::GetErrorManager() { return 0; }
-void GalaxyFactory::ResetInstance() {}
-IGalaxy* GalaxyFactory::CreateInstance() { return 0; }
-}}
-
 namespace util {
 template <>
 MultiAllocator<HashTable<SubAllocator*, int, TNewArrayAlloc<SubAllocator*> > >::~MultiAllocator() {}

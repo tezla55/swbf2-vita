@@ -333,6 +333,7 @@ namespace PopupText
     void Init();
 }
 extern float netSecondsPerTurn;
+void R0GyroTick(float fDt);
 extern int netCurMaxPlayers;
 extern HWND hGlobalWnd;
 
@@ -636,6 +637,7 @@ extern PblPerformanceTimer frameTimer;
 extern FlashyTextManager sFlashyTextManagerInstance;
 
 extern float netSecondsPerTurn;
+void R0GyroTick(float fDt);
 extern bool netFrameLock;
 extern bool netIsClient;
 extern int netMinPlayersToAutoLaunchDedicated;
@@ -1437,6 +1439,7 @@ void GameLoop::Update(float fDeltaTime, float fSystemDeltaTime)
             clientInputAcc = 0.0f;
         }
         clientInputAcc += NetGame::GetTimeScale() * GameLoop::sDeltaTime + NetGame::GetTimeAdjust();
+        R0GyroTick(GameLoop::sDeltaTime);
 
         if (netIsClient)
         {

@@ -11,10 +11,11 @@ do_link() {
 arm-vita-eabi-g++ -o decomp.elf $ORDER ${OBJ_DIR:-obj}/*.o $EXTRA_OBJ $VGLDIR \
   -Wl,-q -Wl,--allow-multiple-definition -Wl,--wrap=_free_r -Wl,--wrap=_exit -Wl,--wrap=sceGxmBeginScene -Wl,--wrap=sceKernelCreateThread -Wl,--wrap=sceDisplaySetFrameBuf \
   -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoClose -Wl,--wrap=sceIoRead -Wl,--wrap=sceIoWrite -Wl,--wrap=sceIoLseek -Wl,--wrap=sceIoLseek32 -Wl,--wrap=sceIoRemove -Wl,--wrap=sceIoRename -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoGetstat \
-  -Wl,--wrap=_Znwj -Wl,--wrap=_Znaj -Wl,--wrap=_ZdlPv -Wl,--wrap=_ZdaPv \
+  -Wl,--wrap=inet_pton -Wl,--wrap=sceKernelCreateSema -Wl,--wrap=sceKernelDeleteSema -Wl,--wrap=_Znwj -Wl,--wrap=_Znaj -Wl,--wrap=_ZdlPv -Wl,--wrap=_ZdaPv \
   -Wl,--wrap=_ZN11RedRenderer24AllocBoneMatricesInCacheEj \
   -Wl,--wrap=_ZNK7RedPose15GetSkinMatricesEP9PblMatrixPKhj -Wl,--wrap=_ZNK7RedPose19GetHardSkinMatricesEP9PblMatrixPKhj \
   /w/third_party/ffmpeg-bink/lib/libavformat.a /w/third_party/ffmpeg-bink/lib/libavcodec.a /w/third_party/ffmpeg-bink/lib/libavutil.a \
+  /w/gog/out_vita/librakgog.a -lcurl -lssl -lcrypto -lzstd \
   -lm -Wl,--whole-archive -lpthread -Wl,--no-whole-archive \
   -lSceKernelThreadMgr_stub -lSceIofilemgr_stub -lSceAppMgr_stub \
   -lSceProcessmgr_stub -lSceLibKernel_stub -lSceShellSvc_stub \

@@ -2983,8 +2983,13 @@ void CNetFindGame::RemoveGameByAddress(const NetAddr* address)
     while (itor)
     {
         NetGameDesc* game = itor;
+        ++itor;
         if (*game == probe)
         {
+            if (curGame.GetNode() == &game->mNode)
+            {
+                curGame = gameList.End();
+            }
             gameList.Remove(&game->mNode);
             mDirty = true;
             delete game;

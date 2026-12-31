@@ -9,3 +9,6 @@ vitagl/libvitaGL.a
 vitagl/source/**/*.o
 *.o
 swbf2-vita.vpk
+port/gog/out_*
+*.exe
+port/online/pc/gog_client_id.h

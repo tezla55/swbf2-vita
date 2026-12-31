@@ -6,17 +6,41 @@ local function lan()
   gOnlineServiceStr = "LAN"
 end
 
+local function inet()
+  ScriptCB_StartLogin()
+  ScriptCB_SetConnectType("wan")
+  gOnlineServiceStr = "GameSpy"
+end
+
 local hub_layout = {
   ySpacing = 5, width = 360, font = gMenuButtonFont, title = "ifs.main.mp",
   buttonlist = { { tag = "join", string = "common.join" }, { tag = "create", string = "ifs.profile.create" } },
 }
 
 local bOnline
+
+local function golink(this, s)
+  if this.fLinked then
+    this.fLinked = this.fLinked + 1
+    if this.fLinked > 5 then this.fLinked = nil; R0_Link(nil) end
+    return
+  end
+  if s ~= 3 and s ~= 4 then R0_Link(nil); return end
+  local phase, code = R0_Link(1)
+  if phase == 4 then this.fLinked = 0; inet(); return end
+  return phase, code
+end
 local function netnote(this)
   if not this.bNet then return "No WiFi connection" end
   if not bOnline then return "Local network games" end
-  local s = R0_OnlineState()
-  return s == 2 and "Internet games" or s == 3 and "Internet play has no server yet" or "Connecting..."
+  local s, _, _, e = R0_GogState()
+  local phase, code = golink(this, s)
+  if code then return "Code " .. code .. "\nIf the PC shows the same code, press Enter there." end
+  if s == 3 or s == 4 then
+    local how = phase == 5 and "Copy gog_login.txt from swbf2-link to ux0:data/swbf2." or "Start swbf2-link on a PC in the same network."
+    return (s == 3 and "This Vita is not linked for Internet games yet. " or "GOG refused the login. ") .. how
+  end
+  return s == 2 and "Internet games" or s == 5 and "Could not reach GOG. Check the Wi-Fi." or s == 6 and "Internet play could not start. Error " .. (-e) .. "." or s == 7 and "GOG's certificate was refused. Check this Vita's date and time." or "Connecting to GOG..."
 end
 
 local function showlaunch(this, on)
@@ -37,7 +61,6 @@ local function stop_lobby(this)
   ScriptCB_CancelLobby()
   ScriptCB_SetAmHost(nil)
   ScriptCB_SetInNetGame(nil)
-  R0_SetOnline(bOnline and 1 or 0)
   showlaunch(this, nil)
   SetCurButton(this.CurButton)
 end
@@ -63,8 +86,7 @@ ifs_r0net = r0cs.ps2.NewIFShellScreen {
       ScriptCB_SetAmHost(nil)
       ScriptCB_SetDedicated(nil)
       ScriptCB_SetInNetGame(nil)
-      lan()
-      R0_SetOnline(bOnline and 1 or 0)
+      if bOnline then inet() else lan() end
     end
     this.fNet = 0
     this.CurButton = ShowHideVerticalButtons(this.buttons, hub_layout) or "join"
@@ -74,6 +96,8 @@ ifs_r0net = r0cs.ps2.NewIFShellScreen {
     showlaunch(this, this.bAutoLaunch)
   end,
   Exit = function(this, bFwd)
+    this.fLinked = nil
+    R0_Link(nil)
     if not bFwd then
       R0_SetOnline(0)
       ScriptCB_SetInNetGame(nil)
@@ -98,15 +122,18 @@ ifs_r0net = r0cs.ps2.NewIFShellScreen {
   Input_Accept = function(this)
     if this.bAutoLaunch then return end
     if not R0_HasNetwork() then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
-    if bOnline and R0_OnlineState() ~= 2 then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
+    if bOnline and (R0_GogState() ~= 2 or this.CurButton ~= "join") then
+      ifelm_shellscreen_fnPlaySound(this.errorSound)
+      if this.CurButton ~= "join" then this.fNet = 5; IFText_fnSetUString(this.note, U(r0cs.T("Hosting internet games is not possible yet"))) end
+      return
+    end
     ifelm_shellscreen_fnPlaySound(this.acceptSound)
-    lan()
+    if bOnline then inet() else lan() end
     if this.CurButton == "join" then
       ScriptCB_SetAmHost(nil)
       ifs_movietrans_PushScreen(ifs_r0join)
     elseif this.CurButton == "create" then
       ScriptCB_SetAmHost(1)
-      if bOnline then R0_SetOnline(2) end
       ScriptCB_SetGameName(ScriptCB_ununicode(ScriptCB_GetCurrentProfileNetName()))
       ifs_missionselect.fnDone = maps_done
       ifs_missionselect.fnCancel = nil
@@ -198,10 +225,15 @@ L.CreateFn = function(l)
   t.a, t.b, t.c, t.d = col(0, 0.34, "left"), col(0.34, 0.33, "left"), col(0.67, 0.2, "left"), col(0.87, 0.13, "right")
   return t
 end
+
+local function mapinfo(name)
+  local ok, map = pcall(missionlist_GetLocalizedMapName, name)
+  local ok2, mode = pcall(missionlist_GetMapMode, name)
+  return ok and map or nil, ok2 and mode or nil
+end
 L.PopulateFn = function(d, r, sel, cr, cg, cb, al)
   if r then
-    local map = missionlist_GetLocalizedMapName(r.mapname)
-    local mode = missionlist_GetMapMode(r.mapname)
+    local map, mode = mapinfo(r.mapname)
     IFText_fnSetString(d.a, r.namestr)
     IFText_fnSetUString(d.b, map or U(r.mapname))
     IFText_fnSetString(d.c, mode and mode.showstr or "")
@@ -227,17 +259,22 @@ local function paint(this)
 end
 local function emptytext(this)
   local ip = R0_GetJoinIP()
-  if bOnline then return r0cs.T("Searching for internet games") .. "..." end
+  if bOnline then
+    local _, _, n = R0_GogState()
+    if n == this.nLists then return r0cs.T("Searching for internet games") .. "..." end
+    return n < 0 and r0cs.T("Could not get the game list. Refresh to try again.") or r0cs.T("No internet games are open. Refresh to look again.")
+  end
   local s = r0cs.T("Searching for games on your network") .. (ip ~= "" and (r0cs.T(" and at ") .. ip) or "") .. "..."
   if this.fWait > 6 then s = s .. "\n\n" .. r0cs.T("PC hosts: set the game to LAN, not Internet") end
   return s
 end
 local function search(this)
   this.fWait = 0
+  local _; _, _, this.nLists = R0_GogState(); this.nSaid = this.nLists
   IFText_fnSetUString(this.empty, U(emptytext(this)))
   ScriptCB_CancelSessionList()
   ScriptCB_SetInNetGame(nil)
-  lan()
+  if bOnline then inet() else lan() end
   ScriptCB_BeginSessionList()
   L.SelectedIdx, L.FirstShownIdx = 1, 1
   paint(this)
@@ -303,6 +340,10 @@ ifs_r0join = r0cs.ps2.NewIFShellScreen {
     ScriptCB_UpdateSessionList()
     local was = this.fWait or 0
     this.fWait = was + fDt
+    if bOnline then
+      local _, _, n = R0_GogState()
+      if n ~= this.nSaid then this.nSaid = n; IFText_fnSetUString(this.empty, U(emptytext(this))) end
+    end
     if was <= 6 and this.fWait > 6 then IFText_fnSetUString(this.empty, U(emptytext(this))) end
   end,
   Input_GeneralUp = function(this) if table.getn(rows()) > 0 then ListManager_fnNavUp(this.listbox, rows(), L); paint(this) end end,
@@ -336,7 +377,15 @@ ifs_r0join = r0cs.ps2.NewIFShellScreen {
     local r = rows()[L.SelectedIdx]
     if not r or not ScriptCB_IsSessionReady() then ifelm_shellscreen_fnPlaySound(this.errorSound); return end
     ifelm_shellscreen_fnPlaySound(this.acceptSound)
-    if r.bWrongVer then
+    if bOnline and not mapinfo(r.mapname) then
+      Popup_Ok.fnDone = function() end
+      Popup_Ok:fnActivate(1)
+      IFText_fnSetUString(Popup_Ok.title, U(r0cs.T("This Vita lacks this map")))
+    elseif bOnline and R0_GogOwnGame(r.namestr) then
+      Popup_Ok.fnDone = function() end
+      Popup_Ok:fnActivate(1)
+      IFText_fnSetUString(Popup_Ok.title, U(r0cs.T("Host uses this account too")))
+    elseif r.bWrongVer then
       Popup_Ok.fnDone = function() end
       Popup_Ok:fnActivate(1)
       gPopup_fnSetTitleStr(Popup_Ok, "ifs.onlinelobby.wrongver")

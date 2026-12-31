@@ -29,3 +29,6 @@ extern "C" int R0NetKeepTick(void)
     }
     return want;
 }
+
+int g_r0LoadWait = 0;
+void R0LoadWait() { if (g_r0LoadWait <= 0 || !NetGame::IsEnabled()) return; Stage4Log("R0LOADWAIT %d s", g_r0LoadWait); sceKernelDelayThread(g_r0LoadWait * 1000000u); }

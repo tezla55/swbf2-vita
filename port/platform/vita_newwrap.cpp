@@ -158,15 +158,19 @@ extern "C" void R0NewWrapFlush(void)
     }
 }
 
+static int g_r0SysNew = 0;
+extern "C" int R0SysNewSet(int n) { if (OffMain()) return 0; const int o = g_r0SysNew; g_r0SysNew = n; return o; }
 extern "C" void* __wrap__Znwj(unsigned n)
 {
     if (OffMain()) { NoteNew(__builtin_return_address(0), n); return WorkerAlloc(n); }
+    if (g_r0SysNew) return WorkerAlloc(n);
     return __real__Znwj(n);
 }
 
 extern "C" void* __wrap__Znaj(unsigned n)
 {
     if (OffMain()) { NoteNew(__builtin_return_address(0), n); return WorkerAlloc(n); }
+    if (g_r0SysNew) return WorkerAlloc(n);
     return __real__Znaj(n);
 }
 

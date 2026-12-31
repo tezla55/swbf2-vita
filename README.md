@@ -59,6 +59,17 @@ This port is built off [GameToast's SWBF2 decompilation.](https://github.com/Gam
 | Start | Pause |
 | Select | Map / Objectives |
 
+## Internet multiplayer (1.1.0)
+Multiplayer > Internet lists the online games of the PC version (Steam/GOG) and joins them. Hosting works over LAN only for now. The Vita needs to be linked once, with a PC that has the Steam version of the game:
+
+1. On the Vita, open Multiplayer > Internet and stay on that page. The Vita and the PC must be on the same home network.
+2. On the PC, open Steam and run `swbf2-link.exe` from the **Releases** page. It can be in any folder.
+3. When both screens show the same code, press Enter on the PC.
+
+The tool asks for no password. It gets the login through Steam and sends it to your Vita encrypted. The login is stored in `ux0:data/swbf2/gog_login.txt`: do not share that file. You cannot join a game hosted with the same account that your Vita uses. If the tool does not find the Vita, type F to save the file and copy it there yourself.
+
+`swbf2-link.exe` is built from `port/online/pc` with `mk_link.sh` (needs MinGW-w64).
+
 ### Optional console files
 Options > Game Options > Menu background has options for a static menu background, PC videos menu background, Console menu video background. The Console option can be used when at least one of these files is in `ux0:data/swbf2/console_files/`. The game does not create that folder and does not need it: make it yourself and use files from your own copy of the console version or the Classic Collection.
 

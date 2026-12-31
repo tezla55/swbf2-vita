@@ -5251,6 +5251,7 @@ void NetGame::ReceiveHost()
     }
 }
 
+bool R0GyroMove(Character* pCharacter, float fDt, float& rfTurn, float& rfPitch);
 void NetGame::SubmitMove(int iTurns)
 {
     if (journalNeedsCloseOnSubmit)
@@ -5333,6 +5334,17 @@ void NetGame::SubmitMove(int iTurns)
         }
     }
 
+    static float s_fRest[2] = { 0.0f, 0.0f };
+    float fLook[2] = { 0.0f, 0.0f };
+    bool bGyro = false;
+    if (apInputs[0])
+    {
+        fLook[0] = apInputs[0]->mFloatInputs[2];
+        fLook[1] = apInputs[0]->mFloatInputs[3];
+        bGyro = R0GyroMove(NetGame::GetLocalPlayer(0), (float)iTurns * netSecondsPerTurn, fLook[0], fLook[1]);
+    }
+    if (!bGyro) s_fRest[0] = s_fRest[1] = 0.0f;
+
     int iTurn;
     for (iTurn = 0; iTurn < iTurns; ++iTurn)
     {
@@ -5342,6 +5354,19 @@ void NetGame::SubmitMove(int iTurns)
             if (apInputs[i])
             {
                 localClientTurns[iSlot][i] = *apInputs[i];
+                if (bGyro && i == 0)
+                {
+                    ProcessedInputs& move = localClientTurns[iSlot][0];
+                    move.bits.mMouseMode = 2;
+                    float fWant[2];
+                    for (int k = 0; k < 2; ++k) move.mFloatInputs[2 + k] = fWant[k] = fLook[k] + s_fRest[k];
+                    ClampMove(&move);
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        const float fRest = fWant[k] - move.mFloatInputs[2 + k];
+                        s_fRest[k] = fRest > 0.05f || fRest < -0.05f ? 0.0f : fRest;
+                    }
+                }
                 ClampMove(&localClientTurns[iSlot][i]);
                 if (iTurn > 0)
                 {

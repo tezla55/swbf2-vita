@@ -1,3 +1,4 @@
+void R0LoadWait();
 extern "C" void R0MemLogTag(const char* tag);
 extern "C" {
 void Stage2Log(const char* fmt, ...);
@@ -881,6 +882,7 @@ void GameState::PreStateInit(bool bMission)
     {
         unsigned int uiMissionHash = GameLoop::mMissionScriptHash;
         Stage2Log("MISSION opening MISSION.lvl (script %s)", GameLoop::mMissionScript);
+        R0LoadWait();
         R0MemLogTag("mission");
         if (!LoadUtil::ReadDataFile("MISSION.lvl", 0, 0, &uiMissionHash, 1, 0))
         {

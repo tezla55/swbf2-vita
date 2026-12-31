@@ -5575,6 +5575,62 @@ float EntitySoldier::GetClassMaxTurnSpeed() const
     return fSpeed;
 }
 
+static float s_fR0GyroYaw = 0.0f, s_fR0GyroPitch = 0.0f, s_fR0GyroTime = 0.0f;
+static float s_fR0GyroBuildup = 0.0f;
+void R0GyroTick(float fDt)
+{
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (!NetGame::IsEnabled() || R0GyroMode() == 0 || !R0GyroSample(&gx, &gy, &gz)) return;
+    if (!R0GyroTestOn())
+    {
+        if (fabsf(gy) < 0.02f) gy = 0.0f;
+        if (fabsf(gx) < 0.02f) gx = 0.0f;
+    }
+    s_fR0GyroTime += fDt;
+    s_fR0GyroYaw += gy * fDt;
+    s_fR0GyroPitch += gx * fDt;
+}
+
+bool R0GyroMove(Character* pCharacter, float fDt, float& rfTurn, float& rfPitch)
+{
+
+    const float fPer = s_fR0GyroTime > 0.0f ? 1.0f / s_fR0GyroTime : 0.0f;
+    const float fYaw = s_fR0GyroYaw * fPer, fPitch = s_fR0GyroPitch * fPer;
+    s_fR0GyroYaw = s_fR0GyroPitch = s_fR0GyroTime = 0.0f;
+    Controllable* pUnit = pCharacter ? pCharacter->GetUnit() : 0;
+    const int iMode = R0GyroMode();
+    if (!R0VitaAimOn() || iMode == 0 || fDt <= 0.0f || !pUnit || pCharacter->GetVehicle() || pCharacter->GetRemote() ||
+        !pUnit->GetEntity()->IsRtti(EntitySoldier::rttiHashEntitySoldier))
+    {
+        s_fR0GyroBuildup = 0.0f;
+        return false;
+    }
+    EntitySoldier* pSoldier = static_cast<EntitySoldier*>(pUnit);
+    Weapon* pWeapon = pSoldier->mActiveIndex >= 0 ? pSoldier->mWeapon[pSoldier->mActiveIndex] : 0;
+    const bool bAiming = pSoldier->mTargetInfo.mIsAiming && pWeapon;
+    const bool bZoomed = bAiming && pWeapon->mClass->mZoomMax > 1.0f;
+    const float fMax = pSoldier->GetClassMaxTurnSpeed(), fMin = pSoldier->mClass->mMaxPitchSpeed;
+    if ((iMode == 1 && !bZoomed) || fMax <= 0.0f || !pSoldier->IsAlive() ||
+        (pSoldier->mInputLockTime > 0.0f && (pSoldier->m_uiInputLockMask & EntitySoldier::INPUTLOCK_MOVEMENT)))
+    {
+        s_fR0GyroBuildup = 0.0f;
+        return false;
+    }
+
+    const float fLenSq = rfTurn * rfTurn + rfPitch * rfPitch;
+    s_fR0GyroBuildup = fLenSq >= 0.9f ? Min(s_fR0GyroBuildup + fDt, 1.0f) : 0.0f;
+    const float fNorm = fLenSq > 1.0f ? 1.0f / sqrtf(fLenSq) : 1.0f;
+    rfTurn *= fNorm * ((fMax - fMin) * s_fR0GyroBuildup + fMin) / fMax;
+    rfPitch *= fNorm * fMin / fMax;
+
+    const float fZoom = bZoomed && pWeapon->mZoom > 1.0f ? pWeapon->mZoom : 1.0f;
+    const float fGain = (float)R0GyroScale() / 5.0f * (R0GyroZoomDiv() ? 1.0f / fZoom : 0.5f * (1.0f + 1.0f / fZoom));
+    const float fToTurn = fGain * (bAiming ? pWeapon->mZoomTurnScale : 1.0f) / fMax;
+    rfTurn -= fYaw * fToTurn;
+    rfPitch += fPitch * fToTurn;
+    return true;
+}
+
 static bool sNoAiMovements;
 
 extern int gDebugCount;
@@ -6060,7 +6116,7 @@ bool EntitySoldier::Update(float fDeltaTime)
     const int iGyroPad = mPlayerId >= 0 ? NetGame::GetJoystickIndex(mPlayerId) : -1;
     if (R0VitaAimOn() && mPlayerId >= 0 && GetCharacter() &&
         (GetCharacter() == NetGame::GetLocalPlayer(0) || GetCharacter() == NetGame::GetLocalPlayer(1)) &&
-        (!NetGame::IsEnabled() || netIsLocalTurn) &&
+        !NetGame::IsEnabled() &&
 
         IsAlive() && !(mInputLockTime > 0.0f && (m_uiInputLockMask & INPUTLOCK_MOVEMENT)) &&
         !GetCharacter()->GetVehicle() && !GetCharacter()->GetRemote() && !(iGyroPad >= 0 && (PauseMenu::GetPaused(iGyroPad) ||
