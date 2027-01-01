@@ -128,7 +128,7 @@ newrows("r0c_opt_sound", "ifs.SoundOpt.title", function()
       value = function() local v = vols(); return ustr(string.format("%d%%", v[idx] / v[5] * 100 + 0.5)) end,
       change = function(dir)
         local v = vols()
-        v[idx] = math.max(0, math.min(v[5], v[idx] + dir * v[5] / 20))
+        v[idx] = math.max(0, math.min(v[5], v[idx] + dir * v[5] / 10))
         ScriptCB_SetVolumes(v[1], v[2], v[3], v[4], v[6])
         if idx == 2 or idx == 6 then ScriptCB_ShellPlayDelayedStream("shell_auditionSFX", 0, 0.0, idx == 2 and "soundfx" or "Root", 0)
         elseif idx == 3 then ScriptCB_ShellPlayDelayedStream("shell_auditionVO", 0, 0.0, "voiceover", 0)
