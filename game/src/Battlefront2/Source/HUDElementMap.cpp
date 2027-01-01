@@ -669,8 +669,11 @@ extern RedColor gHudHighlightColor;
 extern bool netFrameLock;
 extern PblVector3 gVectorZero;
 
+extern "C" void R0PadBatteryShow(void);
+
 void HUD::ElementMap::Update(const float fElapsed)
 {
+    if (mMode == mode_Large && RedGroupElement::IsEnabled()) R0PadBatteryShow();
     if (!mInitialized)
     {
         Init();

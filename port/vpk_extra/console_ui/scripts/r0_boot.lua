@@ -153,6 +153,16 @@ local function onlineback(tab)
     IFObj_fnSetVis(this.R0OnlineBg, R0_GetMenuBg() == 2)
   end
 end
+
+-- pause menu and Controls: battery of the wireless controller, while the screen is open (R0PadBattery.cpp)
+local function padbattery(tab)
+  local oldUpdate = tab.Update
+  tab.Update = function(this, fDt)
+    if oldUpdate then oldUpdate(this, fDt) end
+    R0_PadBattery()
+  end
+end
+
 local oldAdd = AddIFScreen
 AddIFScreen = function(tab, name)
   if name == "ifs_start" then pressstart(tab) end
@@ -160,6 +170,7 @@ AddIFScreen = function(tab, name)
     resultshints(tab, name)
   end
   if ScriptCB_GetShellActive() and name == "ifs_careerstats" then careershell(tab) end
+  if (not ScriptCB_GetShellActive() and name == "ifs_pausemenu") or name == "r0c_opt_controls" then padbattery(tab) end
   if ScriptCB_GetShellActive() and not tab.bg and not nobg[name]
      and not string.find(name, "ifs_freeform", 1, 1) and not string.find(name, "ifs_campaign", 1, 1) then
     ifelem_shellscreen_fnAddBackground(tab, r0cs.bg)

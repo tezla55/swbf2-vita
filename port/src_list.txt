@@ -192,6 +192,7 @@ src/Battlefront2/Source/GameLoop.cpp
 src/Battlefront2/Source/GameMemory.cpp
 src/Battlefront2/Source/GameModel.cpp
 src/Battlefront2/Source/GameMovie.cpp
+src/Battlefront2/Source/R0PadBattery.cpp
 src/Battlefront2/Source/GameMusic.cpp
 src/Battlefront2/Source/GameObject.cpp
 src/Battlefront2/Source/GamePath.cpp

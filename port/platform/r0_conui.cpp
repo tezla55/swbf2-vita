@@ -818,6 +818,12 @@ static int R0LuaGetWpad(lua_State* L)
     return 1;
 }
 extern "C" int R0WpadState(void);
+extern "C" void R0PadBatteryShow(void);
+static int R0LuaPadBattery(lua_State*)
+{
+    R0PadBatteryShow();
+    return 0;
+}
 static int R0LuaWpadState(lua_State* L)
 {
     lua_pushnumber(L, (float)R0WpadState());
@@ -894,6 +900,7 @@ static int R0CsBoot(lua_State* L)
     lua_register(L, "R0_GetWpad", R0LuaGetWpad);
     lua_register(L, "R0_SetWpad", R0LuaSetWpad);
     lua_register(L, "R0_WpadState", R0LuaWpadState);
+    lua_register(L, "R0_PadBattery", R0LuaPadBattery);
     lua_register(L, "R0_GetMenuBg", R0LuaGetMenuBg);
     lua_register(L, "R0_SetMenuBg", R0LuaSetMenuBg);
     lua_register(L, "R0_TouchAge", R0LuaTouchAge);

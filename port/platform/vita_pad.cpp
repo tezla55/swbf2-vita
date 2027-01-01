@@ -366,8 +366,10 @@ static int g_padReach = kReachDef, g_padReachLoaded = 0;
 extern "C" int R0WpadOn(void) { return g_wpadType && g_wpadUsed; }
 // 0 no controller, 1 the Vita says one is connected but none of its own buttons was pressed yet, 2 in use
 extern "C" int R0WpadState(void) { return !g_wpadType ? 0 : g_wpadUsed ? 2 : 1; }
-// Battery as the controller plugin gives it (ds34vita: 0-5, 0xEE charging, 0xEF charged).
-static int g_wpadBatt = -1;
+// Battery as the controller plugin gives it (ds34vita: 0-5, 0xEE charging, 0xEF charged), and the last 0-5 seen.
+static int g_wpadBatt = -1, g_wpadLastLevel = -1;
+extern "C" int R0WpadBattery(void) { return R0WpadOn() ? g_wpadBatt : -1; }
+extern "C" int R0WpadLastLevel(void) { return g_wpadLastLevel; }
 // A controller that connects can send a burst of presses (1.3 s seen): none counts for 2 s.
 enum { kMuteFrames = 60 };
 static unsigned g_wpadMuteUntil = 0;
@@ -421,6 +423,7 @@ static void PollBattery(int port)
     // it really connects. From 1 it may just be running out.
     if (batt == 0 && g_wpadBatt > 1) MuteWireless("battery cleared");
     g_wpadBatt = batt;
+    if (batt >= 0 && batt <= 5) g_wpadLastLevel = batt;
 }
 
 // Every frame, before the pad and the touch screen are read: the false presses start as soon as it connects.
