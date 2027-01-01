@@ -1,4 +1,5 @@
 #include <d3dx9math.h>
+#include "NetGame.h"
 #include "PebbleFL/Common/PblHashTable.h"
 
 #include <new>
@@ -969,9 +970,11 @@ bool WeaponMelee::_TestInputQueueForButtonEvent(const WeaponMelee::InputQueue& q
 
 // A transition with a break time is only open from its break to its end. Some are shorter than a 30 fps frame
 // (12 to 13 anim frames), so a whole frame can step over them: a button press still counts then.
+// Not in network matches: they run in fixed time steps and keep exactly the original test.
 static float s_fR0ComboStep = 0.0f; // length of the frame being tested, 0 outside Update
 static bool R0SteppedOver(const Combo::Condition* pCondition, float fEnd, float fCurrentTime)
 {
+    if (NetGame::IsEnabled()) return false;
     const float fBreak = pCondition->m_uiBreakTime * Combo::Condition::TIME_SCALE;
     return pCondition->m_uiButton && pCondition->IsBreak() && fBreak <= fEnd && fCurrentTime - s_fR0ComboStep < fBreak;
 }
