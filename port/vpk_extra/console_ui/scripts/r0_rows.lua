@@ -135,6 +135,8 @@ newrows("r0c_opt_sound", "ifs.SoundOpt.title", function()
         elseif idx == 4 then ScriptCB_ShellPlayDelayedStream("shell_auditionVO", 0, 0.0, "battlechatter", 0) end
       end }
   end
+  -- the values of a new profile (tSoundOpt in PlayerProfile.cpp): music, effects, voices, battle voices, master
+  table.insert(rows, { label = loc("common.reset"), act = function() ScriptCB_SetVolumes(7, 7, 9, 10, 8) end })
   return rows
 end)
 
