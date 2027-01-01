@@ -14,12 +14,15 @@ local function newrows(name, title, buildrows, setup, most)
     local t = NewIFContainer { x = l.x - 0.5 * l.width, y = l.y }
     t.a = NewIFText { x = 10, y = l.height * -0.5 + 2, halign = "left", valign = "vcenter", font = font, flashy = 0,
       textw = l.width * 0.55, texth = l.height, nocreatebackground = 1 }
-    t.b = NewIFText { x = l.width * 0.55, y = l.height * -0.5 + 2, halign = "right", valign = "vcenter", font = font, flashy = 0,
-      textw = l.width * 0.45 - 15, texth = l.height, nocreatebackground = 1 }
+    t.b = NewIFText { x = 10, y = l.height * -0.5 + 2, halign = "right", valign = "vcenter", font = font, flashy = 0,
+      textw = l.width - 25, texth = l.height, nocreatebackground = 1 }
     return t
   end
   layout.PopulateFn = function(d, r, sel, cr, cg, cb, al)
     if r then
+      if r.cont and r.cont == layout.SelectedIdx then
+        cr, cg, cb, al = gSelectedTextColor[1], gSelectedTextColor[2], gSelectedTextColor[3], gSelectedTextAlpha
+      end
       IFText_fnSetUString(d.a, r.label)
       IFText_fnSetUString(d.b, r.value and r.value() or ustr(""))
       IFObj_fnSetColor(d.a, cr, cg, cb); IFObj_fnSetAlpha(d.a, al)
@@ -28,43 +31,125 @@ local function newrows(name, title, buildrows, setup, most)
     IFObj_fnSetVis(d.a, r); IFObj_fnSetVis(d.b, r)
   end
   local s
+  local function textwidth(item, u)
+    IFText_fnSetUString(item, u)
+    local l, _, r = IFText_fnGetDisplayRect(item)
+    return r - l
+  end
+  -- a value that does not fit beside its label goes on two lines: the second is a list line of its own
+  -- (cont = the line it belongs to), which the cursor covers together with the first
+  local function twolines(rows)
+    local out, d, i = {}, s.listbox[1]
+    for i = 1, table.getn(rows) do
+      local r, first, second = rows[i]
+      if r.keys then
+        local text = ScriptCB_ununicode(r.value())
+        local room = layout.width - 40 - textwidth(d.a, r.label)
+        if textwidth(d.b, ustr(text)) > room then
+          local at = string.find(text, ", ", 1, 1)
+          first, second = "", text
+          if at and textwidth(d.b, ustr(string.sub(text, 1, at))) <= room then
+            first, second = string.sub(text, 1, at), string.sub(text, at + 2)
+          end
+        end
+      end
+      r.base = i
+      table.insert(out, r)
+      if second then
+        r.two = 1
+        r.value = function() return ustr(first) end
+        table.insert(out, { label = ustr(""), value = function() return ustr(second) end, cont = table.getn(out), base = i })
+      end
+    end
+    return out
+  end
+  -- keeps the selection on a first line, both lines in view and the cursor around both
+  local function settle(dir)
+    local rows, sel = s.R0Rows, layout.SelectedIdx
+    local r, old = rows[sel], sel
+    if r and r.cont then sel = (dir == 1 and rows[sel + 1]) and sel + 1 or r.cont end
+    r = rows[sel]
+    if not r then return end
+    layout.SelectedIdx = sel; layout.CursorIdx = sel
+    local scroll = r.two and sel + 1 == layout.FirstShownIdx + layout.showcount
+    if scroll then layout.FirstShownIdx = layout.FirstShownIdx + 1 end
+    if scroll or sel ~= old or layout.R0Last ~= sel then
+      layout.R0Last = sel
+      ListManager_fnFillContents(s.listbox, rows, layout)
+    end
+    ListManager_fnMoveCursor(s.listbox, layout)
+    local tall = layout.yHeight * (r.two and 2 or 1) + 10
+    if layout.R0Tall ~= tall then
+      layout.R0Tall = tall
+      gButtonWindow_fnSetSize(s.listbox.cursor, layout.width, tall)
+    end
+    if r.two then IFObj_fnSetPos(s.listbox.cursor, s.listbox.cursor.x2, s.listbox.cursor.y + layout.yHeight * 0.5) end
+  end
   local function refill(rebuild)
-    if rebuild then s.R0Rows = buildrows() end
+    if rebuild then
+      local was, i = s.R0Rows and s.R0Rows[layout.SelectedIdx]
+      s.R0Rows = twolines(buildrows())
+      if was then
+        for i = table.getn(s.R0Rows), 1, -1 do
+          if s.R0Rows[i].base == was.base then layout.SelectedIdx = i end
+        end
+      end
+    end
     if layout.SelectedIdx > table.getn(s.R0Rows) then layout.SelectedIdx = table.getn(s.R0Rows) end
     layout.CursorIdx = layout.SelectedIdx
     ListManager_fnFillContents(s.listbox, s.R0Rows, layout)
+    settle()
     ListManager_fnSetFocus(s.listbox)
   end
   local function change(this, dir)
     local r = this.R0Rows[layout.SelectedIdx]
     if not r then return end
+    -- only Cross runs an action: scrolling with the stick a little to the right asked for a button by itself
+    if not r.change then return end
     ifelm_shellscreen_fnPlaySound(this.acceptSound)
-    if r.change then r.change(dir) elseif dir > 0 and r.act then r.act() end
+    r.change(dir)
     refill(r.rebuild)
   end
+  -- the press that closed the button window is not also a press in the list
+  local function busy(this) return this.R0Popup or this.R0Quiet end
   s = r0cs.ps2.NewIFShellScreen {
     nologo = 1, bDimBackdrop = 1, bNohelptext_accept = 1,
     Enter = function(this, bFwd)
       gIFShellScreenTemplate_fnEnter(this, bFwd)
-      if bFwd then layout.SelectedIdx = 1; layout.FirstShownIdx = 1 end
+      if bFwd then layout.SelectedIdx = 1; layout.FirstShownIdx = 1; this.R0Rows = nil end
+      this.R0Popup = nil; this.R0Quiet = nil
       refill(1)
     end,
     Update = function(this, fDt)
       gIFShellScreenTemplate_fnUpdate(this, fDt)
-      if this.R0Popup and not gCurPopup then this.R0Popup = nil; refill(1) end
+      if this.R0Quiet then this.R0Quiet = this.R0Quiet - fDt; if this.R0Quiet <= 0 then this.R0Quiet = nil end end
+      if this.R0Popup and not gCurPopup then
+        this.R0Popup = nil
+        this.R0Quiet = 0.3
+        if R0_RearCapture then R0_RearCapture(0) end
+        refill(1)
+        if this.R0AfterPopup then this.R0AfterPopup(this) end
+      end
+      if this.R0Rows and not gCurPopup then settle() end
     end,
-    Input_GeneralUp = function(this) ListManager_fnNavUp(this.listbox, this.R0Rows, layout) end,
-    Input_GeneralDown = function(this) ListManager_fnNavDown(this.listbox, this.R0Rows, layout) end,
-    Input_LTrigger = function(this) ListManager_fnPageUp(this.listbox, this.R0Rows, layout) end,
-    Input_RTrigger = function(this) ListManager_fnPageDown(this.listbox, this.R0Rows, layout) end,
-    Input_GeneralLeft = function(this) change(this, -1) end,
-    Input_GeneralRight = function(this) change(this, 1) end,
+    Input_GeneralUp = function(this) if busy(this) then return end; ListManager_fnNavUp(this.listbox, this.R0Rows, layout); settle(-1) end,
+    Input_GeneralDown = function(this) if busy(this) then return end; ListManager_fnNavDown(this.listbox, this.R0Rows, layout); settle(1) end,
+    Input_LTrigger = function(this) if busy(this) then return end; ListManager_fnPageUp(this.listbox, this.R0Rows, layout); settle(-1) end,
+    Input_RTrigger = function(this) if busy(this) then return end; ListManager_fnPageDown(this.listbox, this.R0Rows, layout); settle(-1) end,
+    Input_GeneralLeft = function(this) if busy(this) then return end; change(this, -1) end,
+    Input_GeneralRight = function(this) if busy(this) then return end; change(this, 1) end,
+    Input_Misc = function(this)
+      if busy(this) then return end
+      local r = this.R0Rows[layout.SelectedIdx]
+      if r and r.clear then ifelm_shellscreen_fnPlaySound(this.acceptSound); r.clear(); refill(1) end
+    end,
     Input_Accept = function(this)
+      if busy(this) then return end
       local r = this.R0Rows[layout.SelectedIdx]
       if r and r.act then ifelm_shellscreen_fnPlaySound(this.acceptSound); r.act(); if not this.R0Popup then refill(r.rebuild) end
       else change(this, 1) end
     end,
-    Input_Back = function(this) ScriptCB_PopScreen() end,
+    Input_Back = function(this) if busy(this) then return end; ScriptCB_PopScreen() end,
   }
   s.listbox = NewButtonWindow { ZPos = 200, x = 0, ScreenRelativeX = 0.5, ScreenRelativeY = 0.5,
     width = layout.width + 40, height = layout.showcount * layout.yHeight + 30, titleText = title }
@@ -176,6 +261,17 @@ controls = newrows("r0c_opt_controls", "ifs.GameOpt.pc_optionstitle", function()
     add { label = ustr(T("Gyro Sensitivity")), value = function() local _, sc = R0_GetGyro(); return ustr(string.format("%d", sc)) end,
       change = function(dir) local m, sc = R0_GetGyro(); R0_SetGyro(m, math.mod(sc - 1 + dir + 10, 10) + 1) end }
   end
+  if R0_GetRear then
+    local names = { [0] = "Off", "1 Zone", "2 Zones", [4] = "4 Zones" }
+    local nxt, prv = { [0] = 1, 2, 4, [4] = 0 }, { [0] = 4, 0, 1, [4] = 2 }
+    add { label = ustr(T("Rear Touch Pad")), rebuild = 1,
+      value = function() local z = R0_GetRear(); return z == 0 and r0cs.lang() ~= 0 and loc("common.off") or ustr(T(names[z])) end,
+      change = function(dir) local z, tap = R0_GetRear(); R0_SetRear(dir > 0 and nxt[z] or prv[z], tap); ScriptCB_R0ClearRear() end }
+    if R0_GetRear() ~= 0 then
+      add { label = ustr(T("Rear Touch Press")), value = function() local _, tap = R0_GetRear(); return ustr(T(tap == 1 and "Double Tap" or "Touch")) end,
+        change = function() local z, tap = R0_GetRear(); R0_SetRear(z, 1 - tap) end }
+    end
+  end
   ScriptCB_GetKeyBoardCmds()
   local i
   for i = 1, table.getn(ifs_opt_pckeyboard_listbox_contents) do
@@ -186,13 +282,57 @@ controls = newrows("r0c_opt_controls", "ifs.GameOpt.pc_optionstitle", function()
         ifs_opt_pckeyboard_listbox_layout.SelectedIdx = idx
         ifs_opt_pckeyboard_listbox_layout.CursorIdx = idx
         controls.R0Popup = 1
+        controls.R0Had = {}
+        local n
+        for n = 1, table.getn(ifs_opt_pckeyboard_listbox_contents) do controls.R0Had[n] = ScriptCB_R0Binding(n) end
+        IFText_fnSetUString(controls.R0Lost, ustr(""))
+        if R0_RearCapture then R0_RearCapture(1) end
         ifs_opt_pckeyboard_Popup_KeyPress:fnActivate(1)
-        IFText_fnSetUString(ifs_opt_pckeyboard_Popup_KeyPress.title, ustr(T("Press the new button")))
-      end }
+        IFText_fnSetUString(ifs_opt_pckeyboard_Popup_KeyPress.title, ustr(T("Press the new button") .. ": " ..
+          string.gsub(ScriptCB_ununicode(d.actionStr), ":%s*$", "")))
+      end,
+      keys = 1,
+      clear = ScriptCB_R0Binding(i) >= 0 and function()
+        -- the roll gets Circle back while Crouch has it (R0PadMigrateBindings): nothing to say then
+        local left = ScriptCB_R0Binding(idx, 1)
+        local name = string.gsub(ScriptCB_ununicode(d.actionStr), ":%s*$", "")
+        IFText_fnSetUString(controls.R0Lost, ustr(left == 0 and T("No button now: ") .. name or ""))
+      end or nil }
   end
-  add { label = loc("common.reset"), act = function() ScriptCB_ResetControl(); if onfoot and R0_SetGyro then R0_SetGyro() end end, rebuild = 1 }
+  add { label = loc("common.reset"), act = function()
+    ScriptCB_ResetControl()
+    if onfoot and R0_SetGyro then R0_SetGyro() end
+    IFText_fnSetUString(controls.R0Lost, ustr(T("Default controls restored")))
+  end, rebuild = 1 }
   return rows
+end, function(s, layout)
+  s.R0Clear = NewHelptext { ScreenRelativeX = 1.0, ScreenRelativeY = 1.0, y = -15, x = 0,
+    buttonicon = "btnmisc", string = "", bRightJustify = 1 }
+  -- just under the list box, in the yellow of its title
+  s.R0Lost = NewIFText { string = "", font = "gamefont_medium", x = -400, y = (layout.showcount * layout.yHeight + 30) * 0.5 + 4,
+    textw = 800, texth = 30, halign = "hcenter", valign = "vcenter", ColorR = gTitleTextColor[1], ColorG = gTitleTextColor[2], ColorB = gTitleTextColor[3],
+    flashy = 0, ScreenRelativeX = 0.5, ScreenRelativeY = 0.5, nocreatebackground = 1 }
 end)
+-- a new button is taken from the action that had it: say so when that one is left with none
+controls.R0AfterPopup = function(this)
+  local had, lost, n = this.R0Had or {}
+  for n = 1, table.getn(ifs_opt_pckeyboard_listbox_contents) do
+    if had[n] and had[n] > 0 and ScriptCB_R0Binding(n) == 0 then
+      local name = string.gsub(ScriptCB_ununicode(ifs_opt_pckeyboard_listbox_contents[n].actionStr), ":%s*$", "")
+      lost = lost and lost .. ", " .. name or name
+    end
+  end
+  if lost then IFText_fnSetUString(this.R0Lost, ustr(T("No button now: ") .. lost)) end
+end
+local ctlEnter = controls.Enter
+controls.Enter = function(this, bFwd)
+  ctlEnter(this, bFwd)
+  IFText_fnSetUString(this.R0Lost, ustr(""))
+  if this.R0Clear.helpstr then
+    IFText_fnSetUString(this.R0Clear.helpstr, ustr(T("Remove buttons")))
+    gHelptext_fnMoveIcon(this.R0Clear)
+  end
+end
 
 if R0_LangInfo then
   local names = { [0] = "English", "Espa\241ol", "Italiano", "Fran\231ais", "Deutsch", "Japanese", "English (UK)", "Thai", "Polski" }

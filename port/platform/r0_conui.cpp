@@ -788,6 +788,26 @@ static int R0LuaSetGyro(lua_State* L)
     else R0GyroReset();
     return 0;
 }
+extern "C" int R0RearZones(void);
+extern "C" int R0RearTap(void);
+extern "C" void R0RearSet(int zones, int tap);
+extern "C" void R0RearCapture(int v);
+static int R0LuaGetRear(lua_State* L)
+{
+    lua_pushnumber(L, (float)R0RearZones());
+    lua_pushnumber(L, (float)R0RearTap());
+    return 2;
+}
+static int R0LuaSetRear(lua_State* L)
+{
+    if (lua_isnumber(L, 1) && lua_isnumber(L, 2)) R0RearSet((int)lua_tonumber(L, 1), (int)lua_tonumber(L, 2));
+    return 0;
+}
+static int R0LuaRearCapture(lua_State* L)
+{
+    R0RearCapture(lua_isnumber(L, 1) && lua_tonumber(L, 1) != 0);
+    return 0;
+}
 extern "C" int R0MenuBgGet(void);
 extern "C" void R0MenuBgSet(int mode);
 extern "C" int R0MenuBgConsole(void);
@@ -848,6 +868,9 @@ static int R0CsBoot(lua_State* L)
     lua_register(L, "R0_HasNetwork", R0LuaHasNetwork);
     lua_register(L, "R0_GetGyro", R0LuaGetGyro);
     lua_register(L, "R0_SetGyro", R0LuaSetGyro);
+    lua_register(L, "R0_GetRear", R0LuaGetRear);
+    lua_register(L, "R0_SetRear", R0LuaSetRear);
+    lua_register(L, "R0_RearCapture", R0LuaRearCapture);
     lua_register(L, "R0_GetMenuBg", R0LuaGetMenuBg);
     lua_register(L, "R0_SetMenuBg", R0LuaSetMenuBg);
     lua_register(L, "R0_TouchAge", R0LuaTouchAge);

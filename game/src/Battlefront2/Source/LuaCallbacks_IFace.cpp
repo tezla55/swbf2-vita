@@ -58,6 +58,8 @@
 #include "Weapon.h"
 
 #include <ctype.h>
+
+extern "C" void Stage4Log(const char* pFormat, ...);
 #include <math.h>
 #include <stdio.h>
 #include <time.h>
@@ -357,7 +359,7 @@ static unsigned int sAnimationBankHashes[5];
 namespace Lua_Callbacks
 {
 
-static const CallbackEntryT sIFaceCallbacks[150] =
+static const CallbackEntryT sIFaceCallbacks[152] =
 {
     { "ScriptCB_AddIFText", ScriptCB_AddIFText },
     { "ScriptCB_AddIFFlashyText", ScriptCB_AddIFFlashyText },
@@ -497,6 +499,8 @@ static const CallbackEntryT sIFaceCallbacks[150] =
     { "ScriptCB_DoConsoleCmd", ScriptCB_DoConsoleCmd },
     { "ScriptCB_GetKeyBoardCmds", ScriptCB_GetKeyBoardCmds },
     { "ScriptCB_SetBinding", ScriptCB_SetBinding },
+    { "ScriptCB_R0Binding", ScriptCB_R0Binding },
+    { "ScriptCB_R0ClearRear", ScriptCB_R0ClearRear },
     { "ScriptCB_GetActionFromIdx", ScriptCB_GetActionFromIdx },
     { "ScriptCB_ResetControl", ScriptCB_ResetControl },
     { "ScriptCB_EnableCursor", ScriptCB_EnableCursor },
@@ -2633,7 +2637,8 @@ int ScriptCB_GetKeyBoardCmds(lua_State* L)
                 _wcsupr((wchar_t*)usKey);
             }
 
-            if (PblUnicode::ustrlen(usKeys))
+            // a leftover PC keyboard key has no name here: no comma for it
+            if (PblUnicode::ustrlen(usKeys) && PblUnicode::ustrlen(usKey))
             {
                 PblUnicode::ustrlcat(usKeys, usComma, 256);
             }
@@ -2900,7 +2905,7 @@ int ScriptCB_RemoveTexture(lua_State* L)
 
 void InitIFace()
 {
-    for (unsigned int i = 0; i < 150; ++i)
+    for (unsigned int i = 0; i < 152; ++i)
     {
         LuaHelper::Register(sIFaceCallbacks[i].pcName, sIFaceCallbacks[i].pfnCallback, 0);
     }
@@ -3958,6 +3963,75 @@ inline int PickBindingSlot(const ActionKey& key, int iAction)
 }
 }
 
+static void R0BindingsChanged(PlayerProfile::tProfile* pProfile)
+{
+    RawControllerInputs* pJoystick = FLInputManager::s_instance.GetPlayerJoystick(GuiManager::mCurViewport);
+    for (unsigned int uiMode = 0; uiMode < 5; ++uiMode)
+    {
+        pJoystick->SetKeyBindingsFromMode(pProfile->mGameOptions.mKeyboardBindings[uiMode], uiMode);
+    }
+    pProfile->NoteBindingChange();
+    pProfile->ApplySettings();
+    pProfile->UpdateProfCRC();
+}
+
+// (row, clear): how many buttons the action of that row has, -1 for a stick axis. clear removes them all.
+int ScriptCB_R0Binding(lua_State* L)
+{
+    const unsigned int uiMode = FLInputManager::s_instance.GetPlayerJoystick(GuiManager::mCurViewport)->GetInputMode();
+    int iIndex = (int)(float)luaL_checknumber(LuaHelper::mState, 1) - 1;
+    for (int i = 0; i <= iIndex && iIndex < 43; ++i)
+    {
+        const int iCmd = sKeyboardCmdsPerMode[uiMode][i];
+        if (iCmd == ePROCESSEDINPUT_NONE || iCmd == ePROCESSEDINPUT_MAX) ++iIndex;
+    }
+    if (iIndex < 0 || iIndex >= 43) return 0;
+    const int iAction = sKeyboardCmdsPerMode[uiMode][iIndex];
+    if (iAction == ePROCESSEDINPUT_PITCH_AXIS || iAction == ePROCESSEDINPUT_TURN_AXIS ||
+        iAction == ePROCESSEDINPUT_MOVE_AXIS || iAction == ePROCESSEDINPUT_STRAFE_AXIS)
+    {
+        lua_pushnumber(LuaHelper::mState, -1.0f);
+        return 1;
+    }
+    PlayerProfile::tProfile* pProfile = PlayerProfile::GetCurProfile();
+    ActionKey& key = pProfile->mGameOptions.mKeyboardBindings[uiMode][iAction];
+    if (lua_isnumber(LuaHelper::mState, 2) && lua_tonumber(LuaHelper::mState, 2) != 0 && (key.mKey[0] || key.mKey[1]))
+    {
+        Stage4Log("R0BIND clear mode=%u action=%d keys=%04x,%04x", uiMode, iAction, key.mKey[0], key.mKey[1]);
+        key.mKey[0] = key.mKey[1] = key.mKey[2] = 0;
+        gBindingSlotToggle[iAction] = false;
+        R0BindingsChanged(pProfile);
+    }
+    lua_pushnumber(LuaHelper::mState, (float)((key.mKey[0] > 0xff) + (key.mKey[1] > 0xff)));
+    return 1;
+}
+
+// The rear touch zones changed: their old assignments (raw inputs 10-13) go, in every mode.
+int ScriptCB_R0ClearRear(lua_State* L)
+{
+    PlayerProfile::tProfile* pProfile = PlayerProfile::GetCurProfile();
+    int iCleared = 0;
+    for (int iMode = 0; iMode < 5; ++iMode)
+    {
+        for (int iAction = 0; iAction < 43; ++iAction)
+        {
+            ActionKey& key = pProfile->mGameOptions.mKeyboardBindings[iMode][iAction];
+            for (int iSlot = 0; iSlot < 2; ++iSlot)
+            {
+                if (key.mKey[iSlot] <= 0xff) continue;
+                const int iRaw = ActionKeyToRawInput(key.mKey[iSlot]);
+                if (iRaw < 10 || iRaw > 13) continue;
+                key.mKey[iSlot] = 0;
+                KeyDevices(key)[iSlot] = 0;
+                ++iCleared;
+            }
+        }
+    }
+    if (iCleared) R0BindingsChanged(pProfile);
+    Stage4Log("R0BIND rear zones changed: %d assignment(s) removed", iCleared);
+    return 0;
+}
+
 int ScriptCB_SetBinding(lua_State* L)
 {
     RawControllerInputs* pJoystick = FLInputManager::s_instance.GetPlayerJoystick(GuiManager::mCurViewport);
@@ -4054,7 +4128,8 @@ int ScriptCB_SetBinding(lua_State* L)
         {
             continue;
         }
-        const int iEnd = ucDevice == 0 ? 76 : 64;
+        // 64-75 are the mouse: here only a touch in the menus moves it, so it is no button to assign
+        const int iEnd = 64;
 
         for (int iInput = pJoystick->mAttachedJoysticks[ucDevice] ? 0 : 64; iInput < iEnd; ++iInput)
         {
@@ -4164,6 +4239,7 @@ int ScriptCB_SetBinding(lua_State* L)
             }
 
             const int iSlot = PickBindingSlot(pProfile->mGameOptions.mKeyboardBindings[uiMode][iAction], iAction);
+            Stage4Log("R0BIND set mode=%u row=%d action=%d raw=%d slot=%d", uiMode, iIndex, iAction, iInput, iSlot);
             pProfile->mGameOptions.mKeyboardBindings[uiMode][iAction].mKey[iSlot] = usKey;
             KeyDevices(pProfile->mGameOptions.mKeyboardBindings[uiMode][iAction])[iSlot] = ucDevice;
             FLInputManager::s_instance.GetPlayerJoystick(GuiManager::mCurViewport)

@@ -265,6 +265,8 @@ int ScriptCB_IsEnableLeaderBoard(lua_State* L);
 int ScriptCB_SetSunlight(lua_State* L);
 int ScriptCB_ResetControl(lua_State* L);
 int ScriptCB_SetBinding(lua_State* L);
+int ScriptCB_R0Binding(lua_State* L);
+int ScriptCB_R0ClearRear(lua_State* L);
 int ScriptCB_GetKeyBoardCmds(lua_State* L);
 
 unsigned int GetButtonName(int iButton);

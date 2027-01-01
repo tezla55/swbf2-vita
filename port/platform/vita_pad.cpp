@@ -37,6 +37,7 @@ extern "C" int R0ShellPadOn(void) { return g_shellPad; }
 extern "C" int R0VitaCtlOn(void) { return g_vitaCtl || g_conMenu; }
 extern "C" int R0ConMenuOn(void) { return g_conMenu; }
 extern "C" int R0VitaAimOn(void);
+extern "C" unsigned R0RearButtons(void);
 
 static int g_ptrDtMs = 0;
 extern "C" int R0PtrDtMs(void) { return g_ptrDtMs; }
@@ -485,6 +486,8 @@ public:
                     if (tx < 960 && ty > 544) s->rgbButtons[8] = 0x80;
                     else if (tx >= 960 && ty > 544) s->rgbButtons[9] = 0x80;
                 }
+                const unsigned rear = g_padScript ? 0 : R0RearButtons();
+                for (int i = 0; i < 4; ++i) if (rear & (1u << i)) s->rgbButtons[10 + i] = 0x80;
                 static int s_tl = 0, s_tr = 0;
                 const int nl = s->rgbButtons[8] ? 1 : 0, nr = s->rgbButtons[9] ? 1 : 0;
                 if (nl && !s_tl) Stage4Log("R0VITACL touch LEFT zone=secondaryfire x=%d y=%d f=%u", tx, ty, R0FrameNo());

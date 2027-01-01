@@ -23,6 +23,23 @@ local text = {
   ["Triangle"] = { "Tri\225ngulo", "Triangolo", "Triangle", "Dreieck" },
   ["Touch Left"] = { "T\225ctil izquierda", "Touch sinistra", "Tactile gauche", "Touch links" },
   ["Touch Right"] = { "T\225ctil derecha", "Touch destra", "Tactile droite", "Touch rechts" },
+  ["Rear Touch Pad"] = { "Panel t\225ctil trasero", "Touch pad posteriore", "Pav\233 tactile arri\232re", "R\252ckseitiges Touchpad" },
+  ["Rear Touch Press"] = { "Pulsaci\243n trasera", "Pressione posteriore", "Appui arri\232re", "R\252ckseite ausl\246sen" },
+  ["Remove buttons"] = { "Quitar botones", "Rimuovi pulsanti", "Retirer les touches", "Tasten entfernen" },
+  ["Default controls restored"] = { "Controles restablecidos", "Comandi predefiniti ripristinati", "Commandes par d\233faut r\233tablies", "Standardsteuerung wiederhergestellt" },
+  ["No button now: "] = { "Sin bot\243n: ", "Senza pulsante: ", "Sans touche : ", "Ohne Taste: " },
+  ["1 Zone"] = { "1 zona", "1 zona", "1 zone", "1 Zone" },
+  ["2 Zones"] = { "2 zonas", "2 zone", "2 zones", "2 Zonen" },
+  ["4 Zones"] = { "4 zonas", "4 zone", "4 zones", "4 Zonen" },
+  ["Touch"] = { "Un toque", "Tocco singolo", "Un appui", "Antippen" },
+  ["Double Tap"] = { "Doble toque", "Doppio tocco", "Double appui", "Doppeltippen" },
+  ["Rear Touch"] = { "T\225ctil trasero", "Touch posteriore", "Tactile arri\232re", "Touch hinten" },
+  ["Rear Left"] = { "Trasero izquierda", "Posteriore sinistra", "Arri\232re gauche", "Hinten links" },
+  ["Rear Right"] = { "Trasero derecha", "Posteriore destra", "Arri\232re droite", "Hinten rechts" },
+  ["Rear Top Left"] = { "Trasero arriba izq.", "Posteriore alto sx", "Arri\232re haut gauche", "Hinten oben links" },
+  ["Rear Top Right"] = { "Trasero arriba der.", "Posteriore alto dx", "Arri\232re haut droite", "Hinten oben rechts" },
+  ["Rear Bottom Left"] = { "Trasero abajo izq.", "Posteriore basso sx", "Arri\232re bas gauche", "Hinten unten links" },
+  ["Rear Bottom Right"] = { "Trasero abajo der.", "Posteriore basso dx", "Arri\232re bas droite", "Hinten unten rechts" },
   ["Button "] = { "Bot\243n ", "Pulsante ", "Bouton ", "Taste " },
   ["D-Pad "] = { "Cruceta ", "Croce ", "Croix ", "Steuerkreuz " },
   ["Local network games"] = { "Partidas en red local", "Partite in rete locale", "Parties en r\233seau local", "Spiele im lokalen Netzwerk" },
@@ -43,6 +60,16 @@ function r0cs.T(s, id)
 end
 
 local btn = { "Cross", "Circle", "Square", "Triangle", "L", "R", "Select", "Start", "Touch Left", "Touch Right" }
+local rear4 = { [11] = "Rear Top Left", [12] = "Rear Top Right", [13] = "Rear Bottom Left", [14] = "Rear Bottom Right" }
+local function btnname(n)
+  if btn[n] or not R0_GetRear then return btn[n] end
+  local zones = R0_GetRear()
+  if n == 11 and zones < 2 then return "Rear Touch" end
+  if zones == 2 then
+    if n == 11 then return "Rear Left" elseif n == 12 then return "Rear Right" end
+  end
+  return rear4[n]
+end
 local pat = {
   [0] = { "Joystick Button (%d+)", "Joystick Hat 1 " },
   [1] = { "Bot\243n (%d+) del joystick", "Hat 1 del joystick " },
@@ -52,7 +79,7 @@ local pat = {
 }
 function r0cs.keyname(s)
   local p = pat[r0cs.lang()] or pat[0]
-  s = string.gsub(s, p[1], function(n) local b = btn[tonumber(n)]; return b and r0cs.T(b) or (r0cs.T("Button ") .. n) end)
+  s = string.gsub(s, p[1], function(n) local b = btnname(tonumber(n)); return b and r0cs.T(b) or (r0cs.T("Button ") .. n) end)
   s = string.gsub(s, p[2], r0cs.T("D-Pad "))
   return s
 end
