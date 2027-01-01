@@ -808,6 +808,26 @@ static int R0LuaRearCapture(lua_State* L)
     R0RearCapture(lua_isnumber(L, 1) && lua_tonumber(L, 1) != 0);
     return 0;
 }
+extern "C" int R0WpadOn(void);
+extern "C" int R0WpadReach(void);
+extern "C" void R0WpadSetReach(int v);
+static int R0LuaGetWpad(lua_State* L)
+{
+    if (!R0WpadOn()) return 0;
+    lua_pushnumber(L, (float)R0WpadReach());
+    return 1;
+}
+extern "C" int R0WpadState(void);
+static int R0LuaWpadState(lua_State* L)
+{
+    lua_pushnumber(L, (float)R0WpadState());
+    return 1;
+}
+static int R0LuaSetWpad(lua_State* L)
+{
+    if (R0WpadOn()) R0WpadSetReach(lua_isnumber(L, 1) ? (int)lua_tonumber(L, 1) : 0);
+    return 0;
+}
 extern "C" int R0MenuBgGet(void);
 extern "C" void R0MenuBgSet(int mode);
 extern "C" int R0MenuBgConsole(void);
@@ -871,6 +891,9 @@ static int R0CsBoot(lua_State* L)
     lua_register(L, "R0_GetRear", R0LuaGetRear);
     lua_register(L, "R0_SetRear", R0LuaSetRear);
     lua_register(L, "R0_RearCapture", R0LuaRearCapture);
+    lua_register(L, "R0_GetWpad", R0LuaGetWpad);
+    lua_register(L, "R0_SetWpad", R0LuaSetWpad);
+    lua_register(L, "R0_WpadState", R0LuaWpadState);
     lua_register(L, "R0_GetMenuBg", R0LuaGetMenuBg);
     lua_register(L, "R0_SetMenuBg", R0LuaSetMenuBg);
     lua_register(L, "R0_TouchAge", R0LuaTouchAge);

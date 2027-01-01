@@ -1,6 +1,14 @@
 
 local function ustr(s) return ScriptCB_tounicode(s) end
 local function loc(k) return ScriptCB_getlocalizestr(k) end
+-- an action of the controls list as plain text, without the colon at its end
+local function actionname(d) return (string.gsub(ScriptCB_ununicode(d.actionStr), ":%s*$", "")) end
+-- the line under the Controls list: yellow like its title, red to say the controller went away
+local function setLost(this, u, red)
+  IFText_fnSetUString(this.R0Lost, u)
+  if red then IFObj_fnSetColor(this.R0Lost, 255, 64, 64)
+  else IFObj_fnSetColor(this.R0Lost, gTitleTextColor[1], gTitleTextColor[2], gTitleTextColor[3]) end
+end
 
 local function newrows(name, title, buildrows, setup, most)
   local font = "gamefont_medium"
@@ -130,6 +138,8 @@ local function newrows(name, title, buildrows, setup, most)
         refill(1)
         if this.R0AfterPopup then this.R0AfterPopup(this) end
       end
+      -- a screen can ask for its rows again when something outside changes (a controller starts to be used)
+      if this.R0Poll and this.R0Rows and not gCurPopup and this.R0Poll(this) then refill(1) end
       if this.R0Rows and not gCurPopup then settle() end
     end,
     Input_GeneralUp = function(this) if busy(this) then return end; ListManager_fnNavUp(this.listbox, this.R0Rows, layout); settle(-1) end,
@@ -250,6 +260,11 @@ controls = newrows("r0c_opt_controls", "ifs.GameOpt.pc_optionstitle", function()
   add { label = loc("ifs.GameOpt.pc_joysens"), value = v, change = c }
   v, c = num(ScriptCB_GetDeadZone, ScriptCB_SetDeadZone)
   add { label = loc("ifs.GameOpt.pc_deadzone"), value = v, change = c }
+  -- only there while a wireless controller is connected
+  if R0_GetWpad and R0_GetWpad() then
+    add { label = ustr(T("Stick Reach (Controller)")), value = function() return ustr(string.format("%d%%", R0_GetWpad() or 100)) end,
+      change = function(dir) R0_SetWpad(70 + math.mod((R0_GetWpad() or 85) - 70 + dir * 5 + 35, 35)) end, rebuild = 1 }
+  end
   add { label = loc(mode == 2 and "ifs.GameOpt.pc_invert2" or "ifs.GameOpt.pc_invert"),
     value = function() return loc(ScriptCB_GetYAxisFlip() == 1 and "common.yes" or "common.no") end,
     change = function() ScriptCB_SetYAxisFlip(1 - ScriptCB_GetYAxisFlip()) end }
@@ -277,6 +292,9 @@ controls = newrows("r0c_opt_controls", "ifs.GameOpt.pc_optionstitle", function()
   for i = 1, table.getn(ifs_opt_pckeyboard_listbox_contents) do
     local idx = i
     local d = ifs_opt_pckeyboard_listbox_contents[i]
+    -- the game's own Spanish text for the turret's zoom axis is a blank
+    local bare = string.gsub(ScriptCB_ununicode(d.actionStr), "[%s:]", "")
+    if bare == "" then d.actionStr = ustr(T("Zoom In/Out Axis") .. ": ") end
     add { label = d.actionStr, value = function() return keyname(d.keyStr) end,
       act = function()
         ifs_opt_pckeyboard_listbox_layout.SelectedIdx = idx
@@ -285,24 +303,25 @@ controls = newrows("r0c_opt_controls", "ifs.GameOpt.pc_optionstitle", function()
         controls.R0Had = {}
         local n
         for n = 1, table.getn(ifs_opt_pckeyboard_listbox_contents) do controls.R0Had[n] = ScriptCB_R0Binding(n) end
-        IFText_fnSetUString(controls.R0Lost, ustr(""))
+        setLost(controls, ustr(""))
         if R0_RearCapture then R0_RearCapture(1) end
         ifs_opt_pckeyboard_Popup_KeyPress:fnActivate(1)
         IFText_fnSetUString(ifs_opt_pckeyboard_Popup_KeyPress.title, ustr(T("Press the new button") .. ": " ..
-          string.gsub(ScriptCB_ununicode(d.actionStr), ":%s*$", "")))
+          actionname(d)))
       end,
       keys = 1,
       clear = ScriptCB_R0Binding(i) >= 0 and function()
         -- the roll gets Circle back while Crouch has it (R0PadMigrateBindings): nothing to say then
         local left = ScriptCB_R0Binding(idx, 1)
-        local name = string.gsub(ScriptCB_ununicode(d.actionStr), ":%s*$", "")
-        IFText_fnSetUString(controls.R0Lost, ustr(left == 0 and T("No button now: ") .. name or ""))
+        local name = actionname(d)
+        setLost(controls, ustr(left == 0 and T("No button now: ") .. name or ""))
       end or nil }
   end
   add { label = loc("common.reset"), act = function()
     ScriptCB_ResetControl()
     if onfoot and R0_SetGyro then R0_SetGyro() end
-    IFText_fnSetUString(controls.R0Lost, ustr(T("Default controls restored")))
+    if R0_SetWpad then R0_SetWpad() end
+    setLost(controls, ustr(T("Default controls restored")))
   end, rebuild = 1 }
   return rows
 end, function(s, layout)
@@ -318,16 +337,42 @@ controls.R0AfterPopup = function(this)
   local had, lost, n = this.R0Had or {}
   for n = 1, table.getn(ifs_opt_pckeyboard_listbox_contents) do
     if had[n] and had[n] > 0 and ScriptCB_R0Binding(n) == 0 then
-      local name = string.gsub(ScriptCB_ununicode(ifs_opt_pckeyboard_listbox_contents[n].actionStr), ":%s*$", "")
+      local name = actionname(ifs_opt_pckeyboard_listbox_contents[n])
       lost = lost and lost .. ", " .. name or name
     end
   end
-  if lost then IFText_fnSetUString(this.R0Lost, ustr(T("No button now: ") .. lost)) end
+  if lost then setLost(this, ustr(T("No button now: ") .. lost)) end
+end
+-- the Vita can say a controller is connected while it is off, so its rows only come once one of its own buttons
+-- is pressed: until then say so, in the same yellow line
+local function wpadHint(this, state)
+  if state == 1 then
+    setLost(this, ustr(T("Controller found: press L2 or R2 to use its options")))
+    this.R0WpadHint = 1
+  elseif state == 0 and this.R0WpadWas == 2 then
+    setLost(this, ustr(T("Controller disconnected")), 1)
+    this.R0WpadHint = 1
+  elseif this.R0WpadHint then
+    setLost(this, ustr(""))
+    this.R0WpadHint = nil
+  end
+end
+controls.R0Poll = function(this)
+  local state = R0_WpadState and R0_WpadState() or 0
+  if state == this.R0WpadWas then return end
+  -- its rows come and go at once: in use -> rows shown, gone after being used -> rows taken away
+  local rows = state == 2 or this.R0WpadWas == 2
+  wpadHint(this, state)
+  this.R0WpadWas = state
+  return rows
 end
 local ctlEnter = controls.Enter
 controls.Enter = function(this, bFwd)
   ctlEnter(this, bFwd)
-  IFText_fnSetUString(this.R0Lost, ustr(""))
+  setLost(this, ustr(""))
+  this.R0WpadHint = nil
+  this.R0WpadWas = R0_WpadState and R0_WpadState() or 0
+  wpadHint(this, this.R0WpadWas)
   if this.R0Clear.helpstr then
     IFText_fnSetUString(this.R0Clear.helpstr, ustr(T("Remove buttons")))
     gHelptext_fnMoveIcon(this.R0Clear)

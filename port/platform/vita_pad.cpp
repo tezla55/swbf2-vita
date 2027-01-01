@@ -324,6 +324,8 @@ extern "C" int R0TouchAbs(int* x, int* y)
 
 extern "C" void R0TouchLastPos(int* x, int* y) { *x = g_touchAbsX; *y = g_touchAbsY; }
 
+static bool WirelessMuted(void);
+
 static void ReadTouch(int* tx, int* ty)
 {
     *tx = *ty = -1;
@@ -336,6 +338,7 @@ static void ReadTouch(int* tx, int* ty)
             { *tx = g_steps[i].tx; *ty = g_steps[i].ty; }
         return;
     }
+    if (WirelessMuted()) return; // its touch pad comes as the screen, and connecting touches 0,0
     SceTouchData t;
     memset(&t, 0, sizeof(t));
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0)
@@ -344,6 +347,141 @@ static void ReadTouch(int* tx, int* ty)
 
 static unsigned g_padRawButtons = 0;
 extern "C" unsigned R0PadRawButtons(void) { return g_padRawButtons; }
+
+// A wireless controller (ds34vita, VitaControl) has L2, R2, L3 and R3. Only the Ext2 read reports them, and there
+// L and R (the Vita's own too) are L1 and R1, while the trigger bits are L2 and R2.
+// Bits: 1 L2, 2 R2, 4 L3, 8 R3 = raw pad inputs 14-17. Without a controller nothing changes.
+static unsigned g_padExtra = 0;
+static int g_wpadType = 0;
+// The port info can go on saying "connected" after the controller is off (seen with ds34vita, also at start), so
+// it only counts once a button that the Vita does not have was pressed.
+static int g_wpadUsed = 0;
+
+// Some controllers stop short of the edge on one side, and the game only turns at full speed at the very edge.
+// Reach: percent of the stick travel that counts as all of it. Only while a controller is connected, and kept in
+// a file of its own, so the Vita's sticks never take it.
+#define R0_WPAD_FILE "ux0:data/swbf2/r0_wpad.txt"
+enum { kReachDef = 85, kReachMin = 70, kReachMax = 100 };
+static int g_padReach = kReachDef, g_padReachLoaded = 0;
+extern "C" int R0WpadOn(void) { return g_wpadType && g_wpadUsed; }
+// 0 no controller, 1 the Vita says one is connected but none of its own buttons was pressed yet, 2 in use
+extern "C" int R0WpadState(void) { return !g_wpadType ? 0 : g_wpadUsed ? 2 : 1; }
+// Battery as the controller plugin gives it (ds34vita: 0-5, 0xEE charging, 0xEF charged).
+static int g_wpadBatt = -1;
+// A controller that connects can send a burst of presses (1.3 s seen): none counts for 2 s.
+enum { kMuteFrames = 60 };
+static unsigned g_wpadMuteUntil = 0;
+static void MuteWireless(const char* why)
+{
+    g_wpadMuteUntil = R0FrameNo() + kMuteFrames;
+    Stage4Log("R0WPAD mute 2 s: %s f=%u", why, R0FrameNo());
+}
+extern "C" int R0WpadReach(void)
+{
+    if (!g_padReachLoaded)
+    {
+        g_padReachLoaded = 1;
+        int v;
+        if (FILE* f = fopen(R0_WPAD_FILE, "r"))
+        {
+            if (fscanf(f, "stickreach %d", &v) == 1 && v >= kReachMin && v <= kReachMax) g_padReach = v;
+            fclose(f);
+        }
+        Stage4Log("R0WPAD reach loaded %d", g_padReach);
+    }
+    return g_padReach;
+}
+extern "C" void R0WpadSetReach(int v)
+{
+    if (v < kReachMin || v > kReachMax) v = kReachDef;
+    if (v == R0WpadReach()) return;
+    g_padReach = v;
+    int ok = 0;
+    if (FILE* f = fopen(R0_WPAD_FILE, "w"))
+    {
+        ok = fprintf(f, "stickreach %d\n", v) > 0;
+        if (fclose(f) != 0) ok = 0;
+    }
+    Stage4Log("R0WPAD reach set %d saved=%d", v, ok);
+}
+static unsigned char StickReach(unsigned char v, int reach)
+{
+    const int w = 128 + ((int)v - 128) * 100 / reach;
+    return (unsigned char)(w < 0 ? 0 : w > 255 ? 255 : w);
+}
+
+static void PollBattery(int port)
+{
+    SceUInt8 b = 0;
+    const int rc = sceCtrlGetBatteryInfo(port, &b);
+    const int batt = rc < 0 ? -1 : (int)b;
+    if (batt == g_wpadBatt) return;
+    Stage4Log("R0WPAD battery %d (port %d rc=%d) f=%u", batt, port, rc, R0FrameNo());
+    // The port can say "connected" since the start with the controller off; ds34vita then clears the battery when
+    // it really connects. From 1 it may just be running out.
+    if (batt == 0 && g_wpadBatt > 1) MuteWireless("battery cleared");
+    g_wpadBatt = batt;
+}
+
+// Every frame, before the pad and the touch screen are read: the false presses start as soon as it connects.
+static void PollWireless(void)
+{
+    static unsigned s_last = ~0u;
+    const unsigned now = R0FrameNo();
+    if (now == s_last) return;
+    s_last = now;
+    SceCtrlPortInfo pi;
+    memset(&pi, 0, sizeof(pi));
+    int port = 0;
+    if (sceCtrlGetControllerPortInfo(&pi) >= 0)
+        for (int i = 4; i > 0; --i) if (pi.port[i]) port = i;
+    const int type = port ? pi.port[port] : 0;
+    if (type != g_wpadType)
+    {
+        Stage4Log("R0WPAD controller %s type=%d ports=%d,%d,%d,%d,%d f=%u", type ? "connected" : "gone", type,
+                  pi.port[0], pi.port[1], pi.port[2], pi.port[3], pi.port[4], now);
+        if (!g_wpadType) MuteWireless("port");
+        g_wpadType = type;
+        if (!type) { g_wpadUsed = 0; g_wpadBatt = -1; }
+    }
+    if (type) PollBattery(port);
+}
+
+static bool WirelessMuted(void)
+{
+    PollWireless();
+    return R0FrameNo() < g_wpadMuteUntil;
+}
+
+static void ReadWireless(SceCtrlData* d)
+{
+    g_padExtra = 0;
+    const bool muted = WirelessMuted();
+    if (!g_wpadType) return;
+    if (muted)
+    {
+        d->buttons &= SCE_CTRL_INTERCEPTED;
+        d->lx = d->ly = d->rx = d->ry = 128;
+        return;
+    }
+    const int reach = g_wpadUsed ? R0WpadReach() : kReachMax;
+    d->lx = StickReach(d->lx, reach); d->ly = StickReach(d->ly, reach);
+    d->rx = StickReach(d->rx, reach); d->ry = StickReach(d->ry, reach);
+    if (d->buttons & SCE_CTRL_INTERCEPTED) return;
+    SceCtrlData e;
+    memset(&e, 0, sizeof(e));
+    if (sceCtrlPeekBufferPositiveExt2(0, &e, 1) < 0) return;
+    d->buttons &= ~(SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER);
+    if (e.buttons & SCE_CTRL_L1) d->buttons |= SCE_CTRL_LTRIGGER;
+    if (e.buttons & SCE_CTRL_R1) d->buttons |= SCE_CTRL_RTRIGGER;
+    g_padExtra = (e.buttons & SCE_CTRL_L2 ? 1u : 0) | (e.buttons & SCE_CTRL_R2 ? 2u : 0) |
+                 (e.buttons & SCE_CTRL_L3 ? 4u : 0) | (e.buttons & SCE_CTRL_R3 ? 8u : 0);
+    if (g_padExtra && !g_wpadUsed)
+    {
+        g_wpadUsed = 1;
+        Stage4Log("R0WPAD in use: extra=%x f=%u", g_padExtra, R0FrameNo());
+    }
+}
 
 static void ReadPad(SceCtrlData* d)
 {
@@ -374,6 +512,7 @@ static void ReadPad(SceCtrlData* d)
         return;
     }
     sceCtrlPeekBufferPositive(0, d, 1);
+    ReadWireless(d);
     g_padRawButtons = d->buttons;
     {
         static unsigned s_n = 0;
@@ -488,6 +627,7 @@ public:
                 }
                 const unsigned rear = g_padScript ? 0 : R0RearButtons();
                 for (int i = 0; i < 4; ++i) if (rear & (1u << i)) s->rgbButtons[10 + i] = 0x80;
+                for (int i = 0; i < 4; ++i) if (g_padExtra & (1u << i)) s->rgbButtons[14 + i] = 0x80;
                 static int s_tl = 0, s_tr = 0;
                 const int nl = s->rgbButtons[8] ? 1 : 0, nr = s->rgbButtons[9] ? 1 : 0;
                 if (nl && !s_tl) Stage4Log("R0VITACL touch LEFT zone=secondaryfire x=%d y=%d f=%u", tx, ty, R0FrameNo());

@@ -23,10 +23,14 @@ local text = {
   ["Triangle"] = { "Tri\225ngulo", "Triangolo", "Triangle", "Dreieck" },
   ["Touch Left"] = { "T\225ctil izquierda", "Touch sinistra", "Tactile gauche", "Touch links" },
   ["Touch Right"] = { "T\225ctil derecha", "Touch destra", "Tactile droite", "Touch rechts" },
+  ["Stick Reach (Controller)"] = { "Alcance del joystick (mando)", "Corsa levetta (controller)", "Course du stick (manette)", "Stick-Weg (Controller)" },
+  ["Zoom In/Out Axis"] = { "Eje Acercar/Alejar Vista", "Ingrandisci/Riduci", "Axe zoom av./arr.", "Zoom-Achse" },
   ["Rear Touch Pad"] = { "Panel t\225ctil trasero", "Touch pad posteriore", "Pav\233 tactile arri\232re", "R\252ckseitiges Touchpad" },
   ["Rear Touch Press"] = { "Pulsaci\243n trasera", "Pressione posteriore", "Appui arri\232re", "R\252ckseite ausl\246sen" },
   ["Remove buttons"] = { "Quitar botones", "Rimuovi pulsanti", "Retirer les touches", "Tasten entfernen" },
   ["Default controls restored"] = { "Controles restablecidos", "Comandi predefiniti ripristinati", "Commandes par d\233faut r\233tablies", "Standardsteuerung wiederhergestellt" },
+  ["Controller found: press L2 or R2 to use its options"] = { "Mando detectado: pulsa L2 o R2 para usar sus opciones", "Controller rilevato: premi L2 o R2 per usare le sue opzioni", "Manette d\233tect\233e : appuyez sur L2 ou R2 pour ses options", "Controller erkannt: L2 oder R2 dr\252cken f\252r seine Optionen" },
+  ["Controller disconnected"] = { "Mando desconectado", "Controller scollegato", "Manette d\233connect\233e", "Controller getrennt" },
   ["No button now: "] = { "Sin bot\243n: ", "Senza pulsante: ", "Sans touche : ", "Ohne Taste: " },
   ["1 Zone"] = { "1 zona", "1 zona", "1 zone", "1 Zone" },
   ["2 Zones"] = { "2 zonas", "2 zone", "2 zones", "2 Zonen" },
@@ -61,7 +65,9 @@ end
 
 local btn = { "Cross", "Circle", "Square", "Triangle", "L", "R", "Select", "Start", "Touch Left", "Touch Right" }
 local rear4 = { [11] = "Rear Top Left", [12] = "Rear Top Right", [13] = "Rear Bottom Left", [14] = "Rear Bottom Right" }
+local wireless = { [15] = "L2", [16] = "R2", [17] = "L3", [18] = "R3" }
 local function btnname(n)
+  if wireless[n] then return wireless[n] end
   if btn[n] or not R0_GetRear then return btn[n] end
   local zones = R0_GetRear()
   if n == 11 and zones < 2 then return "Rear Touch" end
